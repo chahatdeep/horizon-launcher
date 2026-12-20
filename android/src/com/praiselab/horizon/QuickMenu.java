@@ -60,10 +60,16 @@ final class QuickMenu extends FrameLayout {
         slp.setMargins(U.dp(10), l.insetTop + U.dp(8), U.dp(10), U.dp(10));
         addView(scroll, slp);
         build();
+        // the menu drops in from the top as the dim behind it fades up
         scroll.setTranslationY(-U.dp(60));
         scroll.setAlpha(0f);
-        scroll.animate().translationY(0).alpha(1f).setDuration(220).start();
+        scroll.animate().translationY(0).alpha(1f).setDuration(260).setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).start();
+        setAlpha(0f);
+        animate().alpha(1f).setDuration(200).withLayer().start();
     }
+
+    /** The panel itself (it slides back up when the menu closes). */
+    View panel() { return scroll; }
 
     @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); try { cams.registerTorchCallback(torchCb, null); } catch (Exception ignored) { } }
     @Override protected void onDetachedFromWindow() { super.onDetachedFromWindow(); try { cams.unregisterTorchCallback(torchCb); } catch (Exception ignored) { } }

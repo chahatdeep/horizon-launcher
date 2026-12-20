@@ -80,6 +80,8 @@ final class DragLayer extends FrameLayout {
             gesture = 0;
             gx = e.getX();
             gy = e.getY();
+            // a menu or card on its way out takes no taps (a second tap used to run its action twice)
+            for (View v : leaving) if (hit(v, gx, gy)) { gesture = 3; return true; }
             if (popup != null && hit(popup, gx, gy)) return false;
             if (resize != null && resize.handleAt(gx, gy) < 0) { closeResize(); closePopup(); gesture = 3; return true; }
             if (popup != null && !hit(popup, gx, gy)) { closePopup(); gesture = 3; return true; }
@@ -267,6 +269,42 @@ final class DragLayer extends FrameLayout {
 
     // ---------- overlays ----------
 
+    // ---------- overlays come in and go out with motion, never a jump ----------
+
+    private final java.util.List<View> leaving = new java.util.ArrayList<>();
+    private static final android.view.animation.Interpolator OUT = new android.view.animation.AccelerateInterpolator(1.4f);
+
+    /**
+     * Takes an overlay off screen: it fades (and its card, if given, drifts by dy and shrinks to scale) and is then
+     * removed. animate = false removes it at once (for example when Home is pressed in another app).
+     */
+    void dismiss(View v, View card, float dy, float scale, boolean animate) {
+        if (v == null || v.getParent() != this || leaving.contains(v)) return;
+        if (!animate || !isAttachedToWindow() || !isShown()) { v.animate().cancel(); removeView(v); return; }
+        leaving.add(v);
+        if (card != null && card != v) {
+            card.animate().cancel();
+            card.animate().translationY(card.getTranslationY() + dy).scaleX(scale).scaleY(scale)
+                    .setDuration(170).setInterpolator(OUT).start();
+            v.animate().alpha(0f).setDuration(170).setInterpolator(OUT).withLayer()
+                    .withEndAction(() -> { leaving.remove(v); removeView(v); }).start();
+        } else {
+            v.animate().alpha(0f).translationY(v.getTranslationY() + dy).scaleX(scale).scaleY(scale)
+                    .setDuration(140).setInterpolator(OUT).withLayer()
+                    .withEndAction(() -> { leaving.remove(v); removeView(v); }).start();
+        }
+    }
+
+    /** Brings in a full-screen overlay: the dim fades up while its card rises a little into place. */
+    void enter(View v, View card, float dy) {
+        v.setAlpha(0f);
+        v.animate().alpha(1f).setDuration(200).setInterpolator(new DecelerateInterpolator(1.5f)).withLayer().start();
+        if (card != null && card != v) {
+            card.setTranslationY(card.getTranslationY() + dy);
+            card.animate().translationY(card.getTranslationY() - dy).setDuration(260).setInterpolator(new DecelerateInterpolator(2f)).start();
+        }
+    }
+
     void showPopup(View p, Rect anchor) {
         closePopup();
         popup = p;
@@ -281,24 +319,33 @@ final class DragLayer extends FrameLayout {
         lp.leftMargin = x;
         lp.topMargin = y;
         addView(p, lp);
+        // grows out of what was pressed
+        p.setPivotX(U.clamp(anchor.centerX() - x, 0, w));
+        p.setPivotY(anchor.centerY() < y ? 0 : h);
         p.setAlpha(0f);
-        p.setScaleX(0.96f);
-        p.setScaleY(0.96f);
-        p.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(140).start();
+        p.setScaleX(0.9f);
+        p.setScaleY(0.9f);
+        p.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180).setInterpolator(new DecelerateInterpolator(2f)).start();
     }
 
-    void closePopup() {
-        if (popup != null) { removeView(popup); popup = null; }
+    void closePopup() { closePopup(true); }
+
+    void closePopup(boolean animate) {
+        if (popup != null) { dismiss(popup, null, 0, 0.94f, animate); popup = null; }
     }
 
     void showResize(ResizeFrame r) {
         closeResize();
         resize = r;
         addView(r, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        r.setAlpha(0f);
+        r.animate().alpha(1f).setDuration(150).start();
     }
 
-    void closeResize() {
-        if (resize != null) { removeView(resize); resize = null; }
+    void closeResize() { closeResize(true); }
+
+    void closeResize(boolean animate) {
+        if (resize != null) { dismiss(resize, null, 0, 1f, animate); resize = null; }
     }
 
     private static boolean hit(View v, float x, float y) {

@@ -473,11 +473,11 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     /** Closes the topmost open layer; returns true if anything was open. */
     private boolean closeOverlays(boolean animate) {
-        if (root.popup != null) { root.closePopup(); return true; }
-        if (root.resize != null) { root.closeResize(); return true; }
-        if (quick != null) { closeQuickMenu(); return true; }
-        if (sheet != null) { closeSheet(); return true; }
-        if (folder != null) { closeFolder(); return true; }
+        if (root.popup != null) { root.closePopup(animate); return true; }
+        if (root.resize != null) { root.closeResize(animate); return true; }
+        if (quick != null) { closeQuickMenu(animate); return true; }
+        if (sheet != null) { closeSheet(animate); return true; }
+        if (folder != null) { closeFolder(animate); return true; }
         if (allApps.progress() > 0f) { if (animate) allApps.close(); else allApps.setProgress(0f); return true; }
         return false;
     }
@@ -2092,12 +2092,14 @@ public class Launcher extends Activity implements Workspace.Listener {
         updateSystemBars();
     }
 
-    void closeFolder() {
+    void closeFolder() { closeFolder(true); }
+
+    void closeFolder(boolean animate) {
         if (folder == null) return;
         folder.saveTitle();
         InputMethodManager imm = getSystemService(InputMethodManager.class);
         if (imm != null) imm.hideSoftInputFromWindow(folder.getWindowToken(), 0);
-        root.removeView(folder);
+        folder.leave(animate); // shrinks back into the folder it came from
         folder = null;
         updateSystemBars();
     }
@@ -2111,9 +2113,21 @@ public class Launcher extends Activity implements Workspace.Listener {
         updateSystemBars();
     }
 
-    void closeSheet() {
+    /** A sheet's card: its last child (the scrim itself is the sheet). */
+    private static View sheetCard(View sheet) {
+        return sheet instanceof ViewGroup && ((ViewGroup) sheet).getChildCount() > 0 ? ((ViewGroup) sheet).getChildAt(((ViewGroup) sheet).getChildCount() - 1) : null;
+    }
+
+    void closeSheet() { closeSheet(true); }
+
+    void closeSheet(boolean animate) {
         if (sheet == null) return;
-        root.removeView(sheet);
+        View card = sheetCard(sheet);
+        InputMethodManager imm = getSystemService(InputMethodManager.class);
+        if (imm != null) imm.hideSoftInputFromWindow(sheet.getWindowToken(), 0);
+        // tall sheets (the widget picker) slide all the way down; small cards drop a little as they fade
+        float dy = card == null ? 0 : card.getHeight() > root.getHeight() / 2 ? card.getHeight() : U.dp(40);
+        root.dismiss(sheet, card, dy, 1f, animate);
         sheet = null;
         updateSystemBars();
     }
@@ -2125,9 +2139,11 @@ public class Launcher extends Activity implements Workspace.Listener {
         updateSystemBars();
     }
 
-    void closeQuickMenu() {
+    void closeQuickMenu() { closeQuickMenu(true); }
+
+    void closeQuickMenu(boolean animate) {
         if (quick == null) return;
-        root.removeView(quick);
+        root.dismiss(quick, quick.panel(), -U.dp(48), 1f, animate); // back up where it came from
         quick = null;
         updateSystemBars();
     }
@@ -2153,6 +2169,9 @@ public class Launcher extends Activity implements Workspace.Listener {
         card.addView(h);
         LinearLayout r1 = new LinearLayout(this), r2 = new LinearLayout(this);
         r1.addView(tile(Glyph.WIDGETS, "Widget on Home", () -> openWidgets(null, Item.DESKTOP)));
+        View card = sheetCard(v);
+        // the picker slides its own card up; other sheets rise a little as the dim fades in
+        root.enter(v, card, card == null || card.getTranslationY() != 0 ? 0 : U.dp(56));
         r1.addView(tile(Glyph.MUSIC, "Now Playing", this::addMediaTile));
         r1.addView(tile(Glyph.PALETTE, "Look", this::showQuickMenu));
         r2.addView(tile(Glyph.WALLPAPER, "Wallpaper", () -> startSafely(Intent.createChooser(new Intent(Intent.ACTION_SET_WALLPAPER), "Set wallpaper"))));

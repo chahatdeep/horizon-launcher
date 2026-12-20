@@ -113,10 +113,16 @@ final class FolderPopup extends FrameLayout implements FolderView {
                 card.setPivotX(anchor.centerX() - card.getX());
                 card.setPivotY(anchor.centerY() - top);
             }
-            card.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(200)
+            card.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(220)
                     .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f)).start();
         });
+        // the dim behind fades in with the card instead of appearing at once
+        setAlpha(0f);
+        animate().alpha(1f).setDuration(180).withLayer().start();
     }
+
+    /** Closes: the card shrinks back toward the folder it came from while everything fades. */
+    void leave(boolean animate) { l.root.dismiss(this, card, 0, 0.85f, animate); }
 
     @Override public android.graphics.Rect cardRect() { return U.rectIn(card, l.root); }
 
