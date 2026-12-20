@@ -154,7 +154,7 @@ final class Workspace extends ViewGroup {
         return true;
     }
 
-    private final Spring spring = new Spring(320f, 0.92f);
+    private final Spring spring = new Spring(320f, 0.92f, 0.5f); // pixels
     private float flingV;
 
     void snapTo(int page) {

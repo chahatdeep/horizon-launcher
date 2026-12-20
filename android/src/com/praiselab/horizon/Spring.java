@@ -13,11 +13,17 @@ final class Spring implements Choreographer.FrameCallback {
     private float x, v, target;
     private long last;
     private boolean running;
+    /** Settled when this close to the target (in the spring's own units) and nearly still. */
+    private final float precision;
     private Listener listener;
     private Runnable end;
 
     /** dampingRatio 1 = no bounce; 0.8 = a hint of overshoot. */
-    Spring(float stiffness, float dampingRatio) {
+    Spring(float stiffness, float dampingRatio) { this(stiffness, dampingRatio, 0.001f); }
+
+    /** precision: how close counts as there, in the units animated (0.5 for pixels, 0.001 for a 0..1 progress). */
+    Spring(float stiffness, float dampingRatio, float precision) {
+        this.precision = precision;
         this.stiffness = stiffness;
         this.damping = 2f * dampingRatio * (float) Math.sqrt(stiffness);
     }
@@ -48,8 +54,9 @@ final class Spring implements Choreographer.FrameCallback {
             v += a * h;
             x += v * h;
         }
-        float span = Math.max(1e-3f, Math.abs(target) + 1f);
-        if (Math.abs(x - target) < span * 0.0005f && Math.abs(v) < span * 0.01f) {
+        // an absolute threshold: one relative to the target never settled near 0 (Home is page 0), so the page
+        // spring ran on for most of a second after it had visibly stopped and blocked swipes until then
+        if (Math.abs(x - target) < precision && Math.abs(v) < precision * 20f) {
             x = target;
             running = false;
             listener.onValue(x);

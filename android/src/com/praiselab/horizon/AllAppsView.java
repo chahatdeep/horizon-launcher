@@ -721,7 +721,7 @@ final class AllAppsView extends FrameLayout {
     void animateTo(float target) { animateTo(target, 0f); }
 
     /** iOS-style spring: carries on with the finger's speed (velocity in drawer-heights per second) and settles. */
-    private final Spring spring = new Spring(420f, 0.88f);
+    private final Spring spring = new Spring(420f, 0.88f, 0.0004f); // drawer heights: under a pixel
 
     void animateTo(float target, float velocity) {
         if (anim != null) anim.cancel();
