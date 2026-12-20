@@ -1172,8 +1172,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     private int cols() { return cols; }
 
     private void reloadLayouts() {
-        for (WidgetPanel p : panels) p.rebuild();
-        bind();
+        bind(); // makes new widget pages and builds them (rebuilding the old ones first made every widget twice)
     }
 
     /** A card on the Widgets page: an app widget or the Now Playing card, clipped to the look's corners. */
