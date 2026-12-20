@@ -185,20 +185,48 @@ final class CellLayout extends ViewGroup {
         return null;
     }
 
+    /** Where a dragged item would land. The outline glides from cell to cell instead of jumping, and fades in and out. */
     void setHint(Rect cells) {
-        hint = cells;
-        invalidate();
+        if (cells == null ? hint == null : cells.equals(hint)) return; // unchanged: no redraw on every finger move
+        hint = cells == null ? null : new Rect(cells);
+        if (hint != null) {
+            Rect r = cellRect(hint.left, hint.top, hint.width(), hint.height());
+            hintTo.set(r);
+            hintTo.inset(gap / 2f, gap / 2f);
+            if (hintAlpha <= 0.01f) hintNow.set(hintTo); // appears in place
+        }
+        hintFrom.set(hintNow);
+        fromAlpha = hintAlpha;
+        if (hintAnim != null) hintAnim.cancel();
+        hintAnim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        hintAnim.setDuration(hint == null ? 120 : 150);
+        hintAnim.setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f));
+        final float toAlpha = hint == null ? 0f : 1f;
+        hintAnim.addUpdateListener(a -> {
+            float t = (float) a.getAnimatedValue();
+            if (hint != null) {
+                hintNow.set(hintFrom.left + (hintTo.left - hintFrom.left) * t, hintFrom.top + (hintTo.top - hintFrom.top) * t,
+                        hintFrom.right + (hintTo.right - hintFrom.right) * t, hintFrom.bottom + (hintTo.bottom - hintFrom.bottom) * t);
+            }
+            hintAlpha = fromAlpha + (toAlpha - fromAlpha) * t;
+            invalidate();
+        });
+        hintAnim.start();
     }
+
+    private final RectF hintFrom = new RectF(), hintTo = new RectF(), hintNow = new RectF();
+    private float hintAlpha, fromAlpha;
+    private android.animation.ValueAnimator hintAnim;
+    private final android.graphics.Path hintPath = new android.graphics.Path();
 
     @Override
     protected void onDraw(Canvas c) {
-        if (hint == null) return;
-        Rect r = cellRect(hint.left, hint.top, hint.width(), hint.height());
-        RectF f = new RectF(r);
-        f.inset(gap / 2f, gap / 2f);
-        android.graphics.Path p = Sq.path(f, U.dp(U.R_CARD));
-        c.drawPath(p, hf);
-        c.drawPath(p, hs);
+        if (hintAlpha <= 0.01f || hintNow.isEmpty()) return;
+        Sq.path(hintPath, hintNow, U.dp(U.R_CARD));
+        hf.setAlpha(Math.round(0x26 * hintAlpha));
+        hs.setAlpha(Math.round(0x99 * hintAlpha));
+        c.drawPath(hintPath, hf);
+        c.drawPath(hintPath, hs);
     }
 
     @Override

@@ -200,11 +200,19 @@ final class DragLayer extends FrameLayout {
 
     private void updateHover(float x, float y) {
         Target t = l.findTarget(x, y, dragItem, dragSource, dragView.getX(), dragView.getY());
-        clearHover();
+        Target old = hover;
         hover = t;
+        // only what changed is updated, so the landing outline can glide and hovered cards don't restart their motion
+        if (old != null) {
+            if (old.mergeView != null && old.mergeView != t.mergeView) Launcher.hover(old.mergeView, false);
+            if (old.layout != null && (old.layout != t.layout || t.mergeView != null || !t.valid)) old.layout.setHint(null);
+        }
         bar.highlight(t.bar);
-        if (t.mergeView != null) Launcher.hover(t.mergeView, true);
-        else if (t.layout != null && t.valid) t.layout.setHint(new Rect(t.x, t.y, t.x + dragItem.spanX, t.y + dragItem.spanY));
+        if (t.mergeView != null) { if (old == null || old.mergeView != t.mergeView) Launcher.hover(t.mergeView, true); }
+        else if (t.layout != null && t.valid) {
+            int sx = t.layout.container == Item.HOTSEAT ? 1 : dragItem.spanX, sy = t.layout.container == Item.HOTSEAT ? 1 : dragItem.spanY;
+            t.layout.setHint(new Rect(t.x, t.y, t.x + sx, t.y + sy));
+        }
         int edge = x < U.dp(28) ? -1 : x > getWidth() - U.dp(28) ? 1 : 0;
         if (edge != flipDir) {
             removeCallbacks(flip);

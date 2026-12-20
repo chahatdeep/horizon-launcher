@@ -51,6 +51,16 @@ final class ResizeFrame extends View {
 
     boolean resizable() { return horiz || vert; }
 
+    private android.animation.ValueAnimator follow;
+
+    /** The handles follow the card while it glides to its new size. */
+    private void followTarget() {
+        if (follow != null) follow.cancel();
+        follow = android.animation.ValueAnimator.ofFloat(0f, 1f).setDuration(260);
+        follow.addUpdateListener(a -> invalidate());
+        follow.start();
+    }
+
     private RectF box() {
         Rect r = U.rectIn(target, this);
         RectF f = new RectF(r);
@@ -118,6 +128,8 @@ final class ResizeFrame extends View {
                 if ((nx != item.x || ny != item.y || nsx != item.spanX || nsy != item.spanY)
                         && Store.fits(l.store.grid(item.container, item.screen, cl.cols, rows, item), nx, ny, nsx, nsy)) {
                     item.x = nx; item.y = ny; item.spanX = nsx; item.spanY = nsy;
+                    Launcher.glide(cl); // the card grows to its new size instead of jumping
+                    followTarget();
                     CellLayout.LP lp = (CellLayout.LP) target.getLayoutParams();
                     lp.x = nx; lp.y = ny; lp.sx = nsx; lp.sy = nsy;
                     target.requestLayout();

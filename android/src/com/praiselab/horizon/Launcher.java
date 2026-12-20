@@ -1901,12 +1901,13 @@ public class Launcher extends Activity implements Workspace.Listener {
     /** Small / Medium / Wide / Large: keeps the tile in place if it fits, otherwise moves it to the nearest gap. */
     void resizeTile(Item i, int sx, int sy) {
         sx = Math.min(sx, cols);
-        int rows = homeRowsFor(sy);
-        boolean[][] g = store.grid(Item.DESKTOP, 0, cols, rows, i);
+        // the tile's own page (page 2's tiles were checked against Home's, so they could overlap or refuse to grow)
+        int rows = rowsFor(homeAt(i.screen), sy);
+        boolean[][] g = store.grid(Item.DESKTOP, i.screen, cols, rows, i);
         int x = Math.min(i.x, cols - sx), y = i.y;
         if (!Store.fits(g, x, y, sx, sy)) {
-            int[] n = store.nearestFree(Item.DESKTOP, 0, cols, rows, sx, sy, i, i.x, i.y);
-            if (n == null) return;
+            int[] n = store.nearestFree(Item.DESKTOP, i.screen, cols, rows, sx, sy, i, i.x, i.y);
+            if (n == null) { U.toast(this, "No room for a tile that size here"); return; }
             x = n[0];
             y = n[1];
         }
@@ -1922,6 +1923,21 @@ public class Launcher extends Activity implements Workspace.Listener {
     }
 
     // ====================================================================== popup actions
+    /**
+     * The next change to this grid animates: tiles glide to their new place and size, new ones fade in and
+     * removed ones fade out (instead of everything jumping on the next frame).
+     */
+    static void glide(ViewGroup g) {
+        if (g == null || !g.isAttachedToWindow()) return;
+        android.transition.TransitionSet t = new android.transition.TransitionSet()
+                .addTransition(new android.transition.ChangeBounds())
+                .addTransition(new android.transition.Fade())
+                .setOrdering(android.transition.TransitionSet.ORDERING_TOGETHER);
+        t.setDuration(220);
+        t.setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f));
+        android.transition.TransitionManager.beginDelayedTransition(g, t);
+    }
+
 
     void appInfo(Item i) {
         try {
@@ -1937,6 +1953,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         return a != null && !a.system && !a.work;
     }
 
+            if (v.getParent() instanceof ViewGroup) glide((ViewGroup) v.getParent());
     void uninstall(Item i) { startSafely(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + i.pkg))); }
 
     void removeItem(Item i) {
@@ -1966,6 +1983,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         allApps.filter();
         U.toast(this, "Hidden from the app list. Unhide it in Horizon settings.");
     }
+        if (v != null && v.getParent() instanceof ViewGroup) glide((ViewGroup) v.getParent()); // fades away
 
     void addToHome(Item drawerItem) {
         Item it = drawerItem.copy();
@@ -2065,6 +2083,7 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     void onEmptyTap() {
         if (inlineFolder != null) closeInlineFolder();
+        glide(home); // the new tile fades in
         else if (folder != null) closeFolder();
     }
 
@@ -2076,6 +2095,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (inlinePanel != null) {
             inlinePanel.saveTitle();
             InputMethodManager imm = getSystemService(InputMethodManager.class);
+        glide(home); // the folder opens in place and the tiles below slide down
             if (imm != null) imm.hideSoftInputFromWindow(inlinePanel.getWindowToken(), 0);
         }
         home.clearPanel();
@@ -2093,6 +2113,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     }
 
     void closeFolder() { closeFolder(true); }
+        if (inlinePanel != null) glide(home); // the tiles below slide back up
 
     void closeFolder(boolean animate) {
         if (folder == null) return;
@@ -2134,6 +2155,9 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     void showQuickMenu() {
         closeQuickMenu();
+        View card = sheetCard(v);
+        // the picker slides its own card up; other sheets rise a little as the dim fades in
+        root.enter(v, card, card == null || card.getTranslationY() != 0 ? 0 : U.dp(56));
         quick = new QuickMenu(this);
         root.addView(quick, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         updateSystemBars();
@@ -2169,9 +2193,6 @@ public class Launcher extends Activity implements Workspace.Listener {
         card.addView(h);
         LinearLayout r1 = new LinearLayout(this), r2 = new LinearLayout(this);
         r1.addView(tile(Glyph.WIDGETS, "Widget on Home", () -> openWidgets(null, Item.DESKTOP)));
-        View card = sheetCard(v);
-        // the picker slides its own card up; other sheets rise a little as the dim fades in
-        root.enter(v, card, card == null || card.getTranslationY() != 0 ? 0 : U.dp(56));
         r1.addView(tile(Glyph.MUSIC, "Now Playing", this::addMediaTile));
         r1.addView(tile(Glyph.PALETTE, "Look", this::showQuickMenu));
         r2.addView(tile(Glyph.WALLPAPER, "Wallpaper", () -> startSafely(Intent.createChooser(new Intent(Intent.ACTION_SET_WALLPAPER), "Set wallpaper"))));
