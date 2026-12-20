@@ -111,7 +111,10 @@ final class ResizeFrame extends View {
                 if (handle == RIGHT) nsx = Math.max(minX, Math.min(cl.cols - ox, osx + dx));
                 if (handle == TOP) { ny = Math.min(oy + osy - minY, Math.max(0, oy + dy)); nsy = osy + (oy - ny); }
                 if (handle == BOTTOM) nsy = Math.max(minY, Math.min(maxY, osy + dy));
-                int rows = Math.max(cl.rows, ny + nsy + 1);
+                // Home pages never scroll: a card may only grow as far as the last row on screen (it used to grow
+                // past it, and two seconds later the overflow fix moved it somewhere else)
+                boolean fixed = cl.container == Item.DESKTOP && cl.fitRows > 0;
+                int rows = fixed ? cl.fitRows : Math.max(cl.rows, ny + nsy + 1);
                 if ((nx != item.x || ny != item.y || nsx != item.spanX || nsy != item.spanY)
                         && Store.fits(l.store.grid(item.container, item.screen, cl.cols, rows, item), nx, ny, nsx, nsy)) {
                     item.x = nx; item.y = ny; item.spanX = nsx; item.spanY = nsy;

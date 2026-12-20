@@ -1765,6 +1765,7 @@ public class Launcher extends Activity implements Workspace.Listener {
                 Item f = new Item();
                 f.type = Item.FOLDER;
                 f.container = target.container;
+                f.screen = target.screen; // (was left at 0: a folder made on page 2 jumped to page 1 after the next rebuild)
                 f.x = target.x;
                 f.y = target.y;
                 f.spanX = target.spanX;
@@ -1863,7 +1864,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         store.items.remove(f);
         if (kids.size() == 1) {
             Item c = kids.get(0);
-            c.container = f.container; c.screen = 0; c.x = f.x; c.y = f.y;
+            c.container = f.container; c.screen = f.screen; c.x = f.x; c.y = f.y;
             c.spanX = f.container == Item.HOTSEAT ? 1 : f.spanX;
             c.spanY = f.container == Item.HOTSEAT ? 1 : f.spanY;
             if (cl != null) addItemView(cl, c);
@@ -2624,7 +2625,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         }
         if (g != null) return;
         int h = 2;
-        for (Item i : store.items) if (i.container == Item.DESKTOP) i.y += h;
+        for (Item i : store.items) if (i.container == Item.DESKTOP && i.screen == 0) i.y += h; // other pages are untouched
         g = new Item();
         g.type = Item.GLANCE;
         g.spanX = cols;
@@ -2671,7 +2672,9 @@ public class Launcher extends Activity implements Workspace.Listener {
             if (kids.isEmpty()) store.items.remove(f);
             else if (kids.size() == 1) {
                 Item c = kids.get(0);
-                c.container = f.container; c.x = f.x; c.y = f.y; c.spanX = f.spanX; c.spanY = f.spanY;
+                c.container = f.container; c.screen = f.screen; c.x = f.x; c.y = f.y;
+                c.spanX = f.container == Item.HOTSEAT ? 1 : f.spanX;
+                c.spanY = f.container == Item.HOTSEAT ? 1 : f.spanY;
                 store.items.remove(f);
             }
         }
