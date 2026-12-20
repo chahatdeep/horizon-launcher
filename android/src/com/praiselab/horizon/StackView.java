@@ -33,11 +33,34 @@ final class StackView extends HoldFrame {
     private float dots;
     private final Runnable hideDots = () -> animateDots(0f);
 
+    private android.animation.ValueAnimator dotsAnim, settleAnim;
+    private int settleDir;
+
     private void animateDots(float to) {
-        android.animation.ValueAnimator a = android.animation.ValueAnimator.ofFloat(dots, to);
-        a.setDuration(220);
-        a.addUpdateListener(an -> { dots = (float) an.getAnimatedValue(); invalidate(); });
-        a.start();
+        if (dotsAnim != null) dotsAnim.cancel(); // one at a time: a show and a hide used to fight over the dots
+        dotsAnim = android.animation.ValueAnimator.ofFloat(dots, to);
+        dotsAnim.setDuration(220);
+        dotsAnim.addUpdateListener(an -> { dots = (float) an.getAnimatedValue(); invalidate(); });
+        dotsAnim.start();
+    }
+
+    /**
+     * A finger on the card while it is still sliding catches it where it is (the card it was sliding to becomes
+     * the current one if it was already past halfway), instead of the old slide finishing under the new swipe.
+     */
+    private void catchSettle() {
+        if (settleAnim == null || !settleAnim.isRunning()) return;
+        settleAnim.removeAllListeners();
+        settleAnim.cancel();
+        settleAnim = null;
+        int w = Math.max(1, getWidth());
+        if (settleDir != 0 && Math.abs(offset) > w / 2f) {
+            cur = wrap(cur + settleDir);
+            offset += settleDir * w;
+            shown.put(item.id, cur);
+            ((Launcher) getContext()).prefs.sp.edit().putInt("stackShown" + item.id, cur).apply();
+        }
+        layoutCards();
     }
 
     StackView(Launcher l, Item item, List<View> kids) {
@@ -102,6 +125,12 @@ final class StackView extends HoldFrame {
                 downX = e.getX();
                 downY = e.getY();
                 swiping = false;
+                if (settleAnim != null && settleAnim.isRunning()) {
+                    catchSettle();
+                    startSwipe(e);
+                    downX = e.getX() - offset; // carry on from where the card is
+                    return true;
+                }
                 break;
             case MotionEvent.ACTION_MOVE:
                 float dx = e.getX() - downX, dy = e.getY() - downY;
@@ -160,7 +189,10 @@ final class StackView extends HoldFrame {
     private void settle(int dir) {
         float from = offset, to = dir == 0 ? 0 : -dir * getWidth();
         android.animation.ValueAnimator a = android.animation.ValueAnimator.ofFloat(from, to);
-        a.setDuration(220);
+        settleAnim = a;
+        settleDir = dir;
+        // the closer the card already is, the shorter the slide
+        a.setDuration(Math.max(120, Math.round(260 * Math.abs(to - from) / Math.max(1f, getWidth()))));
         a.setInterpolator(new DecelerateInterpolator(1.6f));
         a.addUpdateListener(an -> { offset = (float) an.getAnimatedValue(); layoutCards(); });
         a.addListener(new android.animation.AnimatorListenerAdapter() {
