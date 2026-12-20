@@ -100,7 +100,9 @@ final class DragLayer extends FrameLayout {
                 if (dy > 0 && l.canSwipeDown()) {
                     gesture = 2;
                     l.onSwipeDown();
-                    return false;
+                    // take the rest of the swipe: the tile it started on gets a cancel, not a click (a short swipe
+                    // down on a tile used to open the Control menu and launch that app too)
+                    return true;
                 }
                 gesture = 4;
             }
@@ -127,7 +129,7 @@ final class DragLayer extends FrameLayout {
             }
             return true;
         }
-        return gesture == 3;
+        return gesture == 2 || gesture == 3;
     }
 
     // ---------- drag and drop ----------
