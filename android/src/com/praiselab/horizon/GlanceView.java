@@ -203,15 +203,51 @@ final class GlanceView extends HoldFrame {
         int diff = there.get(Calendar.DAY_OF_YEAR) - here.get(Calendar.DAY_OF_YEAR);
         if (Math.abs(diff) > 1) diff = -Integer.signum(diff);
         // second clock: the city small, its time big and thin, "Tomorrow" small
-        String city = cityOf(tz.getID()) + "  ", t2 = f.format(now), day = diff > 0 ? "  Tomorrow" : diff < 0 ? "  Yesterday" : "";
-        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(city + t2 + day);
-        int a = city.length(), b = a + t2.length();
-        sb.setSpan(new android.text.style.AbsoluteSizeSpan(26, true), a, b, 0);
+        zoneCity = cityOf(tz.getID()) + "  ";
+        zoneTime = f.format(now);
+        zoneDay = diff;
+        fitZone();
+        applyColors();
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int ow, int oh) {
+        super.onSizeChanged(w, h, ow, oh);
+        if (w != ow) zone.post(this::fitZone);
+    }
+
+    private String zoneCity = "", zoneTime = "";
+    private int zoneDay;
+
+    /**
+     * The second clock always shows whole: if "India 6:17 AM Tomorrow" is too wide for its half of the card
+     * (it was cut to "To…" on a 411 dp wide phone), the day shortens and then the time steps down in size.
+     */
+    private void fitZone() {
+        View col = (View) zone.getParent(); // the clock's half of the card (the line itself only wraps its text)
+        int avail = col.getWidth() - col.getPaddingLeft() - col.getPaddingRight() - zone.getPaddingLeft() - zone.getPaddingRight();
+        String[] days = zoneDay > 0 ? new String[]{"  Tomorrow", "  Tmrw"} : zoneDay < 0 ? new String[]{"  Yesterday", "  Yest."} : new String[]{""};
+        CharSequence pick = null;
+        outer:
+        for (int size = 26; size >= 18; size -= 2) {
+            for (String day : days) {
+                CharSequence t = zoneText(day, size);
+                pick = t;
+                if (avail <= 0 || android.text.Layout.getDesiredWidth(t, zone.getPaint()) <= avail) break outer;
+            }
+        }
+        zone.setText(pick);
+        if (avail <= 0) zone.post(() -> { if (((View) zone.getParent()).getWidth() > 0) fitZone(); }); // once it has a width
+    }
+
+    private CharSequence zoneText(String day, int timeSp) {
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(zoneCity + zoneTime + day);
+        int a = zoneCity.length(), b = a + zoneTime.length();
+        sb.setSpan(new android.text.style.AbsoluteSizeSpan(timeSp, true), a, b, 0);
         sb.setSpan(new android.text.style.TypefaceSpan(THIN), a, b, 0);
         sb.setSpan(new android.text.style.ForegroundColorSpan(Color.WHITE), a, b, 0);
         sb.setSpan(new android.text.style.AbsoluteSizeSpan(14, true), b, sb.length(), 0);
-        zone.setText(sb);
-        applyColors();
+        return sb;
     }
 
     static String cityOf(String id) {
