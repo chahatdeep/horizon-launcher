@@ -178,8 +178,24 @@ public class SettingsActivity extends Activity {
         row(sys, "Default home app", "Choose Horizon or go back to your previous launcher", () -> startActivity(new Intent(Settings.ACTION_HOME_SETTINGS)));
         row(sys, "Reset Home layout", "Start over with the suggested tiles, folders and widgets", this::confirmReset);
 
+        LinearLayout upd = section("Updates");
+        LinearLayout ur = rowBase(upd, "Check for updates", "Horizon " + Updater.installedName(this) + " · tap to check");
+        TextView us = (TextView) ((LinearLayout) ur.getChildAt(0)).getChildAt(1);
+        ur.setClickable(true);
+        ur.setOnClickListener(x -> {
+            us.setText("Checking…");
+            Updater.check(new android.os.Handler(getMainLooper()), (info, err) -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (info == null) { us.setText(err); return; }
+                if (info.code <= Updater.installed(this)) { us.setText("Horizon " + Updater.installedName(this) + " · you're up to date"); return; }
+                us.setText("Horizon " + info.name + " is available");
+                // Home offers it, downloads it and hands it to Android's installer
+                startActivity(new Intent(this, Launcher.class).putExtra("checkUpdate", true));
+            });
+        });
+
         TextView about = U.text(this, 13, pal.fg3, U.REGULAR);
-        about.setText("Horizon 2.0 · Everything stays on this phone except weather, stories and Microsoft sign-in, which you turn on yourself.");
+        about.setText("Horizon " + Updater.installedName(this) + " · Everything stays on this phone except weather, stories, search suggestions, Microsoft sign-in and the update check with GitHub.");
         about.setPadding(U.dp(8), U.dp(16), U.dp(8), 0);
         about.setLineSpacing(0, 1.2f);
         about.setTag("about");
@@ -208,6 +224,7 @@ public class SettingsActivity extends Activity {
         EXTRA.put("Lock Home layout", "lock edit move");
         EXTRA.put("Hidden apps", "hide");
         EXTRA.put("Default home app", "launcher");
+        EXTRA.put("Check for updates", "update upgrade new version download install");
         EXTRA.put("Horizon Now", "clock time weather at a glance second clock calendar event");
     }
 

@@ -22,6 +22,8 @@
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <!-- Uninstall from the long-press menu (Android always asks first). -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- Updates: Horizon downloads a new version from its GitHub releases and Android asks before installing it. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Control menu: Wi-Fi/Bluetooth state, Do Not Disturb, brightness (each asks or opens Settings). -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />

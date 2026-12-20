@@ -297,6 +297,21 @@ public class Launcher extends Activity implements Workspace.Listener {
         else registerReceiver(tick, f);
 
         handleAuth(getIntent());
+        updates = new Updates(this);
+        updates.started();
+    }
+
+    // ---------- updates (see Updates and Updater) ----------
+    Updates updates;
+    private boolean resumedNow;
+
+    Handler handler() { return handler; }
+    boolean isResumedNow() { return resumedNow; }
+
+    /** Home is on screen with nothing open or moving: a good moment to offer an update or show What's new. */
+    boolean quiet() {
+        return resumedNow && root.state == DragLayer.IDLE && root.popup == null && root.resize == null && folder == null
+                && sheet == null && quick == null && allApps.progress() == 0f && inlineFolder == null;
     }
 
     @Override protected void onStart() { super.onStart(); try { host.startListening(); } catch (Exception ignored) { } if (gfeed != null) gfeed.onStart(); }
@@ -357,6 +372,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     @Override
     protected void onPause() {
         super.onPause();
+        resumedNow = false;
         stopTilt();
         if (gfeed != null) gfeed.onPause();
     }
@@ -420,6 +436,8 @@ public class Launcher extends Activity implements Workspace.Listener {
         updateSystemBars();
         startTilt();
         if (gfeed != null) gfeed.onResume();
+        resumedNow = true;
+        if (updates != null) updates.resumed();
     }
 
     @Override
@@ -436,6 +454,12 @@ public class Launcher extends Activity implements Workspace.Listener {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (Updater.handle(this, intent)) return; // the update's progress, not a press of Home
+        if (intent.getBooleanExtra("checkUpdate", false)) { // Settings > Check for updates found one
+            closeOverlays(false);
+            updates.check(true, null);
+            return;
+        }
         setIntent(intent);
         if (Intent.ACTION_MAIN.equals(intent.getAction()) && intent.hasCategory(Intent.CATEGORY_HOME)) {
             if (gfeed != null) gfeed.close();
@@ -1897,6 +1921,21 @@ public class Launcher extends Activity implements Workspace.Listener {
         }
     }
 
+    /**
+     * The next change to this grid animates: tiles glide to their new place and size, new ones fade in and
+     * removed ones fade out (instead of everything jumping on the next frame).
+     */
+    static void glide(ViewGroup g) {
+        if (g == null || !g.isAttachedToWindow()) return;
+        android.transition.TransitionSet t = new android.transition.TransitionSet()
+                .addTransition(new android.transition.ChangeBounds())
+                .addTransition(new android.transition.Fade())
+                .setOrdering(android.transition.TransitionSet.ORDERING_TOGETHER);
+        t.setDuration(220);
+        t.setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f));
+        android.transition.TransitionManager.beginDelayedTransition(g, t);
+    }
+
     /** Small / Medium / Wide / Large: keeps the tile in place if it fits, otherwise moves it to the nearest gap. */
     void resizeTile(Item i, int sx, int sy) {
         sx = Math.min(sx, cols);
@@ -1913,6 +1952,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         i.x = x; i.y = y; i.spanX = sx; i.spanY = sy;
         View v = views.get(i.id);
         if (v != null) {
+            if (v.getParent() instanceof ViewGroup) glide((ViewGroup) v.getParent());
             CellLayout.LP lp = (CellLayout.LP) v.getLayoutParams();
             lp.x = x; lp.y = y; lp.sx = sx; lp.sy = sy;
             v.requestLayout();
@@ -1922,21 +1962,6 @@ public class Launcher extends Activity implements Workspace.Listener {
     }
 
     // ====================================================================== popup actions
-    /**
-     * The next change to this grid animates: tiles glide to their new place and size, new ones fade in and
-     * removed ones fade out (instead of everything jumping on the next frame).
-     */
-    static void glide(ViewGroup g) {
-        if (g == null || !g.isAttachedToWindow()) return;
-        android.transition.TransitionSet t = new android.transition.TransitionSet()
-                .addTransition(new android.transition.ChangeBounds())
-                .addTransition(new android.transition.Fade())
-                .setOrdering(android.transition.TransitionSet.ORDERING_TOGETHER);
-        t.setDuration(220);
-        t.setInterpolator(new android.view.animation.DecelerateInterpolator(1.5f));
-        android.transition.TransitionManager.beginDelayedTransition(g, t);
-    }
-
 
     void appInfo(Item i) {
         try {
@@ -1952,12 +1977,12 @@ public class Launcher extends Activity implements Workspace.Listener {
         return a != null && !a.system && !a.work;
     }
 
-            if (v.getParent() instanceof ViewGroup) glide((ViewGroup) v.getParent());
     void uninstall(Item i) { startSafely(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + i.pkg))); }
 
     void removeItem(Item i) {
         if (inlineFolder != null && inlineFolder.id == i.id) quietCloseInline();
         View v = views.remove(i.id);
+        if (v != null && v.getParent() instanceof ViewGroup) glide((ViewGroup) v.getParent()); // fades away
         detach(v);
         deleteItem(i);
         store.save();
@@ -1982,7 +2007,6 @@ public class Launcher extends Activity implements Workspace.Listener {
         allApps.filter();
         U.toast(this, "Hidden from the app list. Unhide it in Horizon settings.");
     }
-        if (v != null && v.getParent() instanceof ViewGroup) glide((ViewGroup) v.getParent()); // fades away
 
     void addToHome(Item drawerItem) {
         Item it = drawerItem.copy();
@@ -2058,6 +2082,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         it.y = at[1];
         if (isNew) store.add(it);
         store.save();
+        glide(home); // the new tile fades in
         addItemView(home, it);
         workspace.snapTo(homeIndex());
         final int row = it.y;
@@ -2069,6 +2094,7 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     void toggleInlineFolder(Item f) {
         if (inlineFolder != null && inlineFolder.id == f.id) { closeInlineFolder(); return; }
+        glide(home); // the folder opens in place and the tiles below slide down
         quietCloseInline();
         inlinePanel = new FolderPanel(this, f);
         inlineFolder = f;
@@ -2082,11 +2108,11 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     void onEmptyTap() {
         if (inlineFolder != null) closeInlineFolder();
-        glide(home); // the new tile fades in
         else if (folder != null) closeFolder();
     }
 
     void closeInlineFolder() {
+        if (inlinePanel != null) glide(home); // the tiles below slide back up
         quietCloseInline();
     }
 
@@ -2094,7 +2120,6 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (inlinePanel != null) {
             inlinePanel.saveTitle();
             InputMethodManager imm = getSystemService(InputMethodManager.class);
-        glide(home); // the folder opens in place and the tiles below slide down
             if (imm != null) imm.hideSoftInputFromWindow(inlinePanel.getWindowToken(), 0);
         }
         home.clearPanel();
@@ -2112,7 +2137,6 @@ public class Launcher extends Activity implements Workspace.Listener {
     }
 
     void closeFolder() { closeFolder(true); }
-        if (inlinePanel != null) glide(home); // the tiles below slide back up
 
     void closeFolder(boolean animate) {
         if (folder == null) return;
@@ -2130,6 +2154,9 @@ public class Launcher extends Activity implements Workspace.Listener {
         closeSheet();
         sheet = v;
         root.addView(v, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        View card = sheetCard(v);
+        // the picker slides its own card up; other sheets rise a little as the dim fades in
+        root.enter(v, card, card == null || card.getTranslationY() != 0 ? 0 : U.dp(56));
         updateSystemBars();
     }
 
@@ -2154,9 +2181,6 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     void showQuickMenu() {
         closeQuickMenu();
-        View card = sheetCard(v);
-        // the picker slides its own card up; other sheets rise a little as the dim fades in
-        root.enter(v, card, card == null || card.getTranslationY() != 0 ? 0 : U.dp(56));
         quick = new QuickMenu(this);
         root.addView(quick, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         updateSystemBars();
