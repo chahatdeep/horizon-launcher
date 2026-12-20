@@ -76,6 +76,9 @@ final class Glass {
     }
 
     private static final int[] loc = new int[2];
+    // drawing runs on the main thread only: one set of paints and boxes is reused for every glass surface
+    private static final Paint tintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final RectF where = new RectF();
 
     /** Draws the glass body (blurred wallpaper + tint) inside the path. b is the drawable's box in view coordinates. */
     static void body(Canvas c, Path path, RectF b, View host, int tint) {
@@ -85,28 +88,33 @@ final class Glass {
             c.clipPath(path);
             float sx = dst.width() / blurred.getWidth(), sy = dst.height() / blurred.getHeight();
             // view (0,0) is at loc on screen; the wallpaper's top-left is at dst.left/top on screen
-            RectF r = new RectF(dst.left - loc[0], dst.top - loc[1], dst.left - loc[0] + blurred.getWidth() * sx, dst.top - loc[1] + blurred.getHeight() * sy);
-            c.drawBitmap(blurred, null, r, bmp);
+            where.set(dst.left - loc[0], dst.top - loc[1], dst.left - loc[0] + blurred.getWidth() * sx, dst.top - loc[1] + blurred.getHeight() * sy);
+            c.drawBitmap(blurred, null, where, bmp);
             c.restoreToCount(save);
         }
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setColor(tint);
-        c.drawPath(path, p);
+        tintPaint.setColor(tint);
+        c.drawPath(path, tintPaint);
     }
 
-    /** The light-catching rim: bright at the top-left and bottom-right, fading through the middle, plus a soft inner glow. */
-    static void rim(Canvas c, Path path, RectF b) {
-        Paint e = new Paint(Paint.ANTI_ALIAS_FLAG);
-        e.setStyle(Paint.Style.STROKE);
-        e.setStrokeWidth(U.dp(1.4f));
-        e.setShader(new LinearGradient(b.left, b.top, b.right, b.bottom,
-                new int[]{0x8cffffff, 0x1affffff, 0x08ffffff, 0x1affffff, 0x59ffffff},
-                new float[]{0f, 0.25f, 0.5f, 0.75f, 1f}, Shader.TileMode.CLAMP));
-        c.drawPath(path, e);
-        Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
-        float h = Math.min(b.height(), U.dp(70));
-        glow.setShader(new LinearGradient(0, b.top, 0, b.top + h, 0x14ffffff, 0x00ffffff, Shader.TileMode.CLAMP));
-        c.drawPath(path, glow);
+    /** The light-catching rim (bright top-left and bottom-right) and a soft inner glow. A surface's paints; their gradients are made again only when its size changes. */
+    static final class Rim {
+        final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG), glow = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final RectF made = new RectF();
+        Rim() { edge.setStyle(Paint.Style.STROKE); }
+    }
+
+    static void rim(Canvas c, Path path, RectF b, Rim r) {
+        if (!b.equals(r.made)) {
+            r.made.set(b);
+            r.edge.setStrokeWidth(U.dp(1.4f));
+            r.edge.setShader(new LinearGradient(b.left, b.top, b.right, b.bottom,
+                    new int[]{0x8cffffff, 0x1affffff, 0x08ffffff, 0x1affffff, 0x59ffffff},
+                    new float[]{0f, 0.25f, 0.5f, 0.75f, 1f}, Shader.TileMode.CLAMP));
+            float h = Math.min(b.height(), U.dp(70));
+            r.glow.setShader(new LinearGradient(0, b.top, 0, b.top + h, 0x14ffffff, 0x00ffffff, Shader.TileMode.CLAMP));
+        }
+        c.drawPath(path, r.edge);
+        c.drawPath(path, r.glow);
     }
 
     /** Small box blur, run a few times for a smooth, Gaussian-like result. */

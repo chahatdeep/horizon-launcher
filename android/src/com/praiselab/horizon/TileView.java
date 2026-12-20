@@ -1,6 +1,5 @@
 package com.praiselab.horizon;
 
-import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -37,8 +36,6 @@ final class TileView extends View {
     private List<Bitmap> minis = new ArrayList<>();
     private String calDay, calWeek, calEvent;
     private boolean folderHover;
-    private float scale = 1f;
-    private ValueAnimator anim;
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), stroke = new Paint(Paint.ANTI_ALIAS_FLAG),
             bmp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG), pv = new TextPaint(Paint.ANTI_ALIAS_FLAG),
@@ -99,7 +96,6 @@ final class TileView extends View {
     protected void onDraw(Canvas c) {
         if (pal == null) return;
         c.save();
-        c.scale(scale, scale, getWidth() / 2f, getHeight() / 2f);
         if (small()) {
             drawSmall(c);
             c.restore();
@@ -108,7 +104,7 @@ final class TileView extends View {
         tp.clearShadowLayer();
         r.set(0, 0, getWidth(), getHeight());
         float rad = Math.min(U.dp(U.R_CARD), Math.min(r.width(), r.height()) * 0.3f);
-        Path shape = Sq.path(r, rad);
+        Path shape = Sq.path(tileShape, r, rad);
         fill.setColor(bg);
         c.drawPath(shape, fill);
         if (pal.rim != 0) {
@@ -141,7 +137,7 @@ final class TileView extends View {
         }
         if (item != null && item.type == Item.FOLDER) {
             boolean round = "circle".equals(Apps.shape);
-            Path shape = round ? circle(r) : Sq.path(r, s * 0.224f);
+            Path shape = round ? circle(r) : Sq.path(folderShape, r, s * 0.224f);
             fill.setColor(pal.colorTiles ? bg : wallFg == 0xffffffff ? 0x40ffffff : 0x66ffffff); // frosted glass folder
             c.drawPath(shape, fill);
             if (pal.rim != 0) {
@@ -173,7 +169,7 @@ final class TileView extends View {
         }
     }
 
-    private final Path round = new Path();
+    private final Path round = new Path(), tileShape = new Path(), folderShape = new Path();
 
     private Path circle(android.graphics.RectF b) {
         round.reset();
@@ -182,15 +178,20 @@ final class TileView extends View {
     }
 
     /** visionOS sheen and light-catching rim over a folder, matching the glossy icons. */
+    private final Paint sheen = new Paint(Paint.ANTI_ALIAS_FLAG), edge = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private float glassTop = Float.NaN, glassBottom = Float.NaN;
+
     private void glassOver(Canvas c, Path shape, RectF b) {
-        Paint g = new Paint(Paint.ANTI_ALIAS_FLAG);
-        g.setShader(new android.graphics.LinearGradient(0, b.top, 0, b.top + b.height() * 0.6f, 0x33ffffff, 0x00ffffff, android.graphics.Shader.TileMode.CLAMP));
-        c.drawPath(shape, g);
-        Paint e = new Paint(Paint.ANTI_ALIAS_FLAG);
-        e.setStyle(Paint.Style.STROKE);
-        e.setStrokeWidth(U.dp(1));
-        e.setShader(new android.graphics.LinearGradient(0, b.top, 0, b.bottom, 0x80ffffff, 0x1affffff, android.graphics.Shader.TileMode.CLAMP));
-        c.drawPath(shape, e);
+        if (b.top != glassTop || b.bottom != glassBottom) { // shaders made once per size, not on every frame
+            glassTop = b.top;
+            glassBottom = b.bottom;
+            sheen.setShader(new android.graphics.LinearGradient(0, b.top, 0, b.top + b.height() * 0.6f, 0x33ffffff, 0x00ffffff, android.graphics.Shader.TileMode.CLAMP));
+            edge.setStyle(Paint.Style.STROKE);
+            edge.setStrokeWidth(U.dp(1));
+            edge.setShader(new android.graphics.LinearGradient(0, b.top, 0, b.bottom, 0x80ffffff, 0x1affffff, android.graphics.Shader.TileMode.CLAMP));
+        }
+        c.drawPath(shape, sheen);
+        c.drawPath(shape, edge);
     }
 
     private boolean small() { return item == null || (item.spanX == 1 && item.spanY == 1); }
@@ -304,7 +305,8 @@ final class TileView extends View {
         String t = badge > 99 ? "99+" : String.valueOf(badge);
         float h = U.dp(20), w = Math.max(h, btp.measureText(t) + U.dp(10));
         if (!small()) bx -= w / 2 - h / 2;
-        c.drawRoundRect(new RectF(bx - w / 2, by - h / 2, bx + w / 2, by + h / 2), h / 2, h / 2, fill);
+        d.set(bx - w / 2, by - h / 2, bx + w / 2, by + h / 2);
+        c.drawRoundRect(d, h / 2, h / 2, fill);
         c.drawText(t, bx, by - (btp.ascent() + btp.descent()) / 2, btp);
     }
 
@@ -332,12 +334,17 @@ final class TileView extends View {
         c.restore();
     }
 
+    /**
+     * Pressed tiles sink a little. The view's own scale (drawn by the render thread) instead of re-drawing the
+     * tile on every frame; and only when the pressed state really changes (scrolling sends many repeats).
+     */
     @Override
     public void setPressed(boolean pressed) {
+        boolean was = isPressed();
         super.setPressed(pressed);
-        if (anim != null) anim.cancel();
-        anim = ValueAnimator.ofFloat(scale, pressed ? 0.95f : 1f).setDuration(pressed ? 110 : 220);
-        anim.addUpdateListener(a -> { scale = (float) a.getAnimatedValue(); invalidate(); });
-        anim.start();
+        if (was == pressed) return;
+        float to = pressed ? 0.95f : 1f;
+        animate().scaleX(to).scaleY(to).setDuration(pressed ? 110 : 240)
+                .setInterpolator(pressed ? new android.view.animation.DecelerateInterpolator() : new android.view.animation.OvershootInterpolator(1.6f)).start();
     }
 }

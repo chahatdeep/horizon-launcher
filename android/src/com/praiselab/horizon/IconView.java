@@ -1,6 +1,5 @@
 package com.praiselab.horizon;
 
-import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -22,13 +21,11 @@ final class IconView extends View {
     private String badgeMode = "count";
     private boolean folderHover;
     final int iconPx;
-    private float scale = 1f;
-    private ValueAnimator scaleAnim;
     private final TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Paint ip = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint btp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF dst = new RectF();
+    private final RectF dst = new RectF(), badgeBox = new RectF();
     private String shown;
     private int shownW = -1;
 
@@ -102,14 +99,11 @@ final class IconView extends View {
             bp.setColor(0x66ffffff);
             c.drawCircle(cx, cy, iconPx * 0.66f, bp);
         }
-        c.save();
-        c.scale(scale, scale, cx, cy);
         if (icon != null) {
             dst.set(cx - iconPx / 2f, top, cx + iconPx / 2f, top + iconPx);
             c.drawBitmap(icon, null, dst, ip);
         }
         drawBadge(c, cx, top);
-        c.restore();
         if (showLabel && getWidth() > 0) {
             if (shownW != getWidth()) {
                 shown = TextUtils.ellipsize(label, tp, getWidth() - U.dp(6), TextUtils.TruncateAt.END).toString();
@@ -129,17 +123,21 @@ final class IconView extends View {
         }
         String t = badge > 99 ? "99+" : String.valueOf(badge);
         float h = U.dp(19), w = Math.max(h, btp.measureText(t) + U.dp(10));
-        RectF r = new RectF(bx - w / 2f, by - h / 2f, bx + w / 2f, by + h / 2f);
-        c.drawRoundRect(r, h / 2f, h / 2f, bp);
+        badgeBox.set(bx - w / 2f, by - h / 2f, bx + w / 2f, by + h / 2f);
+        c.drawRoundRect(badgeBox, h / 2f, h / 2f, bp);
         c.drawText(t, bx, by - (btp.ascent() + btp.descent()) / 2f, btp);
     }
 
+    /** Pressed icons shrink a little, around the icon (not the label), using the view's own render-thread scale. */
     @Override
     public void setPressed(boolean pressed) {
+        boolean was = isPressed();
         super.setPressed(pressed);
-        if (scaleAnim != null) scaleAnim.cancel();
-        scaleAnim = ValueAnimator.ofFloat(scale, pressed ? 0.9f : 1f).setDuration(pressed ? 120 : 220);
-        scaleAnim.addUpdateListener(a -> { scale = (float) a.getAnimatedValue(); invalidate(); });
-        scaleAnim.start();
+        if (was == pressed) return;
+        setPivotX(getWidth() / 2f);
+        setPivotY(iconTop() + iconPx / 2f);
+        float to = pressed ? 0.9f : 1f;
+        animate().scaleX(to).scaleY(to).setDuration(pressed ? 120 : 240)
+                .setInterpolator(pressed ? new android.view.animation.DecelerateInterpolator() : new android.view.animation.OvershootInterpolator(1.6f)).start();
     }
 }

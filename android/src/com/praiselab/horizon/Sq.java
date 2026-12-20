@@ -82,7 +82,8 @@ final class Sq extends Drawable {
             Glass.track(host);
             int tint = Glass.ready() && host != null ? U.alpha(fill.getColor() | 0xff000000, 0.28f) : fill.getColor();
             Glass.body(c, path, box, host, tint);
-            Glass.rim(c, path, box);
+            if (rim == null) rim = new Glass.Rim();
+            Glass.rim(c, path, box, rim);
             return;
         }
         c.drawPath(path, fill);
@@ -92,6 +93,7 @@ final class Sq extends Drawable {
 
     /** visionOS glass: set by the Spatial look. Every surface gets a soft top sheen and a light-catching edge. */
     static boolean glassy;
+    private Glass.Rim rim;
     private final Paint sheen = new Paint(Paint.ANTI_ALIAS_FLAG), edge = new Paint(Paint.ANTI_ALIAS_FLAG);
     private float shaderTop = -1, shaderBottom = -1;
 
