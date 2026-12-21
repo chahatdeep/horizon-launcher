@@ -16,6 +16,9 @@ final class Item {
     String cmp = "", pkg = "", shortcutId = "", title = "", provider = "";
     long user;
     int widgetId = -1;
+    /** An app tile whose app can't be shown right now (disabled, its profile paused): it keeps its place but
+     *  doesn't block it, so the cell takes drops. Saved, so a returning app knows it may have to move over. */
+    boolean away;
 
     String key() { return cmp + "#" + user; }
 
@@ -35,7 +38,7 @@ final class Item {
         Item i = new Item();
         i.id = id; i.type = type; i.container = container; i.screen = screen; i.x = x; i.y = y;
         i.spanX = spanX; i.spanY = spanY; i.cmp = cmp; i.pkg = pkg; i.shortcutId = shortcutId;
-        i.title = title; i.provider = provider; i.user = user; i.widgetId = widgetId;
+        i.title = title; i.provider = provider; i.user = user; i.widgetId = widgetId; i.away = away;
         return i;
     }
 
@@ -43,7 +46,7 @@ final class Item {
         return new JSONObject().put("id", id).put("type", type).put("container", container)
                 .put("screen", screen).put("x", x).put("y", y).put("spanX", spanX).put("spanY", spanY)
                 .put("cmp", cmp).put("pkg", pkg).put("shortcutId", shortcutId).put("title", title)
-                .put("provider", provider).put("user", user).put("widgetId", widgetId);
+                .put("provider", provider).put("user", user).put("widgetId", widgetId).put("away", away);
     }
 
     static Item from(JSONObject o) {
@@ -63,6 +66,7 @@ final class Item {
         i.provider = o.optString("provider");
         i.user = o.optLong("user");
         i.widgetId = o.optInt("widgetId", -1);
+        i.away = o.optBoolean("away", false);
         return i;
     }
 }

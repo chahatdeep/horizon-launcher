@@ -242,6 +242,27 @@ body.ink .greet,body.ink .dateline{text-shadow:none}
 .story .src{font-size:12.5px;color:var(--fg-3);font-weight:500;display:flex;gap:6px;align-items:center}
 .story .src i{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:10px;font-weight:700;color:#fff;background:var(--c)}
 .story .st{font-family:var(--font);font-size:16px;font-weight:500;line-height:1.35}
+/* stories as Discover-style cards: picture, headline, summary, source */
+.news{display:flex;flex-direction:column;gap:14px}
+.sc{padding:0;overflow:hidden;content-visibility:auto;contain-intrinsic-size:auto 380px}
+.sc-open{display:block;width:100%;text-align:left}
+.sc-open:active{background:var(--sunk)}
+.sc-img{display:block;aspect-ratio:16/9;background:var(--sunk);overflow:hidden}
+.sc-img img{display:block;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .25s}
+.sc-img img.on{opacity:1}
+.sc.noimg .sc-img{display:none}
+.sc-t{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;padding:14px 16px 0;
+  font-family:var(--font);font-size:18px;font-weight:600;line-height:1.3}
+.sc-d{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;padding:6px 16px 0;font-size:14px;line-height:1.4;color:var(--fg-2)}
+.sc-d:empty{display:none}
+.sc-f{display:flex;align-items:center;gap:8px;padding:8px 6px 8px 16px;font-size:13px;color:var(--fg-3)}
+.sc-ico{width:20px;height:20px;border-radius:6px;flex:none;display:grid;place-items:center;overflow:hidden;background:var(--c);color:#fff;font-size:11px;font-weight:700;font-style:normal}
+.sc-ico img{width:100%;height:100%;object-fit:cover;background:#fff}
+.sc-src{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sc-more{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:var(--fg-3);flex:none}
+.sc-more:active{background:var(--sunk)}
+.sc-more svg{width:20px;height:20px;fill:currentColor}
+.news .empty{padding:16px}
 .dots{display:flex;justify-content:center;gap:6px;margin:0 auto 10px;pointer-events:auto;width:max-content;padding:6px 8px;border-radius:99px}
 .dots button{width:8px;height:8px;border-radius:99px;background:var(--hero-fg,var(--fg));opacity:.4;transition:width .25s var(--ease),opacity .25s}
 .dots button[aria-current="true"]{width:22px;opacity:.95}
@@ -278,8 +299,8 @@ body.ink .greet,body.ink .dateline{text-shadow:none}
         <span><button class="act" id="newsTopics" hidden>Topics</button><button class="act" id="newsRefresh">Refresh</button></span>
       </div>
       <div class="chips topics" id="topics"></div>
-      <div id="news"></div>
     </section>
+    <div class="news" id="news"></div>
   </main>
 
   <!-- TODAY -->
@@ -715,7 +736,8 @@ function parseRss(xml){
     const g = s => (it.querySelector(s)||{}).textContent || '';
     const src = g('source'); let title = g('title');
     if(src && title.endsWith(' - '+src)) title = title.slice(0, -(src.length+3));
-    return {title, link:g('link'), src, at:Date.parse(g('pubDate'))||0};
+    const link = g('link'), m = link.match(/\/rss\/articles\/([A-Za-z0-9_-]+)/);
+    return {title, link, src, at:Date.parse(g('pubDate'))||0, id: m ? m[1] : ''};
   });
 }
 const ago = t => { if(!t) return ''; const m=Math.round((Date.now()-t)/60e3); if(m<60) return `${Math.max(m,1)} min ago`; const h=Math.round(m/60); return h<24 ? `${h} hr ago` : `${Math.round(h/24)} d ago` };
@@ -723,27 +745,90 @@ const SRC_COLORS = ['#4285F4','#EA4335','#34A853','#F29900','#A142F4','#12B5CB',
 const srcColor = s => SRC_COLORS[[...s].reduce((a,c)=>a+c.charCodeAt(0),0) % SRC_COLORS.length];
 function sampleNews(t){
   const l = topicLabel(t).toLowerCase();
-  return [1,2,3,4,5].map(i=>({title:`Sample ${l} headline ${i}. On the phone, real stories load here.`, link:'', src:'Sample source', at:Date.now()-i*47*60e3}));
+  return [1,2,3,4,5].map(i=>({title:`Sample ${l} headline ${i}. On the phone, real stories load here.`, link:'', src:'Sample source', at:Date.now()-i*47*60e3, id:''}));
 }
-let newsState = 'idle';
+let hiddenSrc = store.get('hz-hidden-src', []);
+let NEWS = [], newsState = 'idle';
 async function loadNews(force){
   const t = topic, key = 'hz-news-'+t, cache = store.get(key, null);
   if(!N){ renderNews(sampleNews(t)); return }
   if(cache && !force && Date.now()-cache.at < 15*60e3){ renderNews(cache.items); return }
   newsState = 'loading'; renderNews(cache ? cache.items : []);
-  try{ const items = parseRss(await nfetch(feedUrl(t))).slice(0,10); store.set(key, {at:Date.now(), items}); newsState='ok'; if(t===topic) renderNews(items) }
+  try{ const items = parseRss(await nfetch(feedUrl(t))).slice(0,30); store.set(key, {at:Date.now(), items}); newsState='ok'; if(t===topic) renderNews(items) }
   catch(e){ newsState = 'error'; if(t===topic) renderNews(cache ? cache.items : []) }
 }
+const DOTS = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5.5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="18.5" r="1.8"/></svg>';
 function renderNews(items){
   $('#topics').innerHTML = prefs.topics.map(t=>`<button class="chip" data-topic="${esc(t)}" aria-pressed="${t===topic}">${esc(topicLabel(t))}</button>`).join('');
+  NEWS = items.filter(s => !hiddenSrc.includes(s.src)).slice(0,20);
   let html = '';
-  if(newsState==='loading' && !items.length) html = `<p class="empty">Loading stories…</p>`;
-  else if(newsState==='error' && !items.length) html = `<p class="empty"><b>Couldn’t load stories</b>Check your connection, then tap Refresh.</p>`;
-  else html = items.map(s=>`<button class="story" data-url="${esc(s.link)}"><span class="src"><i style="--c:${srcColor(s.src||'?')}">${esc((s.src||'?')[0])}</i>${esc(s.src)}${s.at?' · '+ago(s.at):''}</span><span class="st">${esc(s.title)}</span></button>`).join('');
+  if(newsState==='loading' && !NEWS.length) html = `<div class="card"><p class="empty">Loading stories…</p></div>`;
+  else if(newsState==='error' && !NEWS.length) html = `<div class="card"><p class="empty"><b>Couldn’t load stories</b>Check your connection, then tap Refresh.</p></div>`;
+  else if(!NEWS.length) html = `<div class="card"><p class="empty"><b>No stories here</b>Try another topic, or show hidden sources again in Topics.</p></div>`;
+  else html = NEWS.map((s,i)=>`<article class="card sc" data-k="${esc(s.id||'')}" data-i="${i}">
+    <button class="sc-open" data-open="${i}"><span class="sc-img"><img alt="" decoding="async" referrerpolicy="no-referrer"></span><span class="sc-t">${esc(s.title)}</span><span class="sc-d"></span></button>
+    <div class="sc-f"><i class="sc-ico" style="--c:${srcColor(s.src||'?')}">${esc((s.src||'?')[0])}</i><span class="sc-src">${esc(s.src)}${s.at?' · '+ago(s.at):''}</span><button class="sc-more" data-more="${i}" aria-label="More for this story">${DOTS}</button></div>
+  </article>`).join('');
   $('#news').innerHTML = html;
+  document.querySelectorAll('#news .sc').forEach(el => { const k = el.dataset.k, v = PV.get(k);
+    if(!N || !k) el.classList.add('noimg'); else if(v && v !== 'asked') applyPreview(el, v); else seen.observe(el) });
+}
+
+/* pictures and summaries: asked for (in Java, see Previews.java) as a card nears the screen, a few at a time */
+const PV = new Map(); // story id -> 'asked' | preview object | 'none'
+const httpsUrl = u => typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/.test(u) ? u : '';
+const imgUrl = (u, w) => `https://horizon.app/img?w=${w}&u=${encodeURIComponent(u)}`;
+const seen = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => {
+  if(!e.isIntersecting) return; seen.unobserve(e.target); askPreview(e.target);
+}), {rootMargin:'0px 0px 150% 0px'}) : {observe: el => askPreview(el), unobserve(){}};
+function askPreview(el){
+  const k = el.dataset.k, s = NEWS[+el.dataset.i]; if(!k || !s || !N || !N.preview) return;
+  const v = PV.get(k); if(v === 'asked') return; if(v){ applyPreview(el, v); return }
+  PV.set(k, 'asked'); N.preview(k, s.link);
+}
+hz.onPreview = (k, data) => {
+  PV.set(k, data || 'none');
+  document.querySelectorAll('#news .sc').forEach(el => { if(el.dataset.k === k) applyPreview(el, data || 'none') });
+};
+function applyPreview(el, v){
+  if(!v || v === 'none'){ el.classList.add('noimg'); return }
+  const s = NEWS[+el.dataset.i] || {}, img = el.querySelector('.sc-img img'), pic = httpsUrl(v.image);
+  if(pic && img && !img.src){
+    const w = Math.min(1080, Math.ceil((el.clientWidth || 380) * (devicePixelRatio || 1) / 120) * 120);
+    img.onload = () => img.classList.add('on'); img.onerror = () => el.classList.add('noimg');
+    img.src = imgUrl(pic, w);
+  } else if(!pic) el.classList.add('noimg');
+  const d = (v.description || '').trim(), dEl = el.querySelector('.sc-d');
+  if(d && dEl && !dEl.textContent && d.toLowerCase() !== (s.title||'').toLowerCase()) dEl.textContent = d;
+  const ico = httpsUrl(v.icon), box = el.querySelector('.sc-ico');
+  if(ico && box && !box.querySelector('img')){
+    const i = new Image(); i.alt = ''; i.decoding = 'async'; i.referrerPolicy = 'no-referrer';
+    i.onload = () => { box.textContent = ''; box.appendChild(i) }; // the letter stays if the site's icon won't load
+    i.src = imgUrl(ico, 64);
+  }
+  if(httpsUrl(v.url)) el.dataset.url = v.url;
+}
+hz.previewsResume = () => { // previews queued when Horizon left the screen were dropped: ask again
+  document.querySelectorAll('#news .sc').forEach(el => { const k = el.dataset.k; if(k && PV.get(k) === 'asked'){ PV.delete(k); seen.observe(el) } });
+};
+function storyMenu(i){
+  const s = NEWS[i], el = document.querySelector(`#news .sc[data-i="${i}"]`); if(!s) return;
+  const url = (el && el.dataset.url) || s.link;
+  openSheet(`<div class="sub" style="padding:0 6px 6px">${esc(s.src)}</div>
+    ${s.src ? `<button class="opt" data-n="hide">${SV.hide}Not interested in ${esc(s.src)}</button>` : ''}
+    ${url ? `<button class="opt" data-n="share">${SV.share}Share</button>` : ''}`);
+  sheet.onclick = e => { const b = e.target.closest('[data-n]'); if(!b) return;
+    if(b.dataset.n === 'hide'){ if(!hiddenSrc.includes(s.src)) hiddenSrc.push(s.src); store.set('hz-hidden-src', hiddenSrc);
+      closeSheet(); renderNews((store.get('hz-news-'+topic, null) || {items:NEWS}).items); toast(`Stories from ${s.src} are hidden. Topics shows them again.`) }
+    if(b.dataset.n === 'share'){ closeSheet(); N ? N.share(s.title, url) : toast('On the phone this shares the story') } };
 }
 $('#topics').addEventListener('click', e=>{ const b=e.target.closest('[data-topic]'); if(!b) return; topic=b.dataset.topic; newsState='idle'; loadNews() });
-$('#news').addEventListener('click', e=>{ const b=e.target.closest('[data-url]'); if(!b) return; const u=b.dataset.url; u && N ? N.openUrl(u) : toast('On the phone this opens the story') });
+$('#news').addEventListener('click', e=>{
+  const more = e.target.closest('[data-more]'); if(more){ storyMenu(+more.dataset.more); return }
+  const b = e.target.closest('[data-open]'); if(!b) return;
+  const el = b.closest('.sc'), s = NEWS[+b.dataset.open] || {}, u = (el && el.dataset.url) || s.link;
+  u && N ? N.openUrl(u) : toast('On the phone this opens the story');
+});
 $('#newsRefresh').onclick = () => loadNews(true);
 
 /* weather: Open-Meteo, approximate location from the phone */
@@ -932,6 +1017,8 @@ function openSheet(html){ sheet.innerHTML = `<div class="grab"></div>${html}`; w
 function closeSheet(){ wrap.hidden=true }
 wrap.addEventListener('click', e=>{ if(e.target===wrap) closeSheet() });
 const SV = {
+  hide:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/></svg>',
+  share:'<svg viewBox="0 0 24 24"><circle cx="17.5" cy="5.5" r="2.5"/><circle cx="6.5" cy="12" r="2.5"/><circle cx="17.5" cy="18.5" r="2.5"/><path d="M8.7 10.8l6.6-4M8.7 13.2l6.6 4"/></svg>',
   pin:'<svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>',
   info:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.2"/></svg>',
   del:'<svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg>',
@@ -958,7 +1045,8 @@ function settingsSheet(){
   const isHome = N && N.isHome();
   const topicsHtml = `<div class="choice">${TOPIC_PRESETS.concat(prefs.topics.filter(t=>!TOPIC_PRESETS.some(p=>p[0]===t)).map(t=>[t,topicLabel(t)])).map(([t,l])=>`<button data-topic="${esc(t)}" aria-pressed="${prefs.topics.includes(t)}">${esc(l)}</button>`).join('')}</div>
     <form class="addt" id="topicAdd" style="margin-top:10px" autocomplete="off"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><input id="topicInput" placeholder="Add a topic, like robotics" aria-label="Add a story topic" enterkeyhint="done"></form>`;
-  if(FEED) openSheet(`<h2>Stories</h2><div class="sub">Pick the topics for this page.</div>${topicsHtml}
+  const hiddenHtml = hiddenSrc.length ? `<div class="slabel">Hidden sources (tap to show again)</div><div class="choice">${hiddenSrc.map(h=>`<button data-unhide="${esc(h)}">${esc(h)}</button>`).join('')}</div>` : '';
+  if(FEED) openSheet(`<h2>Stories</h2><div class="sub">Pick the topics for this page.</div>${topicsHtml}${hiddenHtml}
     ${ms.on ? `<div class="slabel">Microsoft account</div>${msSection()}` : ''}`);
   else openSheet(`<h2>${FEED ? 'Now page' : 'Home screen'}</h2><div class="sub">${FEED ? 'Look and theme are set in Horizon settings.' : 'Changes apply right away.'}</div>
     ${FEED ? '' : `<div class="slabel">Background</div>${ch('env', envs)}
@@ -977,6 +1065,9 @@ function settingsSheet(){
     const v=cid.value.trim(); if(!/^[0-9a-f-]{36}$/i.test(v)){ toast('That doesn’t look like an Application (client) ID'); return }
     N.msSetClientId(v); toast('Saved. Now sign in.'); settingsSheet() });
   sheet.onclick = e => {
+    const uh=e.target.closest('[data-unhide]');
+    if(uh){ hiddenSrc = hiddenSrc.filter(x=>x!==uh.dataset.unhide); store.set('hz-hidden-src', hiddenSrc); settingsSheet();
+      renderNews((store.get('hz-news-'+topic, null) || {items:NEWS}).items); return }
     const tp=e.target.closest('[data-topic]');
     if(tp){ const t=tp.dataset.topic, on=prefs.topics.includes(t);
       if(on && prefs.topics.length===1){ toast('Keep at least one topic'); return }

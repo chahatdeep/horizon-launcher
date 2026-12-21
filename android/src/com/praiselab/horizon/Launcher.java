@@ -32,6 +32,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.UserHandle;
+import android.os.UserManager;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.provider.Telephony;
@@ -871,6 +872,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (folder != null) closeFolder();
         quietCloseInline();
         int keepRel = workspace.getChildCount() > 0 ? workspace.current - homeIndex() : 0;
+        reconcileHome();
         views.clear();
         glance = null;
         workspace.removeAllViews();
@@ -2719,17 +2721,60 @@ public class Launcher extends Activity implements Workspace.Listener {
         allApps.filter();
     }
 
-    private void packageRemoved(String pkg, UserHandle u) {
-        long serial = apps.serial(u);
+    /**
+     * Home tiles whose app isn't in the app list (Horizon misses removals and updates that happen while it isn't
+     * running). A renamed launcher activity is followed and the tile keeps its place; an app uninstalled for that
+     * profile leaves Home (folders collapse as in packageRemoved). Any other unshown app (disabled, profile paused)
+     * stays but is marked away, so its cell takes drops; when it comes back to a cell something else has taken,
+     * it moves to the nearest free cell.
+     */
+    private void reconcileHome() {
+        boolean changed = false;
         List<Item> gone = new ArrayList<>();
-        for (Item i : store.items)
-            if ((i.type == Item.APP || i.type == Item.SHORTCUT || i.type == Item.WIDGET) && pkg.equals(i.pkg) && i.user == serial) gone.add(i);
+        UserManager um = getSystemService(UserManager.class);
+        for (Item i : store.items) {
+            if (i.type != Item.APP || apps.get(i.key()) != null) continue;
+            UserHandle u = um == null ? null : um.getUserForSerialNumber(i.user);
+            if (u == null) continue; // profile not known right now: leave it
+            try {
+                List<android.content.pm.LauncherActivityInfo> acts = la.getActivityList(i.pkg, u);
+                if (acts != null && !acts.isEmpty()) {
+                    String cmp = acts.get(0).getComponentName().flattenToString();
+                    if (!cmp.equals(i.cmp)) { i.cmp = cmp; i.title = String.valueOf(acts.get(0).getLabel()); changed = true; }
+                    continue;
+                }
+                la.getApplicationInfo(i.pkg, 0, u); // still installed (disabled, or its profile is paused): keep
+            } catch (PackageManager.NameNotFoundException e) {
+                gone.add(i); // uninstalled for this profile
+            } catch (Exception ignored) { } // can't tell: keep
+        }
         List<Item> folders = new ArrayList<>();
         for (Item i : gone) {
             Item parent = store.byId(i.container);
-            if (parent != null && parent.type == Item.FOLDER) folders.add(parent);
-            deleteItem(i);
+            if (parent != null && parent.type == Item.FOLDER && !folders.contains(parent)) folders.add(parent);
+            store.remove(i);
+            changed = true;
         }
+        collapseFolders(folders);
+        // away flags, and room for an app that is back where something else now sits
+        for (Item i : store.items) {
+            boolean away = i.type == Item.APP && (i.container == Item.DESKTOP || i.container == Item.HOTSEAT) && apps.get(i.key()) == null;
+            if (i.away && !away) {
+                i.away = false;
+                int c = i.container == Item.HOTSEAT ? prefs.dockCount() : cols, r = i.container == Item.HOTSEAT ? 1 : 400;
+                if (!Store.fits(store.grid(i.container, i.screen, c, r, i), i.x, i.y, i.spanX, i.spanY)) {
+                    int[] at = store.nearestFree(i.container, i.screen, c, r, i.spanX, i.spanY, i, i.x, i.y);
+                    if (at == null && i.container == Item.HOTSEAT) { i.container = Item.DESKTOP; i.screen = 0; c = cols; r = 400; at = store.findFree(Item.DESKTOP, 0, c, r, 1, 1, i); }
+                    if (at != null) { i.x = at[0]; i.y = at[1]; }
+                }
+                changed = true;
+            } else if (away != i.away) { i.away = away; changed = true; }
+        }
+        if (changed) store.save();
+    }
+
+    /** A folder left with one app becomes that app; an empty one goes. */
+    private void collapseFolders(List<Item> folders) {
         for (Item f : folders) {
             List<Item> kids = store.children(f.id);
             if (kids.isEmpty()) store.items.remove(f);
@@ -2741,6 +2786,20 @@ public class Launcher extends Activity implements Workspace.Listener {
                 store.items.remove(f);
             }
         }
+    }
+
+    private void packageRemoved(String pkg, UserHandle u) {
+        long serial = apps.serial(u);
+        List<Item> gone = new ArrayList<>();
+        for (Item i : store.items)
+            if ((i.type == Item.APP || i.type == Item.SHORTCUT || i.type == Item.WIDGET) && pkg.equals(i.pkg) && i.user == serial) gone.add(i);
+        List<Item> folders = new ArrayList<>();
+        for (Item i : gone) {
+            Item parent = store.byId(i.container);
+            if (parent != null && parent.type == Item.FOLDER && !folders.contains(parent)) folders.add(parent);
+            deleteItem(i);
+        }
+        collapseFolders(folders);
         store.save();
         apps.load();
         bind();

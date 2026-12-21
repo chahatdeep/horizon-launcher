@@ -38,6 +38,7 @@ final class FeedView extends FrameLayout {
     private final Launcher act;
     private WebView web;
     private final Cloud cloud;
+    private final Previews previews;
     private int insetTop, insetBottom, ime;
     private String look, units = "C";
     private boolean stopped;
@@ -46,6 +47,7 @@ final class FeedView extends FrameLayout {
         super(a);
         act = a;
         cloud = new Cloud(a);
+        previews = new Previews(a);
     }
 
     boolean warmed() { return web != null; }
@@ -76,6 +78,7 @@ final class FeedView extends FrameLayout {
                     try { return new WebResourceResponse("text/html", "utf-8", act.getAssets().open("index.html")); }
                     catch (IOException e) { return null; }
                 }
+                if (path.equals("/img")) return previews.image(u); // story pictures and site icons, scaled down (WebView thread)
                 return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, new ByteArrayInputStream(new byte[0]));
             }
 
@@ -100,12 +103,15 @@ final class FeedView extends FrameLayout {
     /** Horizon left the screen: no page timers or work in the background. */
     void onStop() {
         stopped = true;
+        previews.pause();
         if (web != null) { web.onPause(); web.pauseTimers(); }
     }
 
     void onStart() {
         stopped = false;
+        previews.resume();
         if (web != null) { web.resumeTimers(); web.onResume(); }
+        js("window.hz&&hz.previewsResume&&hz.previewsResume()"); // asks again for previews dropped while away
     }
 
     /** The page is gone for good (turned off in settings, or the Google feed took its place). */
@@ -288,6 +294,22 @@ final class FeedView extends FrameLayout {
 
         @JavascriptInterface
         public void fetchText(String id, String url) { cloud.fetchText(url, replyTo(id)); }
+
+        /** A story's picture, summary, site name and icon; only Google News article links are accepted. */
+        @JavascriptInterface
+        public void preview(String key, String url) {
+            if (stopped) return;
+            previews.preview(url, json -> js("window.hz&&hz.onPreview(" + JSONObject.quote(key) + "," + (json == null ? "null" : json) + ")"));
+        }
+
+        @JavascriptInterface
+        public void share(String title, String url) {
+            Uri u = Uri.parse(url);
+            if (!"https".equals(u.getScheme())) return;
+            Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url);
+            if (title != null && !title.isEmpty()) i.putExtra(Intent.EXTRA_SUBJECT, title);
+            act.startSafely(Intent.createChooser(i, null));
+        }
 
         @JavascriptInterface
         public boolean locationAllowed() {

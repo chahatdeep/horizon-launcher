@@ -93,6 +93,7 @@ final class Store {
         boolean[][] g = new boolean[cols][rows];
         for (Item i : on(container, screen)) {
             if (i == ignore || (ignore != null && i.id == ignore.id && ignore.id != 0)) continue;
+            if (i.away) continue; // an app that can't be shown doesn't hold its cells against drops
             for (int x = i.x; x < i.x + i.spanX && x < cols; x++)
                 for (int y = i.y; y < i.y + i.spanY && y < rows; y++)
                     if (x >= 0 && y >= 0) g[x][y] = true;
@@ -121,7 +122,7 @@ final class Store {
         for (int y = 0; y + sy <= rows; y++)
             for (int x = 0; x + sx <= cols; x++) {
                 if (!fits(g, x, y, sx, sy)) continue;
-                double d = Math.hypot(x - tx, y - ty);
+                double d = Math.hypot(x - tx, (y - ty) * 1.001); // on a tie, stay in the same row
                 if (d < bd) { bd = d; best = new int[]{x, y}; }
             }
         return best;
