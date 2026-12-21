@@ -61,6 +61,7 @@ body.wp #env{display:none}
 
 .shell{position:relative;z-index:1;max-width:480px;margin:0 auto;padding-inline:16px;touch-action:pan-y;
   padding-block:calc(var(--sat-x) + 10px) calc(var(--sab-x) + 128px);min-height:100%}
+.view-blk{display:flex;flex-direction:column;gap:14px}
 .view{display:flex;flex-direction:column;gap:14px;animation:slide .35s var(--ease)}
 @keyframes slide{from{transform:translateX(var(--from,0))}to{transform:none}}
 
@@ -201,6 +202,28 @@ body.feed .dock, body.feed #dots, body.feed #today, body.feed #apps, body.feed #
 body.feed .shell{padding-block:calc(var(--sat-x) + 10px) max(calc(var(--sab-x) + 28px), calc(var(--kb) + 24px))}
 body.feed .sheetwrap{padding-bottom:calc(max(var(--sab-x), var(--kb)) + 10px)}
 body.feed .sheetwrap .sheet{border-radius:var(--card-r,30px);max-height:calc(100% - var(--sat-x) - 20px)} /* 100% already stops above the keyboard */
+/* full width, like Discover: a small even gutter, the header lined up with the cards */
+body.feed .shell{max-width:none;padding-inline:10px}
+body.feed .head{padding:10px 2px 6px 6px}
+body.feed .ch{justify-content:flex-end}
+body.feed .ch>h2{margin-right:auto}
+.cmenu{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:var(--fg-3);flex:none;margin:-6px -8px -6px 0}
+.cmenu:active{background:var(--sunk)}
+.cmenu svg{width:20px;height:20px;fill:currentColor}
+.wxplace .cmenu{margin:-10px -8px -10px auto}
+.wxplace .cmenu svg{width:20px;height:20px;fill:currentColor;stroke:none} /* not the small place pin style */
+.pageend{display:flex;justify-content:center;padding:6px 0 2px}
+.pageempty{text-align:center;padding:22px 16px}
+.pageempty .btn{margin-top:12px}
+.crow{display:flex;align-items:center;gap:6px;padding:6px 2px 6px 8px;border-radius:14px}
+.crow .cn{flex:1;min-width:0;font-family:var(--font);font-weight:500;font-size:15.5px}
+.crow .cn small{display:block;font-family:var(--font-text);font-weight:400;font-size:12.5px;color:var(--fg-3)}
+.crow .ib2{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:var(--fg-2)}
+.crow .ib2:disabled{opacity:.3}
+.crow .ib2:active{background:var(--sunk)}
+.crow .ib2 svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.crow .tb{height:36px;padding:0 14px;border-radius:var(--pill-r,99px);background:var(--chip);font-family:var(--font);font-weight:600;font-size:14px}
+body.nosum .sc-d{display:none}
 body.feed .card{-webkit-backdrop-filter:none;backdrop-filter:none} /* nothing behind the page to blur; saves work on every swipe */
 body.feed .wxtop .wi svg{width:100%;height:100%}
 body.wp.ink{--hero-fg:#1b1d22}
@@ -293,6 +316,7 @@ body.ink .greet,body.ink .dateline{text-shadow:none}
     </div>
     <section class="card" id="wx" aria-label="Weather"></section>
     <section class="card" id="nowNext" aria-label="Next event"></section>
+    <div class="view-blk" id="storiesBlk">
     <section class="card" aria-labelledby="h-news">
       <div class="ch">
         <h2 id="h-news"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M7 9h10M7 12.5h10M7 16h6"/></svg>Stories</h2>
@@ -301,6 +325,9 @@ body.ink .greet,body.ink .dateline{text-shadow:none}
       <div class="chips topics" id="topics"></div>
     </section>
     <div class="news" id="news"></div>
+    </div>
+    <section class="card pageempty" id="pageEmpty" hidden><p class="empty" style="padding:0"><b>Nothing on this page</b>Add the cards you want here.</p><button class="btn" id="pageEmptyAdd">Add a card</button></section>
+    <div class="pageend" id="pageEnd" hidden><button class="pbtn" id="customizeBtn"><svg viewBox="0 0 24 24" aria-hidden="true" style="fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>Customize page</button></div>
   </main>
 
   <!-- TODAY -->
@@ -872,7 +899,7 @@ hz.onLocation = async (lat, lon, place) => {
 hz.onLocationPermission = ok => ok ? loadWeather(true) : renderWeather(null, 'denied');
 function renderWeather(w, state){
   const box = $('#wx');
-  const msg = (b, t, btn) => `<div class="ch"><h2><svg viewBox="0 0 24 24"><circle cx="9" cy="9" r="4"/><path d="M8 19h9a4 4 0 0 0 .5-8 5.5 5.5 0 0 0-10.4 1.6A3.3 3.3 0 0 0 8 19z"/></svg>Weather</h2></div><div class="empty"><b>${b}</b>${t}${btn||''}</div>`;
+  const msg = (b, t, btn) => `<div class="ch"><h2><svg viewBox="0 0 24 24"><circle cx="9" cy="9" r="4"/><path d="M8 19h9a4 4 0 0 0 .5-8 5.5 5.5 0 0 0-10.4 1.6A3.3 3.3 0 0 0 8 19z"/></svg>Weather</h2>${cardMenuBtn('weather')}</div><div class="empty"><b>${b}</b>${t}${btn||''}</div>`;
   if(!w || !w.data){
     if(state==='need') box.innerHTML = msg('See local weather', 'Horizon sends your approximate location to Open-Meteo to get the forecast.', '<br><button class="btn" id="wxAllow">Use my location</button>');
     else if(state==='denied') box.innerHTML = msg('Location is off for Horizon', 'Turn on Location for Horizon in App info to see the forecast.', '<br><button class="btn" id="wxInfo">Open App info</button>');
@@ -888,7 +915,7 @@ function renderWeather(w, state){
   const nowKey = (c.time||'').slice(0,13); let i0 = d.hourly.time.findIndex(t=>t.slice(0,13)===nowKey); i0 = i0<0 ? 0 : i0+1;
   const hrs = [...Array(6)].map((_,k)=>i0+k).filter(k=>k<d.hourly.time.length);
   const hlabel = t => { const h=+t.slice(11,13); return (h%12||12) + (h<12?' AM':' PM') };
-  box.innerHTML = `<div class="wxplace"><svg viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/></svg>${esc(w.place || 'My location')}${w.sample?' · sample forecast':''}${state==='loading'?' · updating…':''}</div>
+  box.innerHTML = `<div class="wxplace"><svg viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/></svg>${esc(w.place || 'My location')}${w.sample?' · sample forecast':''}${state==='loading'?' · updating…':''}${cardMenuBtn('weather')}</div>
     <div class="wxtop"><div class="wi">${wxIcon(c.weather_code, c.is_day)}</div><div style="min-width:0">
       <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span class="wxtemp">${Math.round(c.temperature_2m)}${u}</span><span class="wxcond">${WX_NAMES[c.weather_code]||''}</span></div>
       <div class="wxmeta">Feels ${Math.round(c.apparent_temperature)}${u} · H ${Math.round(d.daily.temperature_2m_max[0])}${u} L ${Math.round(d.daily.temperature_2m_min[0])}${u} · Rain ${d.daily.precipitation_probability_max[0]??0}%</div></div></div>
@@ -909,8 +936,74 @@ function greet(){ const h=new Date().getHours(); return h<5?'Good night':h<12?'G
 function enterNow(){
   $('#greet').textContent = greet() + (ms.on && ms.name && !ms.mock ? '' : '');
   $('#nowDate').textContent = new Date().toLocaleDateString([], {weekday:'long', month:'long', day:'numeric'});
-  renderNowNext(); loadWeather(); loadNews();
+  renderNowNext(); if(cardOn('weather')) loadWeather(); if(cardOn('stories')) loadNews(); // removed cards ask for nothing
 }
+/* ---------- the page's cards: remove, add back, reorder (Stories stays last: it is a long list) ---------- */
+const CARDS = {
+  weather:{name:'Weather', note:'Forecast for your location', el:()=>$('#wx')},
+  agenda:{name:'Up next', note:'Your calendar for the next 7 days', el:()=>$('#h-agenda').closest('.card')},
+  tasks:{name:'Tasks', note:'A to-do list kept on this phone', el:()=>$('#h-tasks').closest('.card')},
+  stories:{name:'Stories', note:'Picture cards from Google News', el:()=>$('#storiesBlk')}
+};
+const CARD_ICON = {
+  weather:'<path d="M8 19h9a4 4 0 0 0 .5-8 5.5 5.5 0 0 0-10.4 1.6A3.3 3.3 0 0 0 8 19z"/><circle cx="9" cy="8" r="3"/>',
+  agenda:'<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  tasks:'<circle cx="12" cy="12" r="8.5"/><path d="M8 12.2l2.8 2.8L16.5 9.3"/>',
+  stories:'<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M7 9h10M7 12.5h10M7 16h6"/>'
+};
+let layout = (() => { const l = store.get('hz-layout', null) || {}; const keys = Object.keys(CARDS);
+  const order = (Array.isArray(l.order) ? l.order.filter(k=>keys.includes(k)) : []).concat(keys).filter((k,i,a)=>a.indexOf(k)===i);
+  return {order: order.filter(k=>k!=='stories').concat('stories'), hidden: Array.isArray(l.hidden) ? l.hidden.filter(k=>keys.includes(k)) : []}; })();
+const cardOn = k => !FEED || !layout.hidden.includes(k);
+const cardMenuBtn = k => FEED ? `<button class="cmenu" data-cardmenu="${k}" aria-label="Options for the ${CARDS[k].name} card">${DOTS}</button>` : '';
+function applyLayout(){
+  if(!FEED) return;
+  const now = $('#now'), end = $('#pageEmpty');
+  layout.order.forEach(k => { const el = CARDS[k].el(); if(el){ now.insertBefore(el, end); el.hidden = layout.hidden.includes(k) } });
+  const none = layout.order.every(k => layout.hidden.includes(k));
+  $('#pageEmpty').hidden = !none; $('#pageEnd').hidden = none;
+}
+function saveLayout(){ store.set('hz-layout', layout); applyLayout() }
+function setCard(k, on){
+  layout.hidden = layout.hidden.filter(x=>x!==k); if(!on) layout.hidden.push(k);
+  saveLayout(); if(on) enterNow();
+}
+function moveCard(k, d){
+  const o = layout.order.filter(x=>x!=='stories'), i = o.indexOf(k), j = i + d;
+  if(i < 0 || j < 0 || j >= o.length) return;
+  [o[i], o[j]] = [o[j], o[i]]; layout.order = o.concat('stories'); saveLayout();
+}
+const UP = '<svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>', DOWN = '<svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg>';
+function customizeSheet(){
+  const shown = layout.order.filter(k=>!layout.hidden.includes(k)), off = layout.order.filter(k=>layout.hidden.includes(k));
+  const movable = shown.filter(k=>k!=='stories');
+  const ico = k => `<svg viewBox="0 0 24 24" style="width:22px;height:22px;fill:none;stroke:var(--accent);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none">${CARD_ICON[k]}</svg>`;
+  const row = k => { const i = movable.indexOf(k), st = k==='stories';
+    return `<div class="crow">${ico(k)}<span class="cn">${CARDS[k].name}${st ? '<small>Always at the bottom: it is a long list</small>' : ''}</span>
+      ${st ? '' : `<button class="ib2" data-mv="${k}" data-d="-1" aria-label="Move ${CARDS[k].name} up" ${i<=0?'disabled':''}>${UP}</button><button class="ib2" data-mv="${k}" data-d="1" aria-label="Move ${CARDS[k].name} down" ${i>=movable.length-1?'disabled':''}>${DOWN}</button>`}
+      <button class="tb" data-off="${k}">Remove</button></div>` };
+  openSheet(`<h2>Customize page</h2><div class="sub">Cards on this page, top to bottom.</div>
+    ${shown.length ? shown.map(row).join('') : '<p class="empty" style="padding:6px 8px">No cards yet.</p>'}
+    ${off.length ? `<div class="slabel">Add a card</div>` + off.map(k=>`<div class="crow">${ico(k)}<span class="cn">${CARDS[k].name}<small>${CARDS[k].note}</small></span><button class="tb" data-on="${k}">Add</button></div>`).join('') : ''}`);
+  sheet.onclick = e => {
+    const mv = e.target.closest('[data-mv]'), off = e.target.closest('[data-off]'), on = e.target.closest('[data-on]');
+    if(mv){ moveCard(mv.dataset.mv, +mv.dataset.d); customizeSheet() }
+    if(off){ setCard(off.dataset.off, false); customizeSheet() }
+    if(on){ setCard(on.dataset.on, true); customizeSheet() }
+  };
+}
+function cardMenu(k){
+  openSheet(`<div class="sub" style="padding:0 6px 6px">${CARDS[k].name}</div>
+    <button class="opt" data-c="off">${SV.hide}Remove from this page</button>
+    <button class="opt" data-c="edit"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>Customize page</button>`);
+  sheet.onclick = e => { const b = e.target.closest('[data-c]'); if(!b) return;
+    if(b.dataset.c === 'off'){ closeSheet(); setCard(k, false); toast(`${CARDS[k].name} removed. Customize page adds it back.`) }
+    if(b.dataset.c === 'edit') customizeSheet(); };
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-cardmenu]'); if(b){ e.stopPropagation(); cardMenu(b.dataset.cardmenu) } }, true);
+$('#customizeBtn').onclick = customizeSheet;
+$('#pageEmptyAdd').onclick = customizeSheet;
+
 $('#discoverBtn').onclick = () => N ? N.openGoogleFeed() : toast('On the phone this opens Google Discover in the Google app');
 
 /* ---------- focus timer ---------- */
@@ -1046,7 +1139,8 @@ function settingsSheet(){
   const topicsHtml = `<div class="choice">${TOPIC_PRESETS.concat(prefs.topics.filter(t=>!TOPIC_PRESETS.some(p=>p[0]===t)).map(t=>[t,topicLabel(t)])).map(([t,l])=>`<button data-topic="${esc(t)}" aria-pressed="${prefs.topics.includes(t)}">${esc(l)}</button>`).join('')}</div>
     <form class="addt" id="topicAdd" style="margin-top:10px" autocomplete="off"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><input id="topicInput" placeholder="Add a topic, like robotics" aria-label="Add a story topic" enterkeyhint="done"></form>`;
   const hiddenHtml = hiddenSrc.length ? `<div class="slabel">Hidden sources (tap to show again)</div><div class="choice">${hiddenSrc.map(h=>`<button data-unhide="${esc(h)}">${esc(h)}</button>`).join('')}</div>` : '';
-  if(FEED) openSheet(`<h2>Stories</h2><div class="sub">Pick the topics for this page.</div>${topicsHtml}${hiddenHtml}
+  const sumHtml = `<div class="slabel">Story cards</div><div class="choice"><button data-sum="1" aria-pressed="${prefs.summaries!==false}">With summaries</button><button data-sum="0" aria-pressed="${prefs.summaries===false}">Headlines only</button></div>`;
+  if(FEED) openSheet(`<h2>Stories</h2><div class="sub">Pick the topics for this page.</div>${topicsHtml}${sumHtml}${hiddenHtml}
     ${ms.on ? `<div class="slabel">Microsoft account</div>${msSection()}` : ''}`);
   else openSheet(`<h2>${FEED ? 'Now page' : 'Home screen'}</h2><div class="sub">${FEED ? 'Look and theme are set in Horizon settings.' : 'Changes apply right away.'}</div>
     ${FEED ? '' : `<div class="slabel">Background</div>${ch('env', envs)}
@@ -1065,6 +1159,9 @@ function settingsSheet(){
     const v=cid.value.trim(); if(!/^[0-9a-f-]{36}$/i.test(v)){ toast('That doesn’t look like an Application (client) ID'); return }
     N.msSetClientId(v); toast('Saved. Now sign in.'); settingsSheet() });
   sheet.onclick = e => {
+    const sm=e.target.closest('[data-sum]');
+    if(sm){ prefs.summaries = sm.dataset.sum==='1'; savePrefs(); document.body.classList.toggle('nosum', !prefs.summaries);
+      sheet.querySelectorAll('[data-sum]').forEach(x=>x.setAttribute('aria-pressed', x===sm)); return }
     const uh=e.target.closest('[data-unhide]');
     if(uh){ hiddenSrc = hiddenSrc.filter(x=>x!==uh.dataset.unhide); store.set('hz-hidden-src', hiddenSrc); settingsSheet();
       renderNews((store.get('hz-news-'+topic, null) || {items:NEWS}).items); return }
@@ -1173,8 +1270,12 @@ if(FEED){
   let sc = false;
   addEventListener('scroll', () => { const s = scrollY > 4; if(s !== sc){ sc = s; document.body.classList.toggle('scrolled', s) } }, {passive:true});
   if(N) prefs.env = 'wallpaper';
-  const now = $('#now'), stories = $('#h-news').closest('.card');
+  const now = $('#now'), stories = $('#storiesBlk');
   ['#h-agenda','#h-tasks'].forEach(id => now.insertBefore($(id).closest('.card'), stories));
+  [['#h-agenda','agenda'],['#h-tasks','tasks']].forEach(([id,k]) => $(id).closest('.ch').insertAdjacentHTML('beforeend', cardMenuBtn(k)));
+  $('#h-news').closest('.ch').insertAdjacentHTML('beforeend', cardMenuBtn('stories'));
+  document.body.classList.toggle('nosum', prefs.summaries === false);
+  applyLayout();
   $('#nowNext').remove();
   $('#h-pins').closest('.card').remove();
   $('#newsTopics').hidden = false;

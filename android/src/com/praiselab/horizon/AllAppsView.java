@@ -762,19 +762,26 @@ final class AllAppsView extends FrameLayout {
     public boolean onInterceptTouchEvent(MotionEvent e) {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                dx0 = e.getRawX(); dy0 = e.getRawY(); closing = false; // screen coordinates: this view moves with the finger
+                dx0 = e.getRawX(); dy0 = e.getRawY(); downY = dy0; closing = false; // screen coordinates: this view moves with the finger
+                // the speed is measured from the first touch: a quick flick may be claimed only at its last sample
+                if (vt != null) vt.recycle();
+                vt = VelocityTracker.obtain();
+                track(e);
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                if (!closing && vt != null) { vt.recycle(); vt = null; }
                 break;
             case MotionEvent.ACTION_MOVE:
+                track(e);
                 float dy = e.getRawY() - dy0, dx = e.getRawX() - dx0;
                 View lst = library.getVisibility() == VISIBLE ? library : grid;
                 boolean atTop = !lst.canScrollVertically(-1) || e.getY() < lst.getTop();
                 // a thumb from either side sweeps in an arc, so a fairly diagonal pull down still counts
                 if (dy > slop && dy > Math.abs(dx) * 0.8f && atTop) {
                     closing = true;
-                    if (vt != null) vt.recycle();
-                    vt = VelocityTracker.obtain();
+                    if (vt == null) { vt = VelocityTracker.obtain(); track(e); }
                     dy0 = e.getRawY(); // the drawer follows from here, so it doesn't jump by the slop
-                    track(e);
                     hideKeyboard();
                     return true;
                 }
@@ -784,6 +791,8 @@ final class AllAppsView extends FrameLayout {
     }
 
     /** The drawer moves with the finger, so its own coordinates hide the finger's speed: track screen coordinates. */
+    private float downY;
+
     private void track(MotionEvent e) {
         if (vt == null) return;
         MotionEvent c = MotionEvent.obtain(e);
@@ -795,7 +804,7 @@ final class AllAppsView extends FrameLayout {
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         if (!closing) return true;
-        track(e);
+        track(e); // once the drag is claimed, intercept no longer sees events: no sample is counted twice
         float p = U.clamp(1f - (e.getRawY() - dy0) / (getHeight() * 0.7f), 0f, 1f);
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_MOVE:
@@ -806,7 +815,8 @@ final class AllAppsView extends FrameLayout {
                 vt.computeCurrentVelocity(1000);
                 float vy = vt.getYVelocity(); // screen pixels per second, down is positive
                 float fling = U.dp(350);       // a flick: about a third of a screen per second, whatever the density
-                boolean close = vy > fling || (vy > -fling && p < 0.85f); // a flick down closes; a flick up stays; otherwise a short pull is enough
+                float pulled = U.clamp(1f - (e.getRawY() - downY) / (getHeight() * 0.7f), 0f, 1f); // the whole pull, from the first touch
+                boolean close = vy > fling || (vy > -fling && pulled < 0.85f); // a flick down closes; a flick up stays; otherwise a short pull is enough
                 animateTo(close ? 0f : 1f, -vy / Math.max(1f, getHeight() * 0.7f));
                 vt.recycle();
                 vt = null;
