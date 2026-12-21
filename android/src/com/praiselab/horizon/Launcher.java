@@ -314,27 +314,29 @@ public class Launcher extends Activity implements Workspace.Listener {
                 && sheet == null && quick == null && allApps.progress() == 0f && inlineFolder == null;
     }
 
-    @Override protected void onStart() { super.onStart(); try { host.startListening(); } catch (Exception ignored) { } if (gfeed != null) gfeed.onStart(); }
+    @Override protected void onStart() { super.onStart(); try { host.startListening(); } catch (Exception ignored) { } if (gfeed != null) gfeed.onStart(); if (feed != null) feed.onStart(); }
 
     // ---------- the real Google feed (Discover) on the left, when the Google app allows it ----------
     GoogleFeed gfeed;
 
     boolean googleFeedReady() { return gfeed != null && gfeed.available(); }
 
-    /** Google's Discover feed, in the Google app. */
-    void openDiscover() {
-        Intent i = getPackageManager().getLaunchIntentForPackage(GoogleFeed.GSA);
-        if (i == null) { startSafely(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com"))); return; }
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            startActivity(i, android.app.ActivityOptions.makeCustomAnimation(this, android.R.anim.slide_in_left, android.R.anim.fade_out).toBundle());
-            workspace.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
-        } catch (Exception e) { startSafely(i); }
+    /** Builds the left page's WebView once Home has drawn and the main thread is idle, well before the first swipe,
+     *  so neither startup nor that swipe pays for starting the WebView. It is never built during a swipe: that
+     *  stalls the finger-tracked page (seconds on a slow device). */
+    private void warmFeedSoon() {
+        final FeedView f = feed;
+        handler.postDelayed(() -> android.os.Looper.myQueue().addIdleHandler(() -> {
+            if (f == feed && f != null && workspace.settled() && !workspace.touching()) f.warm();
+            else if (f == feed && f != null) warmFeedSoon(); // a finger is down or the pages move: try again later
+            return false;
+        }), 1000);
     }
 
     private void startGoogleFeed() {
         gfeed = new GoogleFeed(this, new GoogleFeed.Listener() {
-            @Override public void onFeedAvailable(boolean ok) { if (prefs.feed()) bind(); }
+            // rebind only when the left page has to change: Horizon's page out when Google shares its feed, back in when it stops
+            @Override public void onFeedAvailable(boolean ok) { if (prefs.feed() && (feed != null) == ok) bind(); }
             @Override public void onFeedScroll(float p) {
                 // Home slides and fades a little as the feed opens, like Pixel Launcher
                 workspace.setTranslationX(p * U.dp(48));
@@ -343,22 +345,12 @@ public class Launcher extends Activity implements Workspace.Listener {
                 if (p == 0f) updateBottom();
             }
         });
+        // used only while Google shares its feed (Workspace drives it only when Horizon's own page is not there)
         workspace.overlay = new Workspace.Overlay() {
-            // if Google won't share its feed with Horizon, the same swipe opens Discover in the Google app
-            float pulled;
-            boolean real;
-            @Override public boolean ready() { return prefs.feed(); }
-            @Override public void start() { real = googleFeedReady(); pulled = 0f; if (real) gfeed.startScroll(); }
-            @Override public void scroll(float p) {
-                if (real) { gfeed.scroll(p); return; }
-                pulled = p;
-                workspace.setTranslationX(Math.max(0f, p) * U.dp(48));
-            }
-            @Override public void end() {
-                if (real) { gfeed.endScroll(); return; }
-                workspace.animate().translationX(0f).setDuration(200).start();
-                if (pulled > 0.18f) openDiscover();
-            }
+            @Override public boolean ready() { return prefs.feed() && googleFeedReady(); }
+            @Override public void start() { gfeed.startScroll(); }
+            @Override public void scroll(float p) { gfeed.scroll(p); }
+            @Override public void end() { gfeed.endScroll(); }
         };
         gfeed.connect();
     }
@@ -412,7 +404,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (wallpaper.active()) wallpaper.move(tiltX, tiltY, U.clamp(pagePos / pages, 0f, 1f));
         else updateWallpaper();
     }
-    @Override protected void onStop() { super.onStop(); try { host.stopListening(); } catch (Exception ignored) { } if (gfeed != null) gfeed.onStop(); }
+    @Override protected void onStop() { super.onStop(); try { host.stopListening(); } catch (Exception ignored) { } if (gfeed != null) gfeed.onStop(); if (feed != null) feed.onStop(); }
 
     @Override
     protected void onResume() {
@@ -430,7 +422,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         mark("resume:glass");
         if (glance != null) glance.update();
         refreshWeather(false);
-        if (feed != null) feed.refresh();
+        if (feed != null && workspace.current == 0) feed.refresh(); // otherwise it refreshes when you swipe to it
         if (Badges.allowed(this)) Media.start(this);
         refreshBadges();
         updateSystemBars();
@@ -467,6 +459,8 @@ public class Launcher extends Activity implements Workspace.Listener {
             if (!closeOverlays(alreadyHome) && alreadyHome) {
                 if (workspace.current != homeIndex()) workspace.snapTo(homeIndex());
                 else homeScroll.smoothScrollTo(0, 0);
+            } else if (!alreadyHome && feed != null && workspace.current == 0) {
+                workspace.setCurrentImmediate(homeIndex()); // Home from an app opened on the left page lands on Home, as the Google feed closes
             }
         }
         handleAuth(intent);
@@ -612,6 +606,7 @@ public class Launcher extends Activity implements Workspace.Listener {
             if (prefs.sp.getBoolean("tidy", false)) { prefs.sp.edit().remove("tidy").apply(); anchorHome(); }
             wxAt = 0;
             refreshWeather(false); // units may have changed
+            if (feed != null) feed.setLook(pal, darkText, prefs.units());
             allApps.restyle();
             updateSystemBars();
             return;
@@ -630,7 +625,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (root.bar != null) root.bar.hide();
         bind();
         allApps.restyle();
-        if (feed != null) feed.setLook(pal);
+        if (feed != null) feed.setLook(pal, darkText, prefs.units());
         if (quick != null) { quick.setBackgroundColor(pal.scrim); quick.build(); }
         updateSystemBars();
     }
@@ -714,7 +709,7 @@ public class Launcher extends Activity implements Workspace.Listener {
             root.bar.setPadding(U.dp(12), insetTop + U.dp(10), U.dp(12), U.dp(10));
             allApps.setInsets(insetTop, insetBottom);
             allApps.setIme(ins.getInsets(WindowInsets.Type.ime()).bottom);
-            if (feed != null) feed.setInsets(insetTop, insetBottom);
+            if (feed != null) { feed.setInsets(insetTop, insetBottom); feed.setIme(ins.getInsets(WindowInsets.Type.ime()).bottom); }
             applyPadding();
             return ins;
         });
@@ -882,14 +877,19 @@ public class Launcher extends Activity implements Workspace.Listener {
         hotseat.removeAllViews();
         home.removeAllViews();
 
-        if (false) { // Horizon's own left page is retired; the swipe opens Google's Discover instead
-            if (feed == null) { feed = new FeedView(this); feed.setInsets(insetTop, insetBottom); }
+        // Horizon's own page left of Home, unless the Google app shares Discover (it gives it only to system
+        // launchers since Dec 2026); GoogleFeed keeps trying, and onFeedAvailable swaps the page for the real feed
+        if (prefs.feed() && !googleFeedReady()) {
+            boolean fresh = feed == null;
+            if (fresh) { feed = new FeedView(this); feed.setInsets(insetTop, insetBottom); }
             detach(feed);
             workspace.addView(feed);
             workspace.feed = feed;
-            feed.setLook(pal);
+            feed.setLook(pal, darkText, prefs.units());
+            if (fresh) warmFeedSoon();
         } else {
             workspace.feed = null;
+            if (feed != null) feed.destroy();
             feed = null;
         }
         detach(homeScroll);
@@ -2590,7 +2590,7 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     @Override
     public void onPageChanged(int page) {
-        if (feed != null && page == 0) feed.refresh();
+        if (feed != null && page == 0) { if (feed.warmed()) feed.refresh(); else warmFeedSoon(); } // reached before the warm-up
         if (page != homeIndex()) quietCloseInline();
         updateSystemBars();
     }

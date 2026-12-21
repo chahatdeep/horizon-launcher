@@ -43,6 +43,18 @@ final class Workspace extends ViewGroup {
     boolean onFeed() { return feed != null && current == 0 && scroller.isFinished() && !scrolling; }
     boolean settled() { return scroller.isFinished() && !scrolling && !spring.running(); }
 
+    private boolean touching;
+    /** A finger is on the pages (even before it has moved far enough to page). */
+    boolean touching() { return touching; }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent e) {
+        int a = e.getActionMasked();
+        if (a == MotionEvent.ACTION_DOWN) touching = true;
+        else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) touching = false;
+        return super.dispatchTouchEvent(e);
+    }
+
     @Override
     protected void onMeasure(int ws, int hs) {
         int w = MeasureSpec.getSize(ws), h = MeasureSpec.getSize(hs);

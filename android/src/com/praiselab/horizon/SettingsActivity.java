@@ -107,7 +107,7 @@ public class SettingsActivity extends Activity {
         row(home, "Tidy up Home", "Widgets at the top, icons and folders together just above the dock, no gaps", () -> { prefs.put("tidy", true); U.toast(this, "Home tidied up"); });
         toggle(home, "Add new apps to Home", "Newly installed apps get a tile automatically", "autoAdd", prefs.autoAdd());
         toggle(home, "Lock Home layout", "Stops tiles and widgets from being moved, resized or removed by accident", "locked", prefs.locked());
-        toggle(home, "Now page", "Weather, agenda, To Do and stories to the left of Home", "feed", prefs.feed());
+        toggle(home, "Now page", "Swipe right from Home for weather, your calendar, tasks and headlines", "feed", prefs.feed());
 
         LinearLayout clk = section("Horizon Now");
         toggle(clk, "Animated weather", "Off: a still sky scene that uses no battery. On: the sky moves (sun, stars, clouds, rain), costing some battery", "wxAnimated", prefs.sp.getBoolean("wxAnimated", false));

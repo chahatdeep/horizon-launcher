@@ -29,29 +29,40 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 
 /**
- * The Now page left of Home: weather, agenda, Microsoft To Do, focus timer and stories.
+ * The page left of Home: weather, your calendar, tasks and headlines, with a way into Google Discover.
  * It is the bundled web page in feed mode; this class supplies calendar, location,
- * network and Microsoft sign-in to it.
+ * network and Microsoft sign-in to it. The WebView is built by warm(), after Home is up.
  */
 final class FeedView extends FrameLayout {
     private static final String HOST = "horizon.app";
     private final Launcher act;
-    private final WebView web;
+    private WebView web;
     private final Cloud cloud;
-    private int insetTop, insetBottom;
-    private String look;
+    private int insetTop, insetBottom, ime;
+    private String look, units = "C";
+    private boolean stopped;
 
     FeedView(Launcher a) {
         super(a);
         act = a;
         cloud = new Cloud(a);
-        web = new WebView(a);
+    }
+
+    boolean warmed() { return web != null; }
+
+    /** Builds the WebView and loads the page (once). */
+    void warm() {
+        if (web != null) return;
+        web = new WebView(act);
         web.setBackgroundColor(Color.TRANSPARENT);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
         s.setTextZoom(100);
+        // draw the page while it waits off-screen, so the first swipe slides in a finished page, not a blank one
+        s.setOffscreenPreRaster(true);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.setVerticalScrollBarEnabled(false);
         web.addJavascriptInterface(new Bridge(), "HorizonNative");
@@ -82,7 +93,28 @@ final class FeedView extends FrameLayout {
             }
         });
         addView(web, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        web.loadUrl("https://" + HOST + "/index.html?mode=feed");
+        web.loadUrl("https://" + HOST + "/index.html?mode=feed&units=" + units);
+        if (stopped) { web.onPause(); web.pauseTimers(); }
+    }
+
+    /** Horizon left the screen: no page timers or work in the background. */
+    void onStop() {
+        stopped = true;
+        if (web != null) { web.onPause(); web.pauseTimers(); }
+    }
+
+    void onStart() {
+        stopped = false;
+        if (web != null) { web.resumeTimers(); web.onResume(); }
+    }
+
+    /** The page is gone for good (turned off in settings, or the Google feed took its place). */
+    void destroy() {
+        if (web == null) return;
+        if (stopped) web.resumeTimers(); // timers are process-wide: don't leave them paused for a later WebView
+        removeView(web);
+        web.destroy();
+        web = null;
     }
 
     void setInsets(int top, int bottom) {
@@ -91,7 +123,14 @@ final class FeedView extends FrameLayout {
         pushInsets();
     }
 
-    void js(String code) { act.runOnUiThread(() -> web.evaluateJavascript(code, null)); }
+    /** Keyboard height: Horizon's window does not resize for it, so the page keeps a field above it itself. */
+    void setIme(int bottom) {
+        if (bottom == ime) return;
+        ime = bottom;
+        js("window.hz&&hz.setKeyboard&&hz.setKeyboard(" + (ime / U.density) + ")");
+    }
+
+    void js(String code) { act.runOnUiThread(() -> { if (web != null) web.evaluateJavascript(code, null); }); }
 
     private void pushInsets() {
         float d = U.density;
@@ -101,11 +140,14 @@ final class FeedView extends FrameLayout {
 
     void refresh() { js("window.hz&&hz.refresh()"); }
 
-    /** Hands the launcher's active look (palette, corner radius, mode) to the page. */
-    void setLook(U.Pal p) {
+    /** Hands the launcher's active look (palette, corner radius, mode), the ink that reads on the wallpaper
+     *  and the weather units to the page. */
+    void setLook(U.Pal p, boolean darkInk, String units) {
+        this.units = "F".equals(units) ? "F" : "C";
         try {
             look = new JSONObject().put("dark", p.dark).put("black", p.black).put("style", p.style)
-                    .put("bg", css(p.solid)).put("surface", css(p.surface)).put("solid", css(p.solid)).put("sunk", css(p.sunk))
+                    .put("ink", darkInk).put("units", this.units)
+                    .put("bg", css(p.solid | 0xff000000)).put("surface", css(p.surface)).put("solid", css(p.solid | 0xff000000)).put("sunk", css(p.sunk)) // bg and solid opaque: sheets must not show the page through
                     .put("chip", css(p.chip)).put("fg", css(p.fg)).put("fg2", css(p.fg2)).put("fg3", css(p.fg3))
                     .put("accent", css(p.accent)).put("accentSoft", css(U.alpha(p.accent, 0.16f))).put("onAccent", css(p.onAccent))
                     .put("line", css(p.line)).put("danger", css(p.danger)).put("rim", p.rim == 0 ? "transparent" : css(p.rim))
@@ -118,7 +160,10 @@ final class FeedView extends FrameLayout {
         return "rgba(" + Color.red(c) + "," + Color.green(c) + "," + Color.blue(c) + "," + (Color.alpha(c) / 255f) + ")";
     }
 
-    void back(ValueCallback<String> cb) { web.evaluateJavascript("window.hz?hz.back():0", cb); }
+    void back(ValueCallback<String> cb) {
+        if (web == null) cb.onReceiveValue("0");
+        else web.evaluateJavascript("window.hz?hz.back():0", cb);
+    }
 
     void onPermission(int code, boolean ok) {
         if (code == Launcher.REQ_CAL) js("window.hz&&hz.onCalendarPermission(" + ok + ")");
@@ -154,7 +199,7 @@ final class FeedView extends FrameLayout {
                 ComponentName cn = ComponentName.unflattenFromString(cmp);
                 if (cn == null) return;
                 Apps.App a = act.apps.first(cn.getPackageName());
-                if (a != null) act.launchApp(a, web);
+                if (a != null) act.launchApp(a, web != null ? web : FeedView.this);
             });
         }
 

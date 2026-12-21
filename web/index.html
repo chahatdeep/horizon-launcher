@@ -4,10 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Horizon Launcher</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght@6..144,400..700&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wght@8..144,400..700&display=swap" media="print" onload="this.media='all'">
+<link rel="icon" href="data:,">
 <style>
 /* Layout: a single portrait column of near-opaque cards over the wallpaper (agenda, pinned apps, tasks, focus),
    a second page with every app grouped by category, and a thumb-height dock with one search box. */
@@ -24,11 +21,12 @@
   --shadow: 0 14px 34px -18px rgba(10,16,30,.55);
   --scrim: rgba(8,12,20,.06);
   --danger:#c5221f;
-  --font: "Google Sans Flex","Google Sans","Roboto Flex",system-ui,-apple-system,"Segoe UI",sans-serif;
-  --font-text: "Roboto Flex","Google Sans Flex",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --font: system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --font-text: system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --ease: cubic-bezier(.2,.8,.2,1);
   --sat-x: var(--sat, env(safe-area-inset-top, 0px));
   --sab-x: var(--sab, env(safe-area-inset-bottom, 0px));
+  --kb: 0px;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
@@ -88,7 +86,7 @@ body.wp #env{display:none}
 .act svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
 
 /* agenda */
-.dayh{font-family:var(--font);font-size:12px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--fg-3);margin:10px 6px 2px}
+.dayh{font-family:var(--font);font-size:13px;font-weight:600;color:var(--fg-3);margin:10px 6px 2px}
 .dayh:first-child{margin-top:4px}
 .ev{display:flex;gap:12px;align-items:flex-start;width:100%;text-align:left;padding:9px 6px;border-radius:16px}
 .ev:active{background:var(--chip)}
@@ -98,7 +96,7 @@ body.wp #env{display:none}
 .ev .m{display:block;font-size:13px;color:var(--fg-3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ev .tm{font-family:var(--font);font-size:13.5px;color:var(--fg-2);white-space:nowrap;font-variant-numeric:tabular-nums;padding-top:1px}
 .ev.now .tm{color:var(--accent);font-weight:600}
-.pill{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--on-accent);background:var(--accent);border-radius:99px;padding:2px 7px;margin-right:6px;vertical-align:1px}
+.pill{display:inline-block;font-size:11.5px;font-weight:700;color:var(--on-accent);background:var(--accent);border-radius:99px;padding:2px 7px;margin-right:6px;vertical-align:1px}
 .empty{padding:10px 6px 4px;color:var(--fg-2);font-size:14px;line-height:1.45;margin:0}
 .empty b{display:block;color:var(--fg);font-family:var(--font);font-weight:600;font-size:15px;margin-bottom:2px}
 .btn{height:42px;padding:0 18px;border-radius:99px;background:var(--accent);color:var(--on-accent);font-family:var(--font);font-weight:600;font-size:14px;margin-top:10px}
@@ -147,8 +145,8 @@ body.wp #env{display:none}
 .seg{display:flex;background:var(--surface);border:1px solid var(--line);border-radius:99px;padding:4px;box-shadow:var(--shadow)}
 .seg button{height:34px;padding:0 14px;border-radius:99px;font-family:var(--font);font-weight:600;font-size:13.5px;color:var(--fg-2)}
 .seg button[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent)}
-.grp h3{margin:0 0 12px;font-family:var(--font);font-size:13px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--fg-3);display:flex;justify-content:space-between}
-.grp h3 span{letter-spacing:0;text-transform:none;font-weight:500}
+.grp h3{margin:0 0 12px;font-family:var(--font);font-size:13.5px;font-weight:600;color:var(--fg-3);display:flex;justify-content:space-between}
+.grp h3 span{font-weight:500}
 
 /* dock */
 .dock{position:fixed;z-index:4;left:0;right:0;bottom:0;padding:0 16px calc(var(--sab-x) + 12px);pointer-events:none}
@@ -168,7 +166,7 @@ body.wp #env{display:none}
 .results{position:fixed;z-index:3;left:0;right:0;bottom:calc(var(--sab-x) + 82px);padding:0 16px;pointer-events:none}
 .results .in{max-width:448px;margin:0 auto;max-height:calc(100vh - var(--sat-x) - var(--sab-x) - 110px);overflow:auto;pointer-events:auto;
   background:var(--surface-solid);border:1px solid var(--line);border-radius:28px;padding:14px;box-shadow:0 20px 50px -16px rgba(0,0,0,.6)}
-.rl{font-family:var(--font);font-size:12px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--fg-3);margin:4px 6px 10px}
+.rl{font-family:var(--font);font-size:13px;font-weight:600;color:var(--fg-3);margin:4px 6px 10px}
 .rrow{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:10px 8px;border-radius:16px;font-size:15px}
 .rrow:active,.rrow.top{background:var(--sunk)}
 .rrow .g{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--chip);flex:none}
@@ -190,7 +188,7 @@ body.wp #env{display:none}
 .mhead{display:flex;align-items:center;gap:14px;padding:4px 6px 10px;border-bottom:1px solid var(--line);margin-bottom:6px}
 .mhead .ico{--s:48px}
 .mhead b{font-family:var(--font);font-size:18px;font-weight:600}
-.slabel{font-family:var(--font);font-size:12px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--fg-3);margin:16px 6px 8px}
+.slabel{font-family:var(--font);font-size:13px;font-weight:600;color:var(--fg-3);margin:16px 6px 8px}
 .choice{display:flex;gap:8px;flex-wrap:wrap}
 .choice button{height:40px;padding:0 16px;border-radius:99px;background:var(--chip);font-family:var(--font);font-weight:600;font-size:14px}
 .choice button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
@@ -200,11 +198,23 @@ body.wp #env{display:none}
 
 /* feed mode: the Now page inside the native launcher */
 body.feed .dock, body.feed #dots, body.feed #today, body.feed #apps, body.feed #results, body.feed .preview{display:none!important}
-body.feed .shell{padding-block:calc(var(--sat-x) + 10px) calc(var(--sab-x) + 28px)}
-body.feed .sheetwrap .sheet{border-radius:var(--card-r,30px)}
+body.feed .shell{padding-block:calc(var(--sat-x) + 10px) max(calc(var(--sab-x) + 28px), calc(var(--kb) + 24px))}
+body.feed .sheetwrap{padding-bottom:calc(max(var(--sab-x), var(--kb)) + 10px)}
+body.feed .sheetwrap .sheet{border-radius:var(--card-r,30px);max-height:calc(100% - var(--sat-x) - 20px)} /* 100% already stops above the keyboard */
+body.feed .card{-webkit-backdrop-filter:none;backdrop-filter:none} /* nothing behind the page to blur; saves work on every swipe */
+body.feed .wxtop .wi svg{width:100%;height:100%}
+body.wp.ink{--hero-fg:#1b1d22}
+/* corners follow the look: inner shapes never rounder than the card, and square-ish looks get square-ish buttons */
+body.feed .hours div,body.feed .addt,body.feed .ev,body.feed .opt,body.feed .task{border-radius:min(16px, var(--card-r,28px))}
+body.feed .pbtn,body.feed .chip,body.feed .act,body.feed .btn,body.feed .choice button{border-radius:var(--pill-r,99px)}
+/* the page scrolls under the status bar: a flat band behind the icons once it has scrolled */
+.sbar{position:fixed;z-index:5;top:0;left:0;right:0;height:var(--sat-x);background:rgba(12,14,18,.72);opacity:0;transition:opacity .2s;pointer-events:none}
+body.ink .sbar{background:rgba(248,249,251,.86)}
+body.feed.scrolled .sbar{opacity:1}
+body.ink .greet,body.ink .dateline{text-shadow:none}
 
 /* Now page */
-.greet{font-family:var(--font);font-size:34px;font-weight:500;line-height:1.1;letter-spacing:-.01em;color:var(--hero-fg,var(--fg));text-shadow:0 1px 12px rgba(0,0,0,.28);text-wrap:balance}
+.greet{font-family:var(--font);font-size:32px;font-weight:500;line-height:1.1;letter-spacing:-.01em;color:var(--hero-fg,var(--fg));text-shadow:0 1px 12px rgba(0,0,0,.28);text-wrap:balance}
 .pbtn{height:44px;padding:0 16px 0 12px;border-radius:99px;display:inline-flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);font-family:var(--font);font-weight:600;font-size:14px}
 .pbtn svg{width:20px;height:20px}
 .wxtop{display:flex;align-items:center;gap:14px}
@@ -221,7 +231,7 @@ body.feed .sheetwrap .sheet{border-radius:var(--card-r,30px)}
 .hours b{font-weight:600;font-size:14.5px}
 .note{font-size:12.5px;color:var(--fg-3);margin-top:8px;line-height:1.4}
 .big-next{display:flex;flex-direction:column;gap:3px;width:100%;text-align:left;padding:4px 6px 2px}
-.big-next .when{font-family:var(--font);font-size:13px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--accent)}
+.big-next .when{font-family:var(--font);font-size:13.5px;font-weight:700;color:var(--accent)}
 .big-next .what{font-family:var(--font);font-size:21px;font-weight:600;line-height:1.25;overflow-wrap:anywhere}
 .big-next .m{font-size:14px;color:var(--fg-2)}
 .topics{margin:2px 0 6px}
@@ -243,6 +253,7 @@ body.feed .sheetwrap .sheet{border-radius:var(--card-r,30px)}
 </head>
 <body>
 <canvas id="env" aria-hidden="true"></canvas>
+<div class="sbar" aria-hidden="true"></div>
 <div class="scrim"></div>
 
 <div class="shell" id="shell">
@@ -254,7 +265,7 @@ body.feed .sheetwrap .sheet{border-radius:var(--card-r,30px)}
         <div class="dateline" id="nowDate">Friday, October 9</div>
       </div>
       <div class="hbtns">
-        <button class="pbtn" id="discoverBtn" aria-label="Open Google Discover in the Google app">
+        <button class="pbtn" id="discoverBtn" aria-label="Open Google Discover in the Google app" title="Open Google Discover in the Google app">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3.5" width="16" height="7" rx="2.5" fill="#4285F4"/><rect x="4" y="13" width="7" height="7.5" rx="2.5" fill="#EA4335"/><rect x="13" y="13" width="7" height="7.5" rx="2.5" fill="#FBBC04"/></svg>Discover
         </button>
       </div>
@@ -264,7 +275,7 @@ body.feed .sheetwrap .sheet{border-radius:var(--card-r,30px)}
     <section class="card" aria-labelledby="h-news">
       <div class="ch">
         <h2 id="h-news"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M7 9h10M7 12.5h10M7 16h6"/></svg>Stories</h2>
-        <button class="act" id="newsRefresh">Refresh</button>
+        <span><button class="act" id="newsTopics" hidden>Topics</button><button class="act" id="newsRefresh">Refresh</button></span>
       </div>
       <div class="chips topics" id="topics"></div>
       <div id="news"></div>
@@ -369,6 +380,7 @@ const hz = window.hz = {};
 /* ---------- prefs ---------- */
 const prefs = Object.assign({theme:'system', env: N ? 'wallpaper' : 'lake', icons:'color', sort:'groups', units:'C', topics:['top','TECHNOLOGY','SCIENCE']}, store.get('hz-prefs', {}));
 if(!Array.isArray(prefs.topics) || !prefs.topics.length) prefs.topics = ['top'];
+if(FEED){ const u = new URLSearchParams(location.search).get('units'); if(u==='C' || u==='F') prefs.units = u } // Horizon settings own the units
 const savePrefs = () => store.set('hz-prefs', prefs);
 function applyTheme(){ if(prefs.theme==='system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = prefs.theme; }
 
@@ -545,7 +557,7 @@ function renderAgenda(){
     if(dl!==last){ html += `<div class="dayh">${dl}</div>`; last=dl }
     const live = !e.allDay && e.s<=now && e.en>now;
     const tm = e.allDay ? 'All day' : live ? `until ${tfmt(e.en)}` : tfmt(e.s);
-    const meta = [e.allDay ? '' : `${tfmt(e.s)} – ${tfmt(e.en)}`, e.loc].filter(Boolean).join(' · ');
+    const meta = [e.allDay ? '' : `${tfmt(e.s)} to ${tfmt(e.en)}`, e.loc].filter(Boolean).join(' · ');
     html += `<button class="ev${live?' now':''}" data-ev="${e.id}" style="--c:${hex(e.color)}"><span class="dot"></span><span class="tx"><span class="t">${live?'<span class="pill">Now</span>':''}${esc(e.title||'(No title)')}</span>${meta?`<span class="m">${esc(meta)}</span>`:''}</span><span class="tm">${tm}</span></button>`;
   }
   if(list.length>5) html += `<button class="act" id="agMore" style="margin-top:4px">${agendaAll?'Show less':`Show all ${list.length}`}</button>`;
@@ -627,7 +639,7 @@ hz.onMsAuth = (ok, msg) => {
   renderTasks(); renderAgenda();
 };
 const syncedAgo = () => { const a=store.get('hz-ms-at',0); if(!a) return ''; const m=Math.round((Date.now()-a)/60e3); return m<1?'Synced just now':`Synced ${m} min ago` };
-function openTodoApp(){ const a=APPS.find(x=>x.pkg==='com.microsoft.todos'); a ? launch(a.cmp) : (N ? N.openUrl('https://to-do.office.com/tasks/') : toast('On the phone this opens Microsoft To Do')) }
+function openTodoApp(){ if(!APPS.length) loadApps(); const a=APPS.find(x=>x.pkg==='com.microsoft.todos'); a ? launch(a.cmp) : (N ? N.openUrl('https://to-do.office.com/tasks/') : toast('On the phone this opens Microsoft To Do')) }
 
 /* ---------- tasks: Microsoft To Do when signed in, otherwise kept on this phone ---------- */
 let TASKS = store.get('hz-tasks', N ? [] : [
@@ -779,7 +791,7 @@ function renderWeather(w, state){
   if(!w || !w.data){
     if(state==='need') box.innerHTML = msg('See local weather', 'Horizon sends your approximate location to Open-Meteo to get the forecast.', '<br><button class="btn" id="wxAllow">Use my location</button>');
     else if(state==='denied') box.innerHTML = msg('Location is off for Horizon', 'Turn on Location for Horizon in App info to see the forecast.', '<br><button class="btn" id="wxInfo">Open App info</button>');
-    else if(state==='noloc') box.innerHTML = msg('Couldn’t find your location', 'Turn on Location in quick settings, then pull up the forecast again.', '<br><button class="btn" id="wxRetry">Try again</button>');
+    else if(state==='noloc') box.innerHTML = msg('Couldn’t find your location', 'Turn on Location in quick settings, then try again.', '<br><button class="btn" id="wxRetry">Try again</button>');
     else if(state==='error') box.innerHTML = msg('Couldn’t load the forecast', 'Check your connection.', '<br><button class="btn" id="wxRetry">Try again</button>');
     else box.innerHTML = msg('Getting the forecast…', '');
     const a=$('#wxAllow'); if(a) a.onclick=()=>N.requestLocation();
@@ -791,7 +803,7 @@ function renderWeather(w, state){
   const nowKey = (c.time||'').slice(0,13); let i0 = d.hourly.time.findIndex(t=>t.slice(0,13)===nowKey); i0 = i0<0 ? 0 : i0+1;
   const hrs = [...Array(6)].map((_,k)=>i0+k).filter(k=>k<d.hourly.time.length);
   const hlabel = t => { const h=+t.slice(11,13); return (h%12||12) + (h<12?' AM':' PM') };
-  box.innerHTML = `<div class="wxplace"><svg viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/></svg>${esc(w.place || 'Your area')}${w.sample?' · sample forecast':''}${state==='loading'?' · updating…':''}</div>
+  box.innerHTML = `<div class="wxplace"><svg viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/></svg>${esc(w.place || 'My location')}${w.sample?' · sample forecast':''}${state==='loading'?' · updating…':''}</div>
     <div class="wxtop"><div class="wi">${wxIcon(c.weather_code, c.is_day)}</div><div style="min-width:0">
       <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span class="wxtemp">${Math.round(c.temperature_2m)}${u}</span><span class="wxcond">${WX_NAMES[c.weather_code]||''}</span></div>
       <div class="wxmeta">Feels ${Math.round(c.apparent_temperature)}${u} · H ${Math.round(d.daily.temperature_2m_max[0])}${u} L ${Math.round(d.daily.temperature_2m_min[0])}${u} · Rain ${d.daily.precipitation_probability_max[0]??0}%</div></div></div>
@@ -806,7 +818,7 @@ function renderNowNext(){
   if(!e){ box.innerHTML = `<div class="big-next"><span class="when">Free</span><span class="what">No more meetings in the next 7 days</span></div>`; return }
   const mins = Math.round((e.s-now)/60e3);
   const when = e.s<=now ? `Now · until ${tfmt(e.en)}` : mins<60 ? `In ${mins} min` : dayLabel(e.s)==='Today' ? `Today at ${tfmt(e.s)}` : `${dayLabel(e.s)} at ${tfmt(e.s)}`;
-  box.innerHTML = `<button class="big-next" data-ev="${e.id}"><span class="when">${when}</span><span class="what">${esc(e.title||'(No title)')}</span><span class="m">${tfmt(e.s)} – ${tfmt(e.en)}${e.loc?' · '+esc(e.loc):''}</span></button>`;
+  box.innerHTML = `<button class="big-next" data-ev="${e.id}"><span class="when">${when}</span><span class="what">${esc(e.title||'(No title)')}</span><span class="m">${tfmt(e.s)} to ${tfmt(e.en)}${e.loc?' · '+esc(e.loc):''}</span></button>`;
 }
 function greet(){ const h=new Date().getHours(); return h<5?'Good night':h<12?'Good morning':h<17?'Good afternoon':'Good evening' }
 function enterNow(){
@@ -843,18 +855,18 @@ $('#focusChips').addEventListener('click', e=>{
   else focus.dur = +f;
   store.set('hz-focus', focus); renderFocus();
 });
-setInterval(()=>{
+if(!FEED) setInterval(()=>{ // no focus timer on the page left of Home: no work every second for a page you can't see
   if(focus.end && focus.end <= Date.now()){
     focus.end = 0; store.set('hz-focus', focus); N && N.vibrate(); toast(`${focus.dur}-minute focus session done`);
   }
-  if(FEED || !$('#today').hidden) renderFocus();
+  if(!$('#today').hidden) renderFocus();
 }, 1000);
 
 /* ---------- clock ---------- */
 function tick(){ const d=new Date();
   $('#clock').textContent = d.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'}).replace(/\s?[AP]M$/i,'');
   $('#dateline').textContent = d.toLocaleDateString([], {weekday:'long', month:'long', day:'numeric'}); }
-setInterval(tick, 5000);
+if(!FEED) setInterval(tick, 5000);
 
 /* ---------- pages ---------- */
 let page='today';
@@ -944,7 +956,11 @@ function settingsSheet(){
   const ch = (key, opts) => `<div class="choice">${opts.map(([v,l])=>`<button data-k="${key}" data-v="${v}" aria-pressed="${prefs[key]===v}">${l}</button>`).join('')}</div>`;
   const envs = Object.entries(ENVS).filter(([k])=>N||k!=='wallpaper').map(([k,e])=>[k,e.name]);
   const isHome = N && N.isHome();
-  openSheet(`<h2>${FEED ? 'Now page' : 'Home screen'}</h2><div class="sub">${FEED ? 'Look and theme are set in Horizon settings.' : 'Changes apply right away.'}</div>
+  const topicsHtml = `<div class="choice">${TOPIC_PRESETS.concat(prefs.topics.filter(t=>!TOPIC_PRESETS.some(p=>p[0]===t)).map(t=>[t,topicLabel(t)])).map(([t,l])=>`<button data-topic="${esc(t)}" aria-pressed="${prefs.topics.includes(t)}">${esc(l)}</button>`).join('')}</div>
+    <form class="addt" id="topicAdd" style="margin-top:10px" autocomplete="off"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><input id="topicInput" placeholder="Add a topic, like robotics" aria-label="Add a story topic" enterkeyhint="done"></form>`;
+  if(FEED) openSheet(`<h2>Stories</h2><div class="sub">Pick the topics for this page.</div>${topicsHtml}
+    ${ms.on ? `<div class="slabel">Microsoft account</div>${msSection()}` : ''}`);
+  else openSheet(`<h2>${FEED ? 'Now page' : 'Home screen'}</h2><div class="sub">${FEED ? 'Look and theme are set in Horizon settings.' : 'Changes apply right away.'}</div>
     ${FEED ? '' : `<div class="slabel">Background</div>${ch('env', envs)}
     <div class="slabel">Appearance</div>${ch('theme', [['system','Match phone'],['light','Light'],['dark','Dark']])}
     <div class="slabel">App icons</div>${ch('icons', [['color','Original colors'],['themed','Themed']])}`}
@@ -952,8 +968,7 @@ function settingsSheet(){
     ${msSection()}
     <div class="slabel">Now page · weather</div>${ch('units', [['C','°C'],['F','°F']])}
     <div class="slabel">Now page · stories</div>
-    <div class="choice">${TOPIC_PRESETS.concat(prefs.topics.filter(t=>!TOPIC_PRESETS.some(p=>p[0]===t)).map(t=>[t,topicLabel(t)])).map(([t,l])=>`<button data-topic="${esc(t)}" aria-pressed="${prefs.topics.includes(t)}">${esc(l)}</button>`).join('')}</div>
-    <form class="addt" id="topicAdd" style="margin-top:10px" autocomplete="off"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><input id="topicInput" placeholder="Add a topic, like robotics" aria-label="Add a story topic"></form>
+    ${topicsHtml}
     ${FEED ? '' : `<div class="slabel">Default home app</div>
     <button class="opt" data-k="home" data-v="1">${SV.home}${isHome ? 'Horizon is your home screen. Change' : 'Make Horizon your home screen'}</button>`}`);
   $('#topicAdd').addEventListener('submit', e=>{ e.preventDefault(); const v=$('#topicInput').value.trim().toLowerCase(); if(!v) return;
@@ -995,6 +1010,7 @@ function msSection(){
   return `<button class="opt" data-ms="in">${MS_ICON}Sign in with Microsoft${N?'':' (preview)'}</button>`;
 }
 $('#settingsBtn').onclick = settingsSheet;
+$('#newsTopics').onclick = settingsSheet;
 
 /* ---------- search ---------- */
 const q=$('#q'), res=$('#results'), resIn=$('#resultsIn'); let topAction=null;
@@ -1031,8 +1047,21 @@ hz.setLook = o => {
     '--accent':o.accent,'--accent-soft':o.accentSoft,'--on-accent':o.onAccent,'--line':o.line,'--danger':o.danger,'--rim':o.rim};
   Object.entries(map).forEach(([k,v]) => v && st.setProperty(k, v));
   st.setProperty('--card-r', o.radius + 'px');
+  st.setProperty('--pill-r', o.radius < 12 ? o.radius + 'px' : '99px');
   st.setProperty('color-scheme', o.dark ? 'dark' : 'light');
   document.body.dataset.look = o.style;
+  document.body.classList.toggle('ink', !!o.ink); // dark text over a light wallpaper, as on Home
+  if(FEED && (o.units==='C' || o.units==='F') && o.units!==prefs.units){ prefs.units = o.units; wx = null; loadWeather(true) }
+};
+/* the keyboard covers the page (Horizon's window does not resize): keep the field being typed in above it */
+hz.setKeyboard = h => {
+  document.documentElement.style.setProperty('--kb', h + 'px');
+  const a = document.activeElement;
+  if(!(h > 0) || !a || !a.matches('input')) return;
+  requestAnimationFrame(() => {
+    if(a.closest('.sheet')){ a.scrollIntoView({block:'nearest'}); return } // the sheet sits above the keyboard and scrolls itself
+    const r = a.getBoundingClientRect(), limit = innerHeight - h - 16;
+    if(r.bottom > limit) scrollBy({top: r.bottom - limit, behavior: reduce ? 'auto' : 'smooth'}) });
 };
 
 /* ---------- native hooks ---------- */
@@ -1043,24 +1072,26 @@ hz.back = () => {
   return 0;
 };
 hz.goHome = () => { closeSheet(); clearSearch(); if(!FEED && page!=='today') show('today'); else scrollTo({top:0, behavior: reduce?'auto':'smooth'}) };
-hz.refresh = () => { loadApps(); ensurePins(); loadEvents(); loadMs(); renderPins(); renderAgenda(); renderTasks(); syncMs(false);
-  if(page==='apps') renderAppList(); if(FEED || page==='now') enterNow(); tick() };
+hz.refresh = () => { if(!FEED){ loadApps(); ensurePins(); renderPins() } loadEvents(); loadMs(); renderAgenda(); renderTasks(); syncMs(false);
+  if(page==='apps') renderAppList(); if(FEED || page==='now') enterNow(); if(!FEED) tick() };
 document.addEventListener('keydown', e=>{ if(e.key==='Escape') hz.back() });
 
 /* ---------- boot ---------- */
 if(FEED){
   document.body.classList.add('feed');
+  let sc = false;
+  addEventListener('scroll', () => { const s = scrollY > 4; if(s !== sc){ sc = s; document.body.classList.toggle('scrolled', s) } }, {passive:true});
   if(N) prefs.env = 'wallpaper';
   const now = $('#now'), stories = $('#h-news').closest('.card');
-  ['#h-agenda','#h-tasks','#h-focus'].forEach(id => now.insertBefore($(id).closest('.card'), stories));
+  ['#h-agenda','#h-tasks'].forEach(id => now.insertBefore($(id).closest('.card'), stories));
   $('#nowNext').remove();
   $('#h-pins').closest('.card').remove();
-  $('#discoverBtn').parentNode.prepend($('#settingsBtn'));
+  $('#newsTopics').hidden = false;
   $('#today').hidden = true; $('#now').hidden = false; page = 'now';
 }
 applyTheme(); applyEnv();
 $('#previewTag').hidden = !!N || FEED;
-loadApps(); ensurePins(); loadEvents(); loadMs();
+if(!FEED){ loadApps(); ensurePins() } loadEvents(); loadMs();
 tick(); renderPins(); renderAgenda(); renderTasks(); renderFocus(); syncMs(false);
 if(FEED) enterNow();
 })();
