@@ -768,9 +768,13 @@ final class AllAppsView extends FrameLayout {
                 float dy = e.getRawY() - dy0, dx = e.getRawX() - dx0;
                 View lst = library.getVisibility() == VISIBLE ? library : grid;
                 boolean atTop = !lst.canScrollVertically(-1) || e.getY() < lst.getTop();
-                if (dy > slop && dy > Math.abs(dx) * 1.3f && atTop) {
+                // a thumb from either side sweeps in an arc, so a fairly diagonal pull down still counts
+                if (dy > slop && dy > Math.abs(dx) * 0.8f && atTop) {
                     closing = true;
+                    if (vt != null) vt.recycle();
                     vt = VelocityTracker.obtain();
+                    dy0 = e.getRawY(); // the drawer follows from here, so it doesn't jump by the slop
+                    track(e);
                     hideKeyboard();
                     return true;
                 }
@@ -779,23 +783,36 @@ final class AllAppsView extends FrameLayout {
         return false;
     }
 
+    /** The drawer moves with the finger, so its own coordinates hide the finger's speed: track screen coordinates. */
+    private void track(MotionEvent e) {
+        if (vt == null) return;
+        MotionEvent c = MotionEvent.obtain(e);
+        c.setLocation(e.getRawX(), e.getRawY());
+        vt.addMovement(c);
+        c.recycle();
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         if (!closing) return true;
-        vt.addMovement(e);
+        track(e);
         float p = U.clamp(1f - (e.getRawY() - dy0) / (getHeight() * 0.7f), 0f, 1f);
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_MOVE:
                 setProgress(p);
                 break;
             case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
+            case MotionEvent.ACTION_CANCEL: {
                 vt.computeCurrentVelocity(1000);
-                animateTo(vt.getYVelocity() > 600 || p < 0.75f ? 0f : 1f, -vt.getYVelocity() / Math.max(1f, getHeight() * 0.7f));
+                float vy = vt.getYVelocity(); // screen pixels per second, down is positive
+                float fling = U.dp(350);       // a flick: about a third of a screen per second, whatever the density
+                boolean close = vy > fling || (vy > -fling && p < 0.85f); // a flick down closes; a flick up stays; otherwise a short pull is enough
+                animateTo(close ? 0f : 1f, -vy / Math.max(1f, getHeight() * 0.7f));
                 vt.recycle();
                 vt = null;
                 closing = false;
                 break;
+            }
         }
         return true;
     }
