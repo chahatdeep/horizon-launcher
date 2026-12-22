@@ -78,6 +78,8 @@ final class U {
         p.style = style;
         Sq.glassy = "spatial".equals(style);
         Glass.enabled = pr.sp.getBoolean("liquidGlass", true);
+        Glass.look = "spatial".equals(style) || "glass".equals(style);
+        GlassFx.g = pr.sp.getFloat("glassG", 0.35f);
         Apps.glassy = Sq.glassy;
         p.black = mode.equals("black");
         p.dark = p.black || mode.equals("dark") || (mode.equals("system") && sysDark);

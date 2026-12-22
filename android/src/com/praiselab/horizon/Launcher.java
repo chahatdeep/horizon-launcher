@@ -314,6 +314,7 @@ public class Launcher extends Activity implements Workspace.Listener {
 
         tick = new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) {
+                if (android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED.equals(i.getAction())) { GlassFx.readPowerSave(c); return; }
                 if (!started) return; // nothing to see while Home is hidden; onStart/onResume bring it up to date
                 if (glance != null) glance.update();
                 Media.refresh();
@@ -323,6 +324,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         IntentFilter f = new IntentFilter(Intent.ACTION_TIME_TICK);
         f.addAction(Intent.ACTION_TIME_CHANGED);
         f.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+        f.addAction(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED); // battery saver: the simpler glass
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(tick, f, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(tick, f);
 
@@ -459,6 +461,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         Backup.daily(this);
         if (prefs.stamp() != prefStamp) onPrefsChanged();
         maybeImport();
+        GlassFx.readPowerSave(this);
         loadGlass();
         mark("resume:glass");
         if (glance != null) glance.update();
@@ -620,6 +623,11 @@ public class Launcher extends Activity implements Workspace.Listener {
         glassStamp = st;
         android.graphics.Rect wb = getWindowManager().getCurrentWindowMetrics().getBounds();
         Glass.load(this, wb.width(), wb.height());
+        GlassFx.load(this, () -> { // the copy is read: if Home's type should change with it, rebuild once
+            boolean before = darkText;
+            readWallpaperHints();
+            if (before != darkText) whenIdle(this::bind);
+        });
         Glass.invalidateAll();
     }
 
@@ -705,6 +713,11 @@ public class Launcher extends Activity implements Workspace.Listener {
         } catch (Exception e) {
             darkText = false;
         }
+        // when Home draws its own copy of the wallpaper (a picked photo may differ from the phone's wallpaper),
+        // its type follows how light that copy is
+        float lw = wallpaper != null && wallpaper.active() ? GlassFx.lumOver(null) : -1f;
+        if (lw >= 0) darkText = lw > 0.3f;
+        GlassFx.bright = darkText;
     }
 
     private void buildViews() {
@@ -855,7 +868,9 @@ public class Launcher extends Activity implements Workspace.Listener {
         boolean spatial = "spatial".equals(pal.style);
         int glass = spatial ? pal.surface : darkText ? U.alpha(0xffffffff, 0.42f) : U.alpha(0xffffffff, 0.16f);
         int ink = darkText ? 0xff1c1c1e : 0xffffffff;
-        tray.setBackground(U.round(glass, U.R_CARD + 8)); // tray corner = bar corner + the 8dp inset: concentric
+        // glass looks: a light glass under dark ink (bright wallpaper), a dark one under white ink
+        if (Glass.look) glass = darkText ? U.alpha(0xfff4f5f7, 0.5f) : spatial ? pal.surface : U.alpha(0xff222429, 0.5f);
+        tray.setBackground(U.round(glass, U.R_CARD + 8).floating(ink)); // tray corner = bar corner + the 8dp inset: concentric
         searchBar.setBackground(U.round(darkText ? U.alpha(0xffffffff, 0.5f) : U.alpha(0xffffffff, 0.10f), U.R_CARD));
         ((ImageView) searchBar.getChildAt(0)).setImageDrawable(new Glyph(Glyph.SEARCH, ink));
         ((TextView) searchBar.getChildAt(1)).setTextColor(U.alpha(ink, 0.75f));
@@ -977,6 +992,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         boolean own = wallpaper.load(prefs.parallax());
         wallpaper.setStrength(prefs.sp.getInt("parallaxAmt", 35) / 100f);
         wallpaper.setDim(prefs.dim());
+        Glass.wallDim = prefs.dim() / 100f;
         root.setBackgroundColor(own ? 0 : U.alpha(0xff000000, prefs.dim() / 100f));
         for (Item i : new ArrayList<>(store.items)) {
             if (i.container == Item.DESKTOP) addItemView(homeAt(i.screen), i);
@@ -2812,7 +2828,9 @@ public class Launcher extends Activity implements Workspace.Listener {
             int t = anim ? View.LAYER_TYPE_HARDWARE : View.LAYER_TYPE_NONE;
             workspace.setLayerType(t, null);
             bottom.setLayerType(t, null);
-            allApps.setLayerType(t, null);
+            // the drawer's content is cached; its glass background is drawn fresh, so it shows what is behind it now
+            if (Glass.look) for (int i = 0; i < allApps.getChildCount(); i++) allApps.getChildAt(i).setLayerType(t, null);
+            else allApps.setLayerType(t, null);
             fast(anim);
         }
         workspace.setVisibility(p >= 1f ? View.INVISIBLE : View.VISIBLE); // fully covered: don't draw Home at all

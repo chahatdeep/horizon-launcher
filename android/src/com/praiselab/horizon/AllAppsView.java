@@ -212,7 +212,9 @@ final class AllAppsView extends FrameLayout {
 
     void restyle() {
         U.Pal p = l.pal;
-        setBackgroundColor(p.solid | 0xff000000); // solid, so Home never shows through as a second layer
+        // glass of the wallpaper alone (so Home never shows through as a second layer); solid where glass can't run
+        if (Glass.look) setBackground(new Sq(p.solid | 0xff000000, 0).floatingOrSolid(p.fg));
+        else setBackgroundColor(p.solid | 0xff000000);
         int trayColor = U.over(p.solid | 0xff000000, p.dark ? 0x14ffffff : 0x0d000000);
         if (tray != null) tray.setBackground(U.round(trayColor, U.R_CARD + 8));
         // a clearly lighter (or darker) field than the tray, so the search bar reads at a glance

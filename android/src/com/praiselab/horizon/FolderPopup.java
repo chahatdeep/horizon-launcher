@@ -45,7 +45,7 @@ final class FolderPopup extends FrameLayout implements FolderView {
 
         card = new LinearLayout(l);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(U.round(p.surface, 30));
+        card.setBackground(U.round(p.surface, 30).floating(p.fg));
         card.setPadding(U.dp(16), U.dp(14), U.dp(16), U.dp(14));
         card.setElevation(U.dp(10));
         card.setClickable(true);

@@ -27,7 +27,7 @@ final class FolderPanel extends FrameLayout implements FolderView {
 
         LinearLayout card = new LinearLayout(l);
         card.setOrientation(LinearLayout.VERTICAL);
-        Sq bg = U.round(p.surface, U.R_CARD);
+        Sq bg = U.round(p.surface, U.R_CARD).floating(p.fg);
         if (p.rim != 0) bg.setStroke(U.dp(1), p.rim);
         card.setBackground(bg);
         card.setPadding(U.dp(12), U.dp(10), U.dp(12), U.dp(14));

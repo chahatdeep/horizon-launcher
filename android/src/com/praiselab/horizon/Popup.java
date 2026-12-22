@@ -73,7 +73,7 @@ final class Popup extends LinearLayout {
     private void frame() {
         U.Pal p = l.pal;
         setOrientation(VERTICAL);
-        Sq bg = U.round(p.solid, Math.min(p.radius, 26));
+        Sq bg = U.round(p.solid, Math.min(p.radius, 26)).floating(p.fg);
         if (p.rim != 0) bg.setStroke(U.dp(1), p.rim);
         setBackground(bg);
         setElevation(U.dp(10));

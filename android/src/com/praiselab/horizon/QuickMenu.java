@@ -101,7 +101,7 @@ final class QuickMenu extends FrameLayout {
     void build() {
         col.removeAllViews();
         U.Pal p = l.pal;
-        Sq panel = U.round(menuColor(p), U.R_SHEET);
+        Sq panel = U.round(menuColor(p), U.R_SHEET).floating(p.fg);
         if (p.rim != 0) panel.setStroke(U.dp(1), p.rim);
         col.setBackground(panel);
         Sq.clip(col, U.dp(U.R_SHEET));

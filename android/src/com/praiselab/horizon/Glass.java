@@ -29,6 +29,10 @@ final class Glass {
 
     /** Liquid Glass blur is optional (Settings > Look); off by default because it redraws on every frame of motion. */
     static boolean enabled;
+    /** The floating parts are glass in this look (Spatial and Glass); the other looks keep solid material. */
+    static boolean look;
+    /** Home's wallpaper dimming (Settings), so glass shows the wallpaper as dimmed as the screen does. */
+    static float wallDim;
 
     static boolean ready() { return enabled && blurred != null && dst.width() > 0; }
 
@@ -68,7 +72,7 @@ final class Glass {
     }
 
     static void invalidateAll() {
-        if (!Sq.glassy || !ready()) return; // nothing to keep in step unless Liquid Glass is showing
+        if (views.isEmpty()) return; // only surfaces that drew glass are tracked
         for (int i = views.size() - 1; i >= 0; i--) {
             View v = views.get(i).get();
             if (v == null) views.remove(i); else v.invalidate();

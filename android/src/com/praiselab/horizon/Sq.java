@@ -30,6 +30,19 @@ final class Sq extends Drawable {
 
     void setColor(int c) { fill.setColor(c); invalidateSelf(); }
 
+    /**
+     * Marks a floating surface (bottom panel, folder, menu, sheet, drawer): in the Spatial and Glass looks it is
+     * drawn as glass. ink: the color of the text on it, so the glass keeps that text readable.
+     */
+    Sq floating(int inkColor) { floating = true; ink = inkColor; invalidateSelf(); return this; }
+
+    /** Glass only where the shader runs; otherwise the plain solid fill (the app drawer: Home never shows through). */
+    Sq floatingOrSolid(int inkColor) { solidElse = true; return floating(inkColor); }
+
+    private boolean floating, solidElse;
+    private int ink = 0xffffffff;
+    private GlassFx.Surface fx;
+
     void setStroke(int widthPx, int color) {
         stroke.setStrokeWidth(widthPx);
         stroke.setColor(color);
@@ -76,8 +89,17 @@ final class Sq extends Drawable {
         float inset = stroke.getStrokeWidth() > 0 ? stroke.getStrokeWidth() / 2f : 0;
         box.set(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset);
         path(path, box, radius);
-        if (glassy && fill.getAlpha() > 0 && fill.getAlpha() < 250) {
-            // Liquid Glass: the blurred wallpaper behind, a whisper of tint, light-catching edges
+        if (floating && Glass.look && fill.getAlpha() > 0 && (fill.getAlpha() < 250 || solidElse)) {
+            android.view.View host = getCallback() instanceof android.view.View ? (android.view.View) getCallback() : null;
+            if (GlassFx.active()) { // Android 13+: the slider's glass, drawn by one shader
+                Glass.track(host);
+                if (fx == null) fx = GlassFx.surface();
+                GlassFx.draw(c, path, box, host, radius, fill.getColor(), ink, fx);
+                return;
+            }
+        }
+        if (floating && glassy && !solidElse && fill.getAlpha() > 0 && fill.getAlpha() < 250) {
+            // older Android, battery saver, no wallpaper copy: the blurred copy (if any), a tint, light-catching edges
             android.view.View host = getCallback() instanceof android.view.View ? (android.view.View) getCallback() : null;
             Glass.track(host);
             int tint = Glass.ready() && host != null ? U.alpha(fill.getColor() | 0xff000000, 0.28f) : fill.getColor();
