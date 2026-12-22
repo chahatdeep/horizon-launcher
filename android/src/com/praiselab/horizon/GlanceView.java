@@ -116,8 +116,64 @@ final class GlanceView extends HoldFrame {
         cond.setOnClickListener(wx);
         icon.setOnClickListener(wx);
         ((View) temp.getParent()).setOnClickListener(wx);
+        if (Glass.look) onWallpaper();
         applyColors();
         update();
+    }
+
+    /** Glass looks: no card. The type sits on the wallpaper, over a soft shade that keeps it readable. */
+    private int ink;
+    private boolean onWall, inkDark;
+    private final int[] where = new int[2];
+
+    @Override
+    protected void dispatchDraw(android.graphics.Canvas c) {
+        if (onWall) { // the type follows how light the wallpaper is right under it (the copy, if Horizon has one)
+            Glass.track(this);
+            getLocationOnScreen(where);
+            float lw = GlassFx.lumOver(new android.graphics.RectF(where[0], where[1], where[0] + getWidth(), where[1] + getHeight()));
+            boolean dark = lw >= 0 ? lw > 0.25f : l.darkText;
+            if (dark != inkDark) { paintInk(dark); post(this::invalidate); }
+        }
+        super.dispatchDraw(c);
+    }
+
+    private void onWallpaper() {
+        onWall = true;
+        sky.setVisibility(GONE);
+        setElevation(0f);
+        paintInk(l.darkText);
+    }
+
+    /** Light wallpaper under the clock: dark type over a light shade; otherwise white type over a dark one. */
+    private void paintInk(boolean dark) {
+        inkDark = dark;
+        ink = dark ? 0xff16171a : 0xffffffff;
+        int ink2 = dark ? 0xe616171a : 0xebffffff, halo = dark ? 0x99ffffff : 0x99000000;
+        for (TextView t : new TextView[]{date, place, nextLine, time, temp}) { t.setTextColor(ink); t.setShadowLayer(U.dp(3), 0, U.dp(1), halo); }
+        for (TextView t : new TextView[]{ampm, zone, cond}) { t.setTextColor(ink2); t.setShadowLayer(U.dp(3), 0, U.dp(1), halo); }
+        post(this::update); // the second clock's time is colored in its own span
+        final int tone = dark ? 0x5cffffff : 0x5c000000;
+        // an oval shade that fades out well inside the edges, so there is no card outline
+        setBackground(new android.graphics.drawable.Drawable() {
+            private final android.graphics.Paint pt = new android.graphics.Paint();
+            private final android.graphics.Matrix mx = new android.graphics.Matrix();
+            @Override public void draw(android.graphics.Canvas c) {
+                android.graphics.Rect b = getBounds();
+                if (b.isEmpty()) return;
+                float r = b.width() * 0.5f;
+                android.graphics.RadialGradient rg = new android.graphics.RadialGradient(0, 0, r,
+                        new int[]{tone, tone & 0x00ffffff | ((tone >>> 25) << 24), 0}, new float[]{0f, 0.55f, 1f}, android.graphics.Shader.TileMode.CLAMP);
+                mx.setScale(1f, b.height() / (float) b.width() * 0.95f);
+                mx.postTranslate(b.centerX(), b.centerY());
+                rg.setLocalMatrix(mx);
+                pt.setShader(rg);
+                c.drawRect(b, pt);
+            }
+            @Override public void setAlpha(int a) { }
+            @Override public void setColorFilter(android.graphics.ColorFilter cf) { }
+            @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+        });
     }
 
     private LinearLayout column(int gravity) {
@@ -190,7 +246,7 @@ final class GlanceView extends HoldFrame {
         date.setText(DateFormat.format(longDate ? "EEEE, MMMM d" : "EEE, MMM d", now));
         nextLine.setText(next);
         nextLine.setVisibility(events && !next.isEmpty() ? VISIBLE : GONE);
-        android.graphics.drawable.Drawable cal = new Glyph(Glyph.CHECK, 0xccffffff);
+        android.graphics.drawable.Drawable cal = new Glyph(Glyph.CHECK, ink != 0 ? ink : 0xccffffff);
         cal.setBounds(0, 0, U.dp(17), U.dp(17));
         nextLine.setCompoundDrawables(cal, null, null, null);
         zone.setVisibility(sp.getBoolean("clockZone2", true) ? VISIBLE : GONE);
@@ -245,7 +301,7 @@ final class GlanceView extends HoldFrame {
         int a = zoneCity.length(), b = a + zoneTime.length();
         sb.setSpan(new android.text.style.AbsoluteSizeSpan(timeSp, true), a, b, 0);
         sb.setSpan(new android.text.style.TypefaceSpan(THIN), a, b, 0);
-        sb.setSpan(new android.text.style.ForegroundColorSpan(Color.WHITE), a, b, 0);
+        sb.setSpan(new android.text.style.ForegroundColorSpan(ink != 0 ? ink : Color.WHITE), a, b, 0);
         sb.setSpan(new android.text.style.AbsoluteSizeSpan(14, true), b, sb.length(), 0);
         return sb;
     }

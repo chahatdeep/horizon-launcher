@@ -39,6 +39,7 @@ import java.util.Locale;
  */
 final class NowPlayingCard extends HoldFrame implements Media.Listener {
     private final Launcher l;
+    private final boolean plain;
     private final ImageView art, shuffle, prev, play, next, save, outputIcon, appIcon;
     private final TextView output, title, tL, tR;
     private final Seek seek;
@@ -58,6 +59,8 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         Sq.clip(this, U.dp(U.R_CARD));
         U.softShadow(this);
         setBackgroundColor(0xff1c1c1e);
+        plain = Glass.look; // glass looks: a plain dark card, the artwork kept out of the way of the type
+        if (plain) { setBackground(new GlassFx.Material(U.dp(U.R_CARD))); setElevation(0f); }
 
         art = new ImageView(l);
         art.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -66,6 +69,7 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         // like One UI: the artwork shows through at the top, the bottom half sinks into a dark translucent band
         veil.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x8c000000, 0x80000000, 0xb3000000, 0xe0000000}));
         addView(veil, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        if (plain) { art.setVisibility(GONE); veil.setVisibility(GONE); }
 
         LinearLayout col = new LinearLayout(l);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -259,7 +263,7 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         Bitmap a = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
         if (a == null) a = md.getBitmap(MediaMetadata.METADATA_KEY_ART);
         art.setImageBitmap(l.prefs.sp.getBoolean("npArt", true) ? a : null);
-        setBackgroundColor(solid != 0 && a == null ? solid : 0xff1c1c1e);
+        if (!plain) setBackgroundColor(solid != 0 && a == null ? solid : 0xff1c1c1e);
         String t = md.getString(MediaMetadata.METADATA_KEY_TITLE), ar = md.getString(MediaMetadata.METADATA_KEY_ARTIST);
         title.setText(ar == null || ar.isEmpty() ? t : t + "  •  " + ar);
         Apps.App app = l.apps.first(m.getPackageName());
@@ -288,7 +292,7 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
 
     private void idle(String head, String sub) {
         art.setImageBitmap(null);
-        setBackgroundColor(solid != 0 ? solid : 0xff1c1c1e);
+        if (!plain) setBackgroundColor(solid != 0 ? solid : 0xff1c1c1e);
         title.setText(head + "  •  " + sub);
         appIcon.setVisibility(GONE);
         for (View v : new View[]{prev, next, shuffle, save}) v.setVisibility(INVISIBLE);
