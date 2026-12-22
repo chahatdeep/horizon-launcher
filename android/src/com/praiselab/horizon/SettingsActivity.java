@@ -85,7 +85,8 @@ public class SettingsActivity extends Activity {
         LinearLayout look = section("Look");
         choice(look, "Style", U.STYLES, U.STYLE_NAMES, "style", prefs.style());
         choice(look, "Mode", U.MODES, U.MODE_NAMES, "mode", prefs.mode());
-        toggle(look, "Liquid Glass", "Spatial look only: the wallpaper, blurred, behind every card. Refreshed when things settle, so it stays fast", "liquidGlass", prefs.sp.getBoolean("liquidGlass", true));
+        toggle(look, "Liquid Glass", "Spatial and Glass looks: the wallpaper, blurred, behind the bottom panel, folders, menus and the app drawer. Off: plain panels", "liquidGlass", prefs.sp.getBoolean("liquidGlass", true));
+        if (("spatial".equals(prefs.style()) || "glass".equals(prefs.style())) && prefs.sp.getBoolean("liquidGlass", true)) glassSlider(look);
         choice(look, "Text size", new String[]{"80", "90", "100", "110", "120"}, new String[]{"Smallest (80%)", "Small (90%)", "Default (100%)", "Large (110%)", "Largest (120%)"}, "textSize", String.valueOf(prefs.textPct()));
         choice(look, "Content size", new String[]{"85", "92", "100", "108"}, new String[]{"Compact (85%)", "Smaller (92%)", "Default (100%)", "Larger (108%)"}, "uiSize", String.valueOf(prefs.uiPct()));
         choice(look, "Icon shape", new String[]{"circle", "squircle", "square"}, new String[]{"Circle", "Squircle", "Rounded square"}, "iconShape", prefs.iconShape());
@@ -523,6 +524,31 @@ public class SettingsActivity extends Activity {
         } catch (Exception e) {
             U.toast(this, "Couldn't save the image");
         }
+    }
+
+    /** The same Clear to Frosted slider as the Look sheet on Home (hold an empty spot). */
+    private void glassSlider(LinearLayout card) {
+        int value = Math.round(prefs.glass() * 100);
+        String sub = "From clear to frosted. Also in the Look sheet: hold an empty spot on Home";
+        LinearLayout r = rowBase(card, "Glass", sub + " · " + value + "%");
+        r.setOrientation(LinearLayout.VERTICAL);
+        r.setGravity(Gravity.START);
+        r.getChildAt(0).setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        android.widget.SeekBar sb = new android.widget.SeekBar(this);
+        sb.setMax(100);
+        sb.setProgress(value);
+        sb.setContentDescription("Glass, from clear to frosted");
+        sb.setProgressTintList(android.content.res.ColorStateList.valueOf(pal.accent));
+        sb.setThumbTintList(android.content.res.ColorStateList.valueOf(pal.accent));
+        TextView subView = (TextView) ((LinearLayout) r.getChildAt(0)).getChildAt(1);
+        sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar s, int v, boolean user) { subView.setText(sub + " · " + v + "%"); }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar s) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar s) { prefs.put("glassG", s.getProgress() / 100f); }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, U.dp(48));
+        lp.topMargin = U.dp(6);
+        r.addView(sb, lp);
     }
 
     private void slider(LinearLayout card, String title, String sub, String key, int value) {

@@ -36,6 +36,12 @@ final class Prefs {
     int dim() { return sp.getInt("dim", 0); }
     /** "auto" uses the look's own tile transparency; otherwise an opacity percent. */
     String tileOpacity() { return sp.getString("tileOpacity", "auto"); }
+    /** Glass from clear (0) to frosted (1), the Look sheet's slider. */
+    float glass() { return sp.getFloat("glassG", 0.35f); }
+    /** Motion: calm, fluid or lively. */
+    String motion() { return sp.getString("motion", "fluid"); }
+    /** The glass edge light follows how the phone is tilted. */
+    boolean tiltLight() { return sp.getBoolean("tiltLight", true); }
     String iconShape() { return sp.getString("iconShape", "circle"); }
     int drawerCols() { return sp.getInt("drawerCols", 5); }
     boolean drawerKeyboard() { return sp.getBoolean("drawerKeyboard", false); }

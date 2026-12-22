@@ -9,7 +9,14 @@ import android.view.Choreographer;
 final class Spring implements Choreographer.FrameCallback {
     interface Listener { void onValue(float v); }
 
-    private final float stiffness, damping;
+    private final float stiffness, ratio;
+
+    /**
+     * The feel chosen in the Look sheet: CALM settles without overshoot, FLUID (the default) as each spring was
+     * tuned, LIVELY a little quicker with more bounce. The phone's remove-animations setting means CALM.
+     */
+    static final int CALM = 0, FLUID = 1, LIVELY = 2;
+    static int feel = FLUID;
     private float x, v, target;
     private long last;
     private boolean running;
@@ -25,7 +32,7 @@ final class Spring implements Choreographer.FrameCallback {
     Spring(float stiffness, float dampingRatio, float precision) {
         this.precision = precision;
         this.stiffness = stiffness;
-        this.damping = 2f * dampingRatio * (float) Math.sqrt(stiffness);
+        this.ratio = dampingRatio;
     }
 
     /** Animates from 'from' toward 'to', starting at 'velocity' (units per second). */
@@ -47,6 +54,9 @@ final class Spring implements Choreographer.FrameCallback {
         if (last == 0) last = now - 16_000_000L;
         float dt = Math.min(0.032f, (now - last) / 1e9f);
         last = now;
+        float k = feel == CALM ? stiffness * 0.9f : feel == LIVELY ? stiffness * 1.12f : stiffness;
+        float z = feel == CALM ? Math.max(1f, ratio) : feel == LIVELY ? ratio * 0.74f : ratio;
+        float damping = 2f * z * (float) Math.sqrt(k), stiffness = k;
         // a few sub-steps keep stiff springs stable
         for (int i = 0; i < 4; i++) {
             float h = dt / 4f;
