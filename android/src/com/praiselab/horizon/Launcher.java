@@ -2596,6 +2596,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     @Override
     public void onPageChanged(int page) {
         if (feed != null && page == 0) { if (feed.warmed()) feed.refresh(); else warmFeedSoon(); } // reached before the warm-up
+        if (feed != null && page != 0) feed.pageLeft(); // no pull-to-refresh gap left on a page you can't see
         if (page != homeIndex()) quietCloseInline();
         updateSystemBars();
     }

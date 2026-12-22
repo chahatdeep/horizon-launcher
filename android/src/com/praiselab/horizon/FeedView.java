@@ -58,7 +58,8 @@ final class FeedView extends FrameLayout {
     private VelocityTracker vt;
     private float downX, downY, prevY, pullStartY, offset;
     private int axis; // 0 undecided, 1 vertical, 2 sideways: decided once per touch
-    private boolean pulling, armed, refreshing, sheetOpen;
+    private boolean pulling, armed, refreshing, sheetOpen, displaced;
+    private int activeId;
     private final Runnable refreshTimeout = () -> endRefresh("Refreshing took too long. Try again later.");
 
     FeedView(Launcher a) {
@@ -91,41 +92,78 @@ final class FeedView extends FrameLayout {
         c.recycle();
     }
 
+    private float rawX(MotionEvent e, int i) { return e.getRawX(i); }
+    private float rawY(MotionEvent e, int i) { return e.getRawY(i); }
+
+    /**
+     * When the page is displaced (resting while it refreshes, or settling), a finger that lands only holds it where
+     * it is, and the first clear move decides: a tap reaches the page, a sideways swipe goes to Home's paging, and a
+     * vertical move takes over from the current offset. Pushing up closes the gap first, then the rest of the same
+     * movement scrolls the page while the refresh carries on. One finger (by pointer id) drives the pull.
+     */
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
         if (web == null) return super.dispatchTouchEvent(e);
-        float rx = e.getRawX(), ry = e.getRawY();
-        switch (e.getActionMasked()) {
+        int a = e.getActionMasked();
+        switch (a) {
             case MotionEvent.ACTION_DOWN: {
                 if (vt != null) vt.recycle();
                 vt = VelocityTracker.obtain(); // speed from the first touch, not from when the pull is noticed
                 track(e);
-                downX = rx; downY = ry; prevY = ry; axis = 0; pulling = false;
-                if (spring.running() || offset > 0.5f) { // a finger catches the page where it is
-                    spring.cancel();
-                    pulling = true; axis = 1;
-                    armed = offset >= trigger();
-                    pullStartY = ry - unresist(offset);
-                    if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
-                    return true;
+                activeId = e.getPointerId(0);
+                downX = e.getRawX(); downY = e.getRawY(); prevY = downY; axis = 0; pulling = false;
+                displaced = offset > 0.5f;
+                if (displaced) spring.cancel(); // the finger catches the page where it is; a move decides the rest
+                return super.dispatchTouchEvent(e); // taps still reach the page
+            }
+            case MotionEvent.ACTION_POINTER_UP: {
+                track(e);
+                int up = e.getActionIndex();
+                if (e.getPointerId(up) == activeId) { // the driving finger lifted: another one carries on, no jump
+                    int keep = up == 0 ? 1 : 0;
+                    activeId = e.getPointerId(keep);
+                    prevY = rawY(e, keep);
+                    if (pulling) pullStartY = prevY - unresist(offset);
                 }
+                if (pulling) return true;
                 return super.dispatchTouchEvent(e);
             }
             case MotionEvent.ACTION_MOVE: {
                 track(e);
-                if (pulling) { follow(ry); return true; }
+                int i = e.findPointerIndex(activeId);
+                if (i < 0) i = 0;
+                float rx = rawX(e, i), ry = rawY(e, i);
+                if (pulling) {
+                    if (ry < pullStartY && atTop()) { // pushed back past where the page rests: the rest scrolls it
+                        pulling = false; displaced = false;
+                        setOffset(0);
+                        MotionEvent d = MotionEvent.obtain(e.getEventTime(), e.getEventTime(), MotionEvent.ACTION_DOWN, e.getX(i), e.getY(i), 0);
+                        super.dispatchTouchEvent(d);
+                        d.recycle();
+                        prevY = ry;
+                        return true;
+                    }
+                    follow(ry);
+                    prevY = ry;
+                    return true;
+                }
                 float dx = rx - downX, dy = ry - downY;
-                if (axis == 0 && (Math.abs(dx) > slop || Math.abs(dy) > slop)) axis = Math.abs(dy) > Math.abs(dx) ? 1 : 2;
-                // a pull starts at the top, or when a scroll up reaches the top with the finger still down
-                if (axis == 1 && ry > prevY && atTop() && !sheetOpen && ime == 0 && e.getPointerCount() == 1) {
+                if (axis == 0 && (Math.abs(dx) > slop || Math.abs(dy) > slop)) {
+                    axis = Math.abs(dy) > Math.abs(dx) ? 1 : 2;
+                    if (axis == 2 && displaced) { displaced = false; settle(0); } // sideways: Home pages as usual
+                }
+                boolean take = axis == 1 && !sheetOpen && ime == 0 && e.getPointerCount() == 1
+                        && (displaced || (ry > prevY && atTop())); // a displaced page, or a pull at the top
+                if (take) {
+                    spring.cancel(); // the finger, not a settling spring, moves the page from here
                     pulling = true;
-                    armed = false;
-                    pullStartY = prevY;
+                    armed = offset >= trigger();
+                    pullStartY = ry - unresist(offset); // from where the page is now
                     MotionEvent cancel = MotionEvent.obtain(e);
                     cancel.setAction(MotionEvent.ACTION_CANCEL);
                     super.dispatchTouchEvent(cancel); // the page lets go of this touch
                     cancel.recycle();
-                    if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true); // and Home won't page sideways
+                    if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                     follow(ry);
                     prevY = ry;
                     return true;
@@ -137,10 +175,12 @@ final class FeedView extends FrameLayout {
             case MotionEvent.ACTION_CANCEL: {
                 track(e);
                 if (pulling) {
-                    release(e.getActionMasked() == MotionEvent.ACTION_UP);
+                    release(a == MotionEvent.ACTION_UP);
                     pulling = false;
+                    displaced = false;
                     return true;
                 }
+                if (displaced) { displaced = false; settle(0); } // a tap: the page goes back where it belongs
                 return super.dispatchTouchEvent(e);
             }
             default:
@@ -162,16 +202,22 @@ final class FeedView extends FrameLayout {
         if (web != null) web.setTranslationY(offset);
         float s = indicator.getHeight() > 0 ? indicator.getHeight() : U.dp(40);
         indicator.setTranslationY(insetTop + offset / 2f - s / 2f); // in the middle of the gap the page leaves
-        indicator.setAlpha(refreshing ? 1f : U.clamp(offset / (trigger() * 0.45f), 0f, 1f));
+        indicator.setAlpha(U.clamp(offset / (trigger() * 0.45f), 0f, 1f)); // fades with the gap, refreshing or not
         if (!refreshing) indicator.setProgress(offset / trigger());
+        else if (offset > 0.5f) indicator.invalidate(); // a spinner that was faded out turns again, not a still frame
+    }
+
+    /** Back to where the page rests: the hold height while refreshing, otherwise the top. */
+    private void settle(float velocity) {
+        spring.start(offset, refreshing ? hold() : 0, velocity, this::setOffset, null);
     }
 
     private void release(boolean up) {
         float vy = 0;
-        if (vt != null) { vt.computeCurrentVelocity(1000); vy = vt.getYVelocity(); } // screen pixels per second, down is positive
+        if (vt != null) { vt.computeCurrentVelocity(1000); vy = vt.getYVelocity(activeId); } // screen px/s, down is positive
         float flick = U.dp(650), back = -U.dp(450);
         float target;
-        if (refreshing) target = vy < back ? 0 : hold();
+        if (refreshing) target = vy < back || offset < hold() * 0.5f ? 0 : hold(); // pushed away: the refresh carries on unseen
         else {
             // distance or speed: a quick flick down counts after a short pull; a flick up never counts
             boolean go = up && vy > back && (offset >= trigger() || (vy > flick && offset >= U.dp(26)));
@@ -181,6 +227,13 @@ final class FeedView extends FrameLayout {
         armed = false;
         float ov = vy * (float) Math.exp(-unresist(offset) / maxPull()); // the finger's speed, through the same resistance
         spring.start(offset, target, ov, this::setOffset, null);
+    }
+
+    /** Home took the screen (or the page scrolled away from view): no gap or spinner left behind. */
+    void pageLeft() {
+        if (pulling) return;
+        spring.cancel();
+        setOffset(0);
     }
 
     private void startRefresh() {
