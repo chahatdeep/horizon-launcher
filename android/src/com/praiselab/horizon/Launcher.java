@@ -2566,6 +2566,9 @@ public class Launcher extends Activity implements Workspace.Listener {
     @Override
     public void onPageScroll(float pos, float feedP) {
         pagePos = pos;
+        // the page left of Home is opaque (the app library's colors): past halfway, the status bar follows it
+        boolean onPage = feed != null && pos < homeIndex() - 0.5f;
+        if (onPage != onFeedPage) { onFeedPage = onPage; updateSystemBars(); }
         indicator.setPos(pos);
         updateBottom();
         if (wallpaper.active()) applyTilt(); else updateWallpaper();
@@ -2646,10 +2649,12 @@ public class Launcher extends Activity implements Workspace.Listener {
         bottom.setVisibility(a < 0.02f ? View.INVISIBLE : View.VISIBLE);
     }
 
+    private boolean onFeedPage;
+
     private void updateSystemBars() {
         WindowInsetsController c = getWindow().getInsetsController();
         if (c == null || root == null) return;
-        boolean overPanel = drawerProgress > 0.5f || sheet != null || quick != null || folder != null;
+        boolean overPanel = drawerProgress > 0.5f || sheet != null || quick != null || folder != null || onFeedPage;
         boolean light = overPanel ? Color.luminance(pal.solid | 0xff000000) > 0.5f : darkText;
         int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
         c.setSystemBarsAppearance(light ? mask : 0, mask);

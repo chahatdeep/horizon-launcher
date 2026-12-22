@@ -326,6 +326,41 @@ body.ink .greet,body.ink .dateline{text-shadow:none}
 .dots button[aria-current="true"]{width:22px;opacity:.95}
 .dots button::after{content:"";display:block;margin:-10px -6px;height:28px}
 
+/* 1.7: the page wears the app library's colors and shapes (page, tray, field and radii come from Java,
+   AllAppsView.restyle), flat and opaque, with text in the theme's own colors rather than the wallpaper's */
+body.feed, body.feed.wp{background:var(--page,var(--bg));--hero-fg:var(--fg)}
+body.feed #env, body.feed .scrim{display:none}
+body.feed .view{gap:12px}
+body.feed .card{background:var(--tray,var(--surface));border:0;box-shadow:none;border-radius:var(--tray-r,30px);padding:16px}
+body.feed .head{padding:14px 4px 6px 8px;align-items:center}
+body.feed .greet{font-size:26px;font-weight:600;line-height:1.15;letter-spacing:-.01em;color:var(--fg);text-shadow:none}
+body.feed .dateline{font-size:15px;font-weight:500;margin-top:3px;color:var(--fg-2);text-shadow:none}
+body.feed .pbtn{height:40px;padding:0 14px 0 10px;background:var(--chip);border:0;box-shadow:none;color:var(--fg);font-size:14px;font-weight:600}
+body.feed .ch{min-height:32px;margin-bottom:8px}
+body.feed .ch h2{font-size:16px;font-weight:600;color:var(--fg)}
+body.feed .ch .meta{color:var(--fg-2)}
+body.feed .chip{height:34px;padding:0 14px;background:var(--chip);color:var(--fg);font-weight:500}
+body.feed .chip[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
+body.feed .act{color:var(--accent)}
+body.feed .addt{background:var(--field,var(--sunk));border-radius:var(--field-r,22px)}
+body.feed .addt input::placeholder{color:var(--fg-2)}
+body.feed .hours div, body.feed .wxstats div{background:var(--field,var(--sunk))}
+body.feed .wxplace, body.feed .wxmeta, body.feed .wxrow .c, body.feed .ev .m, body.feed .dayh, body.feed .more, body.feed .tfoot,
+body.feed .task .tt small, body.feed .day .rp, body.feed .day .hl, body.feed .sc-f, body.feed .sc-d, body.feed .hours small, body.feed .wxstats div{color:var(--fg-2)}
+body.feed .dayh.today, body.feed .big-next .when{color:var(--accent)}
+body.feed .sc-t{font-size:17px;line-height:1.32;padding:14px 16px 0}
+body.feed .sr .sc-t{font-size:15.5px;padding:0}
+body.feed .sc-d{padding-top:6px}
+body.feed .sc-open:active, body.feed .ev:active, body.feed .big-next:active{background:var(--field)}
+body.feed .slist{padding:4px 0}
+body.feed .sbar{background:var(--page)}
+body.feed .sheet{background:var(--page);box-shadow:none;border-radius:var(--tray-r,30px)}
+body.feed .sizes{background:var(--field)}
+body.feed .sizes button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent);box-shadow:none}
+body.feed .crow .tb, body.feed .choice button{background:var(--chip);color:var(--fg)}
+body.feed .choice button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
+body.feed .toast{background:var(--fg);color:var(--page)}
+
 @media (max-width:360px){ .ico{--s:52px} .clock{font-size:52px} }
 @media (prefers-reduced-motion:reduce){ *,*::before,*::after{animation:none!important;transition:none!important} }
 </style>
@@ -854,13 +889,27 @@ function sampleNews(t){
 }
 let hiddenSrc = store.get('hz-hidden-src', []);
 let NEWS = [], newsState = 'idle';
+const NEWS_QUIET = 'hz-news-quiet'; // until when Google News asked for a pause (429)
+const sameStories = (a, b) => a.length === b.length && a.every((s, i) => s.id === b[i].id);
+/** 'ok' (fetched), 'cached', 'busy' (Google News asked for a pause) or 'error'. */
 async function loadNews(force){
   const t = topic, key = 'hz-news-'+t, cache = store.get(key, null);
-  if(!N){ renderNews(sampleNews(t)); return }
-  if(cache && !force && Date.now()-cache.at < 15*60e3){ renderNews(cache.items); return }
-  newsState = 'loading'; renderNews(cache ? cache.items : []);
-  try{ const items = parseRss(await nfetch(feedUrl(t))).slice(0,30); store.set(key, {at:Date.now(), items}); newsState='ok'; if(t===topic) renderNews(items) }
-  catch(e){ newsState = 'error'; if(t===topic) renderNews(cache ? cache.items : []) }
+  if(!N){ renderNews(sampleNews(t)); return 'cached' }
+  if(cache && !force && Date.now()-cache.at < 15*60e3){ renderNews(cache.items); return 'cached' }
+  if(Date.now() < store.get(NEWS_QUIET, 0)){ renderNews(cache ? cache.items : []); return 'busy' }
+  newsState = 'loading';
+  if(!cache || !document.querySelector('#news .sc')) renderNews(cache ? cache.items : []); // what is shown stays while it loads
+  store.set('hz-news-last-'+t, Date.now());
+  try{
+    const items = parseRss(await nfetch(feedUrl(t))).slice(0,30); store.set(key, {at:Date.now(), items}); newsState='ok';
+    if(t===topic && !(cache && sameStories(cache.items, items) && document.querySelector('#news .sc'))) renderNews(items);
+    return 'ok';
+  }catch(e){
+    const busy = /HTTP 429/.test(e && e.message);
+    if(busy) store.set(NEWS_QUIET, Date.now() + 15*60e3); // back off for 15 minutes, as the previews do
+    newsState = 'error'; if(t===topic) renderNews(cache ? cache.items : []);
+    return busy ? 'busy' : 'error';
+  }
 }
 const DOTS = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5.5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="18.5" r="1.8"/></svg>';
 function renderNews(items){
@@ -938,7 +987,7 @@ $('#news').addEventListener('click', e=>{
   const el = b.closest('.sc'), s = NEWS[+b.dataset.open] || {}, u = (el && el.dataset.url) || s.link;
   u && N ? N.openUrl(u) : toast('On the phone this opens the story');
 });
-$('#newsRefresh').onclick = () => loadNews(true);
+$('#newsRefresh').onclick = async () => { const m = await storiesRefresh(); if(m) toast(m) }; // same gap and pause as a pull
 
 /* weather: Open-Meteo, approximate location from the phone */
 const WX_NAMES = {0:'Clear',1:'Mostly clear',2:'Partly cloudy',3:'Cloudy',45:'Fog',48:'Fog',51:'Light drizzle',53:'Drizzle',55:'Heavy drizzle',56:'Freezing drizzle',57:'Freezing drizzle',
@@ -973,14 +1022,48 @@ function loadWeather(force){
   if(wx && !force && wx.v===2 && Date.now()-wx.at < 20*60e3 && wx.units===prefs.units){ renderWeather(wx); return }
   renderWeather(wx, 'loading'); N.requestLocationFix();
 }
+let wxWaiter = null; // a pull to refresh waiting for the forecast
 hz.onLocation = async (lat, lon, place) => {
-  if(lat==null){ renderWeather(wx, 'noloc'); return }
+  if(lat==null){ renderWeather(wx, 'noloc'); wxWaiter && wxWaiter('Couldn’t find your location for the weather.'); return }
   try{
     // one request for every size: Detailed's extras (7 days, wind, humidity, sunrise) come in the same answer
     const u = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(2)}&longitude=${lon.toFixed(2)}&current=temperature_2m,apparent_temperature,weather_code,is_day,relative_humidity_2m,wind_speed_10m,wind_direction_10m&hourly=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=auto&forecast_days=7&temperature_unit=${prefs.units==='F'?'fahrenheit':'celsius'}&wind_speed_unit=${prefs.units==='F'?'mph':'kmh'}`;
     wx = {v:2, at:Date.now(), place:place||'', units:prefs.units, data:JSON.parse(await nfetch(u))}; store.set('hz-wx', wx); renderWeather(wx);
-  }catch(e){ renderWeather(wx, 'error') }
+    wxWaiter && wxWaiter('');
+  }catch(e){ renderWeather(wx, 'error'); wxWaiter && wxWaiter('Couldn’t update the weather. Check your connection.') }
 };
+
+/* ---------- pull to refresh: the gesture is native (FeedView); this refreshes and reports back in plain words ---------- */
+const within = (p, ms, fallback) => Promise.race([p, new Promise(r => setTimeout(() => r(fallback), ms))]);
+function weatherRefresh(){
+  return new Promise(res => {
+    if(!N || !N.locationAllowed()){ res(''); return }
+    if(wx && wx.v===2 && Date.now()-wx.at < 60e3){ renderWeather(wx); res(''); return } // asked a moment ago
+    const done = m => { if(wxWaiter === done){ wxWaiter = null; res(m) } };
+    wxWaiter = done; loadWeather(true);
+    setTimeout(() => done('Couldn’t update the weather.'), 13000);
+  });
+}
+async function storiesRefresh(){
+  if(Date.now() < store.get(NEWS_QUIET, 0)) return 'Google News asked for a pause. Stories will update in a few minutes.';
+  if(Date.now() - store.get('hz-news-last-'+topic, 0) < 45e3) return 'Stories were updated less than a minute ago.'; // no hammering
+  const r = await within(loadNews(true), 14000, 'error');
+  return r === 'busy' ? 'Google News asked for a pause. Stories will update in a few minutes.'
+       : r === 'error' ? 'Couldn’t update stories. Check your connection.' : '';
+}
+hz.pullRefresh = async () => {
+  $('#greet').textContent = greet();
+  $('#nowDate').textContent = new Date().toLocaleDateString([], {weekday:'long', month:'long', day:'numeric'});
+  if(cardOn('agenda')){ loadEvents(); renderAgenda() } // the phone's calendar: no network
+  const jobs = [];
+  if(cardOn('weather')) jobs.push(weatherRefresh());
+  if(cardOn('stories')) jobs.push(storiesRefresh());
+  let msgs = [];
+  try{ msgs = await Promise.all(jobs) }catch(e){ msgs = ['Couldn’t refresh. Try again.'] }
+  const m = msgs.filter(Boolean), failed = m.filter(x => /^Couldn/.test(x));
+  N && N.refreshDone(failed.length > 1 ? 'Couldn’t refresh. Check your connection.' : (failed[0] || m[0] || ''));
+};
+hz.toast = m => toast(m);
 hz.onLocationPermission = ok => ok ? loadWeather(true) : renderWeather(null, 'denied');
 function renderWeather(w, state){
   const box = $('#wx');
@@ -1233,8 +1316,8 @@ document.addEventListener('click', e=>{
 
 /* ---------- sheets ---------- */
 const wrap=$('#sheetwrap'), sheet=$('#sheet');
-function openSheet(html){ sheet.innerHTML = `<div class="grab"></div>${html}`; wrap.hidden=false }
-function closeSheet(){ wrap.hidden=true }
+function openSheet(html){ sheet.innerHTML = `<div class="grab"></div>${html}`; wrap.hidden=false; N && N.sheetOpen && N.sheetOpen(true) }
+function closeSheet(){ wrap.hidden=true; N && N.sheetOpen && N.sheetOpen(false) }
 wrap.addEventListener('click', e=>{ if(e.target===wrap) closeSheet() });
 const SV = {
   hide:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/></svg>',
@@ -1360,8 +1443,13 @@ hz.setLook = o => {
   st.setProperty('--card-r', o.radius + 'px');
   st.setProperty('--pill-r', o.radius < 12 ? o.radius + 'px' : '99px');
   st.setProperty('color-scheme', o.dark ? 'dark' : 'light');
+  if(o.page){ // the app library's own colors and radii, worked out in Java so both come from one place
+    st.setProperty('--page', o.page); st.setProperty('--tray', o.tray); st.setProperty('--field', o.field); st.setProperty('--sunk', o.field);
+    st.setProperty('--tray-r', o.trayR + 'px'); st.setProperty('--field-r', o.fieldR + 'px');
+    if(FEED){ st.setProperty('--card-r', o.trayR + 'px'); st.setProperty('--pill-r', '99px') }
+  }
   document.body.dataset.look = o.style;
-  document.body.classList.toggle('ink', !!o.ink); // dark text over a light wallpaper, as on Home
+  document.body.classList.toggle('ink', !!o.ink && !FEED); // the page is opaque now: theme text, not wallpaper ink
   if(FEED && (o.units==='C' || o.units==='F') && o.units!==prefs.units){ prefs.units = o.units; wx = null; loadWeather(true) }
 };
 /* the keyboard covers the page (Horizon's window does not resize): keep the field being typed in above it */

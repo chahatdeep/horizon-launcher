@@ -356,7 +356,8 @@ final class Previews {
     }
 
     private static WebResourceResponse error() {
-        return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, new ByteArrayInputStream(new byte[0]));
+        // "no content": the page's picture fails quietly and the card shows text only (a 404 is logged as a console error)
+        return new WebResourceResponse("text/plain", "utf-8", 204, "No Content", null, new ByteArrayInputStream(new byte[0]));
     }
 
     // ---------- disk cache ----------

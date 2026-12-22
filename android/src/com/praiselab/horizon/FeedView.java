@@ -12,7 +12,11 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.provider.CalendarContract;
 import android.provider.Settings;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebResourceRequest;
@@ -32,6 +36,10 @@ import java.io.IOException;
  * The page left of Home: weather, your calendar, tasks and headlines, with a way into Google Discover.
  * It is the bundled web page in feed mode; this class supplies calendar, location,
  * network and Microsoft sign-in to it. The WebView is built by warm(), after Home is up.
+ *
+ * Pull to refresh is done here, natively, not in the page: moving a native view follows the finger every frame
+ * (the page would trail it), and this view sees every touch even after the WebView has started to scroll, so a
+ * pull that reaches the top with the finger still down can take over. The page only refreshes and reports back.
  */
 final class FeedView extends FrameLayout {
     private static final String HOST = "horizon.app";
@@ -43,11 +51,163 @@ final class FeedView extends FrameLayout {
     private String look, units = "C";
     private boolean stopped;
 
+    // ---------- pull to refresh ----------
+    private final PullIndicator indicator;
+    private final Spring spring = new Spring(420f, 0.9f, 0.5f); // pixels
+    private final int slop;
+    private VelocityTracker vt;
+    private float downX, downY, prevY, pullStartY, offset;
+    private int axis; // 0 undecided, 1 vertical, 2 sideways: decided once per touch
+    private boolean pulling, armed, refreshing, sheetOpen;
+    private final Runnable refreshTimeout = () -> endRefresh("Refreshing took too long. Try again later.");
+
     FeedView(Launcher a) {
         super(a);
         act = a;
         cloud = new Cloud(a);
         previews = new Previews(a);
+        slop = ViewConfiguration.get(a).getScaledTouchSlop();
+        indicator = new PullIndicator(a);
+        indicator.setAlpha(0f);
+        int s = U.dp(40);
+        addView(indicator, new LayoutParams(s, s, android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL));
+    }
+
+    private float maxPull() { return U.dp(150); }   // the page never moves further than this
+    private float trigger() { return U.dp(76); }    // released past this (slowly), it refreshes
+    private float hold() { return U.dp(64); }       // where the page waits while refreshing
+
+    /** Finger distance to page offset: one to one at first, then more and more resistance (never past maxPull). */
+    private float resist(float d) { return d <= 0 ? 0 : maxPull() * (1f - (float) Math.exp(-d / maxPull())); }
+    private float unresist(float o) { return o <= 0 ? 0 : -maxPull() * (float) Math.log(1f - Math.min(o, maxPull() - 1) / maxPull()); }
+
+    private boolean atTop() { return web != null && web.getScrollY() <= 0; }
+
+    private void track(MotionEvent e) {
+        if (vt == null) return;
+        MotionEvent c = MotionEvent.obtain(e);
+        c.setLocation(e.getRawX(), e.getRawY()); // screen coordinates: the page moves under the finger
+        vt.addMovement(c);
+        c.recycle();
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent e) {
+        if (web == null) return super.dispatchTouchEvent(e);
+        float rx = e.getRawX(), ry = e.getRawY();
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN: {
+                if (vt != null) vt.recycle();
+                vt = VelocityTracker.obtain(); // speed from the first touch, not from when the pull is noticed
+                track(e);
+                downX = rx; downY = ry; prevY = ry; axis = 0; pulling = false;
+                if (spring.running() || offset > 0.5f) { // a finger catches the page where it is
+                    spring.cancel();
+                    pulling = true; axis = 1;
+                    armed = offset >= trigger();
+                    pullStartY = ry - unresist(offset);
+                    if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                    return true;
+                }
+                return super.dispatchTouchEvent(e);
+            }
+            case MotionEvent.ACTION_MOVE: {
+                track(e);
+                if (pulling) { follow(ry); return true; }
+                float dx = rx - downX, dy = ry - downY;
+                if (axis == 0 && (Math.abs(dx) > slop || Math.abs(dy) > slop)) axis = Math.abs(dy) > Math.abs(dx) ? 1 : 2;
+                // a pull starts at the top, or when a scroll up reaches the top with the finger still down
+                if (axis == 1 && ry > prevY && atTop() && !sheetOpen && ime == 0 && e.getPointerCount() == 1) {
+                    pulling = true;
+                    armed = false;
+                    pullStartY = prevY;
+                    MotionEvent cancel = MotionEvent.obtain(e);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    super.dispatchTouchEvent(cancel); // the page lets go of this touch
+                    cancel.recycle();
+                    if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true); // and Home won't page sideways
+                    follow(ry);
+                    prevY = ry;
+                    return true;
+                }
+                prevY = ry;
+                return super.dispatchTouchEvent(e);
+            }
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL: {
+                track(e);
+                if (pulling) {
+                    release(e.getActionMasked() == MotionEvent.ACTION_UP);
+                    pulling = false;
+                    return true;
+                }
+                return super.dispatchTouchEvent(e);
+            }
+            default:
+                if (pulling) return true;
+                return super.dispatchTouchEvent(e);
+        }
+    }
+
+    private void follow(float ry) {
+        setOffset(resist(ry - pullStartY));
+        if (!refreshing) {
+            if (!armed && offset >= trigger()) { armed = true; performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); }
+            else if (armed && offset < trigger() * 0.9f) armed = false;
+        }
+    }
+
+    private void setOffset(float o) {
+        offset = Math.max(0f, o);
+        if (web != null) web.setTranslationY(offset);
+        float s = indicator.getHeight() > 0 ? indicator.getHeight() : U.dp(40);
+        indicator.setTranslationY(insetTop + offset / 2f - s / 2f); // in the middle of the gap the page leaves
+        indicator.setAlpha(refreshing ? 1f : U.clamp(offset / (trigger() * 0.45f), 0f, 1f));
+        if (!refreshing) indicator.setProgress(offset / trigger());
+    }
+
+    private void release(boolean up) {
+        float vy = 0;
+        if (vt != null) { vt.computeCurrentVelocity(1000); vy = vt.getYVelocity(); } // screen pixels per second, down is positive
+        float flick = U.dp(650), back = -U.dp(450);
+        float target;
+        if (refreshing) target = vy < back ? 0 : hold();
+        else {
+            // distance or speed: a quick flick down counts after a short pull; a flick up never counts
+            boolean go = up && vy > back && (offset >= trigger() || (vy > flick && offset >= U.dp(26)));
+            if (go) startRefresh();
+            target = go ? hold() : 0;
+        }
+        armed = false;
+        float ov = vy * (float) Math.exp(-unresist(offset) / maxPull()); // the finger's speed, through the same resistance
+        spring.start(offset, target, ov, this::setOffset, null);
+    }
+
+    private void startRefresh() {
+        refreshing = true;
+        indicator.setAlpha(1f);
+        indicator.setSpinning(true);
+        js("window.hz&&hz.pullRefresh?hz.pullRefresh():HorizonNative.refreshDone('')");
+        removeCallbacks(refreshTimeout);
+        postDelayed(refreshTimeout, 16_000);
+    }
+
+    /** The page has refreshed (message empty) or explains in a few words why not. */
+    private void endRefresh(String message) {
+        if (!refreshing) return;
+        refreshing = false;
+        removeCallbacks(refreshTimeout);
+        indicator.setSpinning(false);
+        if (message != null && !message.isEmpty()) js("window.hz&&hz.toast&&hz.toast(" + JSONObject.quote(message) + ")");
+        if (!pulling) spring.start(offset, 0, 0, this::setOffset, null);
+    }
+
+    private void resetPull() {
+        spring.cancel();
+        removeCallbacks(refreshTimeout);
+        refreshing = false; pulling = false; armed = false;
+        indicator.setSpinning(false);
+        setOffset(0);
     }
 
     boolean warmed() { return web != null; }
@@ -95,7 +255,7 @@ final class FeedView extends FrameLayout {
                 if (look != null) js("window.hz&&hz.setLook&&hz.setLook(" + look + ")");
             }
         });
-        addView(web, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        addView(web, 0, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)); // under the pull indicator
         web.loadUrl("https://" + HOST + "/index.html?mode=feed&units=" + units);
         if (stopped) { web.onPause(); web.pauseTimers(); }
     }
@@ -103,6 +263,7 @@ final class FeedView extends FrameLayout {
     /** Horizon left the screen: no page timers or work in the background. */
     void onStop() {
         stopped = true;
+        resetPull();
         previews.pause();
         if (web != null) { web.onPause(); web.pauseTimers(); }
     }
@@ -116,6 +277,7 @@ final class FeedView extends FrameLayout {
 
     /** The page is gone for good (turned off in settings, or the Google feed took its place). */
     void destroy() {
+        resetPull();
         if (web == null) return;
         if (stopped) web.resumeTimers(); // timers are process-wide: don't leave them paused for a later WebView
         removeView(web);
@@ -150,9 +312,17 @@ final class FeedView extends FrameLayout {
      *  and the weather units to the page. */
     void setLook(U.Pal p, boolean darkInk, String units) {
         this.units = "F".equals(units) ? "F" : "C";
+        // the app library's own colors (AllAppsView.restyle), so the page and the drawer always match
+        int page = p.solid | 0xff000000;
+        int tray = U.over(page, p.dark ? 0x14ffffff : 0x0d000000);
+        int field = U.over(tray, p.dark ? 0x29ffffff : 0x14000000);
+        setBackgroundColor(page); // what shows above the page while it is pulled down
+        indicator.setColors(tray, p.accent);
         try {
             look = new JSONObject().put("dark", p.dark).put("black", p.black).put("style", p.style)
                     .put("ink", darkInk).put("units", this.units)
+                    .put("page", css(page)).put("tray", css(tray)).put("field", css(field))
+                    .put("trayR", U.R_CARD + 8).put("fieldR", U.R_CARD)
                     .put("bg", css(p.solid | 0xff000000)).put("surface", css(p.surface)).put("solid", css(p.solid | 0xff000000)).put("sunk", css(p.sunk)) // bg and solid opaque: sheets must not show the page through
                     .put("chip", css(p.chip)).put("fg", css(p.fg)).put("fg2", css(p.fg2)).put("fg3", css(p.fg3))
                     .put("accent", css(p.accent)).put("accentSoft", css(U.alpha(p.accent, 0.16f))).put("onAccent", css(p.onAccent))
@@ -294,6 +464,14 @@ final class FeedView extends FrameLayout {
 
         @JavascriptInterface
         public void fetchText(String id, String url) { cloud.fetchText(url, replyTo(id)); }
+
+        /** The page finished a pull to refresh: an empty message means all is fresh, otherwise it says why not. */
+        @JavascriptInterface
+        public void refreshDone(String message) { act.runOnUiThread(() -> endRefresh(message == null ? "" : message)); }
+
+        /** A sheet is open on the page: no pull to refresh under it. */
+        @JavascriptInterface
+        public void sheetOpen(boolean open) { act.runOnUiThread(() -> sheetOpen = open); }
 
         /** A story's picture, summary, site name and icon; only Google News article links are accepted. */
         @JavascriptInterface
