@@ -13,24 +13,62 @@ import java.util.List;
 
 /** The home screen layout, persisted as JSON in app-private storage. */
 final class Store {
-    final File file;
+    final File file, bak;
+    private final File backups;
     final List<Item> items = new ArrayList<>();
     long nextId = 1;
+    /** Set when the layout file couldn't be read and an earlier copy was loaded instead. */
+    String recoveredFrom;
 
     Store(Context c) {
         file = new File(c.getFilesDir(), "workspace.json");
+        bak = new File(c.getFilesDir(), "workspace.json.bak");
+        backups = new File(c.getFilesDir(), "backups");
         load();
     }
 
+    /**
+     * Reads the layout. If the file can't be read, it is kept aside (workspace.json.bad) and the last good copy
+     * is used, then the newest daily snapshot; only when there is none does Home start over.
+     */
     void load() {
         items.clear();
-        if (!file.exists()) return;
-        try {
-            JSONObject o = new JSONObject(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
-            nextId = o.optLong("nextId", 1);
-            JSONArray a = o.getJSONArray("items");
-            for (int i = 0; i < a.length(); i++) items.add(Item.from(a.getJSONObject(i)));
-        } catch (Exception ignored) { }
+        nextId = 1;
+        recoveredFrom = null;
+        if (!file.exists() && !bak.exists()) return; // first run
+        if (file.exists() && read(file)) return;
+        if (file.exists()) file.renameTo(new File(file.getPath() + ".bad"));
+        if (bak.exists() && read(bak)) { recoveredFrom = "copy"; save(); return; }
+        File[] snaps = backups.listFiles((d, n) -> n.endsWith(".json"));
+        if (snaps != null) {
+            java.util.Arrays.sort(snaps, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+            for (File f : snaps) {
+                try {
+                    JSONObject ws = new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)).optJSONObject("workspace");
+                    if (ws != null && parse(ws)) { recoveredFrom = "snapshot"; save(); return; }
+                } catch (Exception ignored) { }
+            }
+        }
+    }
+
+    private boolean read(File f) {
+        try { return parse(new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8))); }
+        catch (Exception e) { items.clear(); return false; }
+    }
+
+    /** One item that can't be read is skipped; the rest load. */
+    private boolean parse(JSONObject o) {
+        items.clear();
+        JSONArray a = o.optJSONArray("items");
+        if (a == null) return false;
+        long max = 0;
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject j = a.optJSONObject(i);
+            if (j == null) continue;
+            try { Item it = Item.from(j); items.add(it); max = Math.max(max, it.id); } catch (Exception ignored) { }
+        }
+        nextId = Math.max(o.optLong("nextId", 1), max + 1);
+        return true;
     }
 
     private static final java.util.concurrent.ExecutorService IO = java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -46,8 +84,13 @@ final class Store {
         } catch (Exception e) { return; }
         IO.execute(() -> {
             try {
+                // on disk before it replaces anything; the file it replaces is kept as the last good copy
                 File tmp = new File(file.getPath() + ".tmp");
-                Files.write(tmp.toPath(), data);
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
+                    out.write(data);
+                    out.getFD().sync();
+                }
+                if (file.exists()) Files.copy(file.toPath(), bak.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 if (!tmp.renameTo(file)) Files.write(file.toPath(), data);
             } catch (Exception ignored) { }
         });

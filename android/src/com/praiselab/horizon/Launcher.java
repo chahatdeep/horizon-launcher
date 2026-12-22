@@ -174,6 +174,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         mark("buildViews");
         apps.load();
         mark("apps.load");
+        if (store.recoveredFrom != null) U.toast(this, store.recoveredFrom.equals("copy") ? "Home couldn't read its layout file and loaded the last saved copy" : "Home couldn't read its layout file and loaded the newest snapshot");
         if (store.items.isEmpty()) defaultLayout();
         keepDockSize();
         if (!prefs.sp.getBoolean("visionos2", false)) { // the Spatial look uses each app's real colours, like visionOS
@@ -850,6 +851,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         g.setGrid(cols, 10);
         g.aspect = home.aspect;
         g.fitScreen = true;
+        g.onOverflow = home.onOverflow; // later pages fit the screen too
         FrameLayout wrap = new FrameLayout(this);
         wrap.addView(g, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
         int side = U.margin() - U.gap() / 2;
@@ -1176,11 +1178,14 @@ public class Launcher extends Activity implements Workspace.Listener {
             c.screen = s.screen;
             c.spanX = s.spanX;
             c.spanY = s.spanY;
-            CellLayout g = layoutOf(s);
-            int cols = g != null ? g.cols : cols();
-            int[] at = store.findFree(s.container, s.screen, cols, 400, c.spanX, c.spanY, c);
-            c.x = at != null ? at[0] : 0;
-            c.y = at != null ? at[1] : 0;
+            if (s.container == Item.DESKTOP) setSpot(c, findSpot(c, s.screen)); // Home doesn't scroll: a visible gap or another page
+            else {
+                CellLayout g = layoutOf(s);
+                int cols = g != null ? g.cols : cols();
+                int[] at = store.findFree(s.container, s.screen, cols, 400, c.spanX, c.spanY, c);
+                c.x = at != null ? at[0] : 0;
+                c.y = at != null ? at[1] : 0;
+            }
         }
         List<Item> left = store.children(s.id);
         for (int k = 0; k < left.size(); k++) left.get(k).x = k;
@@ -1996,7 +2001,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         quietCloseInline();
         i.container = Item.DESKTOP;
         i.spanX = i.spanY = 1;
-        place(i, false);
+        place(i, false, parent != null && parent.container == Item.DESKTOP ? parent.screen : 0); // next to its folder when there's room
         fixFolder(parent);
         store.save();
     }
@@ -2074,22 +2079,51 @@ public class Launcher extends Activity implements Workspace.Listener {
     }
 
     /** Puts an item in the first gap on Home (top to bottom), shows it and scrolls to it. */
-    private void place(Item it, boolean isNew) {
+    private void place(Item it, boolean isNew) { place(it, isNew, 0); }
+
+    /** Puts an item in the first gap on the given Home page, else on a later page, else on a new page, and shows it. */
+    private void place(Item it, boolean isNew, int page) {
         it.container = Item.DESKTOP;
-        it.screen = 0;
-        it.spanX = Math.min(it.spanX, cols);
-        int[] at = store.findFree(Item.DESKTOP, 0, cols, homeRowsFor(it.spanY), it.spanX, it.spanY, it);
-        if (at == null) at = new int[]{0, homeRowsFor(0)};
-        it.x = at[0];
-        it.y = at[1];
+        setSpot(it, findSpot(it, page));
         if (isNew) store.add(it);
         store.save();
-        glide(home); // the new tile fades in
-        addItemView(home, it);
-        workspace.snapTo(homeIndex());
-        final int row = it.y;
-        homeScroll.post(() -> homeScroll.smoothScrollTo(0, Math.max(0, home.getPaddingTop() + row * home.cellH - homeScroll.getHeight() / 3)));
+        CellLayout g = homeAt(it.screen);
+        glide(g); // the new tile fades in
+        addItemView(g, it);
+        workspace.snapTo(homeIndex() + it.screen);
+        if (it.screen == 0) {
+            final int row = it.y;
+            homeScroll.post(() -> homeScroll.smoothScrollTo(0, Math.max(0, home.getPaddingTop() + row * home.cellH - homeScroll.getHeight() / 3)));
+        }
         refreshBadges();
+    }
+
+    /** Rows a Home page shows; 400 while it hasn't been measured yet (the overflow check fixes that up after layout). */
+    private int pageRows(int screen) {
+        CellLayout g = screen == 0 ? home : screen - 1 < extraHomes.size() ? extraHomes.get(screen - 1) : null;
+        if (g != null && g.fitRows > 0) return g.fitRows;
+        return home.fitRows > 0 ? home.fitRows : 400;
+    }
+
+    /**
+     * Where an item fits on Home, as {screen, x, y, spanX, spanY}: the visible rows of the given page first, then each
+     * other page from the first, then a new page at the end. The item keeps its size; it is only clipped to the grid.
+     */
+    private int[] findSpot(Item it, int page) {
+        int n = store.screens(), sx = Math.max(1, Math.min(it.spanX, cols));
+        for (int k = -1; k < n; k++) {
+            int s = k < 0 ? page : k;
+            if (k >= 0 && s == page || s < 0 || s >= n) continue;
+            int rows = pageRows(s), sy = Math.max(1, Math.min(it.spanY, rows));
+            int[] at = store.findFree(Item.DESKTOP, s, cols, rows, sx, sy, it);
+            if (at != null) return new int[]{s, at[0], at[1], sx, sy};
+        }
+        int sy = Math.max(1, Math.min(it.spanY, pageRows(n)));
+        return new int[]{n, 0, 0, sx, sy};
+    }
+
+    private static void setSpot(Item it, int[] at) {
+        it.screen = at[0]; it.x = at[1]; it.y = at[2]; it.spanX = at[3]; it.spanY = at[4];
     }
 
     // ====================================================================== folders
@@ -2673,8 +2707,7 @@ public class Launcher extends Activity implements Workspace.Listener {
             if (i.container != Item.HOTSEAT || i.x < n) continue;
             i.container = Item.DESKTOP;
             i.spanX = i.spanY = 1;
-            int[] at = store.findFree(Item.DESKTOP, 0, cols, homeRowsFor(1), 1, 1, i);
-            if (at != null) { i.x = at[0]; i.y = at[1]; }
+            setSpot(i, findSpot(i, 0));
         }
         store.save();
     }
@@ -2819,31 +2852,48 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (max >= prefs.dockCount() && !prefs.sp.contains("dockCount")) prefs.sp.edit().putInt("dockCount", Math.min(5, max + 1)).apply();
     }
 
+    /** True when something on Home or the dock sits outside its grid (or on top of another tile), so fixGrid must run. */
     private boolean outOfGrid() {
-        for (Item i : store.items) if (i.container == Item.DESKTOP && i.x + i.spanX > cols) return true;
+        for (Item i : store.items) if (i.container == Item.DESKTOP && (i.x < 0 || i.y < 0 || i.x + i.spanX > cols)) return true;
         for (Item i : store.items) if (i.container == Item.HOTSEAT && i.x >= prefs.dockCount()) return true;
+        for (int s = 0; s < store.screens(); s++) {
+            java.util.Set<Long> taken = new java.util.HashSet<>();
+            for (Item i : store.on(Item.DESKTOP, s)) {
+                if (i.away) continue;
+                for (int x = i.x; x < i.x + i.spanX; x++)
+                    for (int y = i.y; y < i.y + i.spanY; y++) if (!taken.add(((long) x << 32) | (y & 0xffffffffL))) return true;
+            }
+        }
         return false;
     }
 
     /** Moves anything that ended up below the screen into the nearest free space that is visible. */
     private final Runnable settledOverflow = this::fixOverflow;
 
+    /**
+     * Each Home page: what sits below the screen moves to the nearest visible gap on its page at its own size, else to
+     * the first page with room, else to a new page. Nothing is shrunk and nothing stays out of sight.
+     */
     private void fixOverflow() {
-        int fit = home.fitRows;
-        if (fit <= 0 || !home.isLaidOut() || insetBottom == 0) return;
-        int maxRow = 0;
-        for (Item i : store.items) if (i.container == Item.DESKTOP && i.screen == 0) maxRow = Math.max(maxRow, i.y + i.spanY);
-        if (maxRow <= fit) return; // it fits now that the screen has settled: leave your layout alone
+        if (!home.isLaidOut() || insetBottom == 0 || root.state != DragLayer.IDLE) return;
         boolean moved = false;
-        List<Item> desk = new ArrayList<>();
-        for (Item i : store.items) if (i.container == Item.DESKTOP && i.screen == 0) desk.add(i);
-        desk.sort((a, b) -> a.y != b.y ? Integer.compare(a.y, b.y) : Integer.compare(a.x, b.x));
-        for (Item i : desk) {
-            if (i.y + i.spanY <= fit) continue;
-            i.spanY = Math.min(i.spanY, fit);
-            int[] at = store.nearestFree(Item.DESKTOP, 0, cols, fit, i.spanX, i.spanY, i, i.x, i.y);
-            if (at == null && i.spanX > 1) { i.spanX = 1; i.spanY = 1; at = store.nearestFree(Item.DESKTOP, 0, cols, fit, 1, 1, i, i.x, i.y); }
-            if (at != null) { i.x = at[0]; i.y = at[1]; moved = true; }
+        for (int s = 0; s < store.screens(); s++) {
+            CellLayout g = s == 0 ? home : s - 1 < extraHomes.size() ? extraHomes.get(s - 1) : null;
+            int fit = g != null && g.isLaidOut() ? g.fitRows : 0;
+            if (fit <= 0) continue;
+            List<Item> desk = store.on(Item.DESKTOP, s);
+            int maxRow = 0;
+            for (Item i : desk) if (!i.away) maxRow = Math.max(maxRow, i.y + i.spanY);
+            if (maxRow <= fit) continue; // it fits now that the screen has settled: leave your layout alone
+            desk.sort((a, b) -> a.y != b.y ? Integer.compare(a.y, b.y) : Integer.compare(a.x, b.x));
+            for (Item i : desk) {
+                if (i.away || i.y + i.spanY <= fit) continue;
+                int sy = Math.min(i.spanY, fit);
+                int[] at = store.nearestFree(Item.DESKTOP, s, cols, fit, i.spanX, sy, i, i.x, Math.min(i.y, fit - sy));
+                if (at != null) { i.x = at[0]; i.y = at[1]; i.spanY = sy; }
+                else setSpot(i, findSpot(i, s + 1 < store.screens() ? s + 1 : s));
+                moved = true;
+            }
         }
         if (moved) { store.save(); bind(); }
     }
@@ -2862,10 +2912,12 @@ public class Launcher extends Activity implements Workspace.Listener {
         small.sort(order);
         for (Item i : big) { i.x = -100; i.y = -100; }
         for (Item i : small) { i.x = -100; i.y = -100; }
+        List<Item> left = new ArrayList<>(); // no room on Home: they go to the next page (or a new one), never out of sight
         for (Item i : big) {
-            int[] at = store.findFree(Item.DESKTOP, 0, cols, fit, Math.min(i.spanX, cols), Math.min(i.spanY, fit), i);
-            if (at == null) at = new int[]{0, 0};
-            i.x = at[0]; i.y = at[1];
+            int sx = Math.min(i.spanX, cols), sy = Math.min(i.spanY, fit);
+            int[] at = store.findFree(Item.DESKTOP, 0, cols, fit, sx, sy, i);
+            if (at == null) { left.add(i); continue; }
+            i.x = at[0]; i.y = at[1]; i.spanX = sx; i.spanY = sy;
         }
         int rows = (small.size() + cols - 1) / cols, start = Math.max(0, fit - rows);
         for (int k = 0; k < small.size(); k++) {
@@ -2875,42 +2927,71 @@ public class Launcher extends Activity implements Workspace.Listener {
             if (ty < fit && Store.fits(g, tx, ty, 1, 1)) { i.x = tx; i.y = ty; continue; }
             int[] at = store.nearestFree(Item.DESKTOP, 0, cols, fit, 1, 1, i, tx, Math.min(ty, fit - 1));
             if (at != null) { i.x = at[0]; i.y = at[1]; }
+            else left.add(i);
         }
+        for (Item i : left) { i.screen = -1; } // not counted on page 1 while the others look for room
+        for (Item i : left) setSpot(i, findSpot(i, 1));
         store.save();
         bind();
     }
 
-    /** After a column change, re-packs Home in reading order so the new grid fills without gaps. */
+    /**
+     * After a column change, re-packs each Home page in reading order so the new grid fills without gaps. Sizes are
+     * kept (full-width cards stay full width); what no longer fits on the screen moves on once it is measured
+     * (fixOverflow).
+     */
     private void reflow(int oldCols) {
-        List<Item> desk = new ArrayList<>();
-        for (Item i : store.items) if (i.container == Item.DESKTOP && i.screen == 0) desk.add(i);
-        desk.sort((a, b) -> a.y != b.y ? Integer.compare(a.y, b.y) : Integer.compare(a.x, b.x));
-        for (Item i : desk) { i.x = -100; i.y = -100; } // out of the way while placing
-        for (Item i : desk) {
-            if (i.spanX >= oldCols) i.spanX = cols; // full-width cards stay full width
-            i.spanX = Math.min(i.spanX, cols);
-            int[] at = store.findFree(Item.DESKTOP, 0, cols, 400, i.spanX, i.spanY, i);
-            i.x = at != null ? at[0] : 0;
-            i.y = at != null ? at[1] : 0;
+        for (int s = 0; s < store.screens(); s++) {
+            List<Item> desk = store.on(Item.DESKTOP, s);
+            desk.sort((a, b) -> a.y != b.y ? Integer.compare(a.y, b.y) : Integer.compare(a.x, b.x));
+            for (Item i : desk) { i.x = -100; i.y = -100; } // out of the way while placing
+            for (Item i : desk) {
+                if (i.spanX >= oldCols) i.spanX = cols; // full-width cards stay full width
+                i.spanX = Math.min(i.spanX, cols);
+                int[] at = store.findFree(Item.DESKTOP, s, cols, 400, i.spanX, i.spanY, i);
+                i.x = at != null ? at[0] : 0;
+                i.y = at != null ? at[1] : 0;
+            }
         }
         store.save();
     }
 
-    /** After a column change, keeps tiles inside the grid and moves overlaps to the nearest gap. */
+    /**
+     * Keeps every Home page's tiles inside its grid (after a column change, or a layout left damaged by an older
+     * version: tiles parked at negative positions or piled on each other) and moves overlaps to the nearest gap on
+     * the same page. Anything that ends up below the screen moves on once Home is measured (fixOverflow). Also puts
+     * dock apps beyond the dock's size on Home.
+     */
     private void fixGrid() {
-        List<Item> desk = new ArrayList<>();
-        for (Item i : store.items) if (i.container == Item.DESKTOP) desk.add(i);
-        desk.sort((a, b) -> a.y != b.y ? Integer.compare(a.y, b.y) : Integer.compare(a.x, b.x));
-        for (Item i : desk) {
-            if (i.type == Item.GLANCE && i.spanX > cols) i.spanX = cols;
-            i.spanX = Math.min(i.spanX, cols);
-            i.x = Math.min(i.x, cols - i.spanX);
-            int rows = homeRowsFor(i.spanY);
-            boolean[][] g = store.grid(Item.DESKTOP, 0, cols, rows, i);
-            if (Store.fits(g, i.x, i.y, i.spanX, i.spanY)) continue;
-            int[] at = store.nearestFree(Item.DESKTOP, 0, cols, rows, i.spanX, i.spanY, i, i.x, i.y);
-            if (at != null) { i.x = at[0]; i.y = at[1]; }
+        for (int s = 0; s < store.screens(); s++) {
+            List<Item> desk = store.on(Item.DESKTOP, s);
+            // tiles in good spots keep them: reading order, the older tile first on a shared spot, parked ones last
+            desk.sort((a, b) -> (a.x < 0 || a.y < 0) != (b.x < 0 || b.y < 0) ? (a.x < 0 || a.y < 0 ? 1 : -1)
+                    : a.y != b.y ? Integer.compare(a.y, b.y) : a.x != b.x ? Integer.compare(a.x, b.x) : Long.compare(a.id, b.id));
+            List<Item> done = new ArrayList<>();
+            for (Item i : desk) {
+                i.spanX = Math.min(i.spanX, cols);
+                i.x = Math.max(0, Math.min(i.x, cols - i.spanX));
+                if (i.away) continue;
+                // checked against the tiles already settled, so of two tiles on one spot the first keeps it
+                int rows = 400;
+                boolean[][] g = new boolean[cols][rows];
+                for (Item d : done) for (int x = d.x; x < d.x + d.spanX && x < cols; x++) for (int y = Math.max(0, d.y); y < d.y + d.spanY && y < rows; y++) g[x][y] = true;
+                if (i.y < 0 || !Store.fits(g, i.x, i.y, i.spanX, i.spanY)) {
+                    int[] best = null;
+                    double bd = Double.MAX_VALUE;
+                    for (int y = 0; y + i.spanY <= rows; y++)
+                        for (int x = 0; x + i.spanX <= cols; x++) {
+                            if (!Store.fits(g, x, y, i.spanX, i.spanY)) continue;
+                            double d = Math.hypot(x - i.x, (y - Math.max(0, i.y)) * 1.001);
+                            if (d < bd) { bd = d; best = new int[]{x, y}; }
+                        }
+                    if (best != null) { i.x = best[0]; i.y = best[1]; }
+                }
+                done.add(i);
+            }
         }
+        fixDock();
         store.save();
     }
 
