@@ -870,10 +870,10 @@ public class Launcher extends Activity implements Workspace.Listener {
         int ink = darkText ? 0xff1c1c1e : 0xffffffff;
         // glass looks: a light glass under dark ink (bright wallpaper), a dark one under white ink
         if (Glass.look) glass = darkText ? U.alpha(0xfff4f5f7, 0.5f) : spatial ? pal.surface : U.alpha(0xff222429, 0.5f);
-        tray.setBackground(U.round(glass, U.R_CARD + 8).floating(ink)); // tray corner = bar corner + the 8dp inset: concentric
+        tray.setBackground(U.round(glass, U.R_CARD + 8).floatingUnder(ink, 7f)); // tray corner = bar corner + the 8dp inset: concentric
         searchBar.setBackground(U.round(darkText ? U.alpha(0xffffffff, 0.5f) : U.alpha(0xffffffff, 0.10f), U.R_CARD));
         ((ImageView) searchBar.getChildAt(0)).setImageDrawable(new Glyph(Glyph.SEARCH, ink));
-        ((TextView) searchBar.getChildAt(1)).setTextColor(U.alpha(ink, 0.75f));
+        ((TextView) searchBar.getChildAt(1)).setTextColor(U.alpha(ink, Glass.look ? 0.92f : 0.75f)); // 4.5:1 on any glass
         ((ImageView) searchBar.getChildAt(2)).setImageDrawable(claudeIcon());
         ((ImageView) searchBar.getChildAt(3)).setImageDrawable(new Glyph(Glyph.MIC, ink));
         hotseat.setBackground(null);

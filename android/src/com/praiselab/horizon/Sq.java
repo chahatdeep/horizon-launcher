@@ -36,6 +36,11 @@ final class Sq extends Drawable {
      */
     Sq floating(int inkColor) { floating = true; ink = inkColor; invalidateSelf(); return this; }
 
+    /** The search bar's lighter shape sits on the bottom panel's glass: the glass leaves room for it (7:1 under it). */
+    Sq floatingUnder(int inkColor, float ratio) { this.ratio = ratio; return floating(inkColor); }
+
+    private float ratio = 4.5f;
+
     /** Glass only where the shader runs; otherwise the plain solid fill (the app drawer: Home never shows through). */
     Sq floatingOrSolid(int inkColor) { solidElse = true; return floating(inkColor); }
 
@@ -94,7 +99,7 @@ final class Sq extends Drawable {
             if (GlassFx.active()) { // Android 13+: the slider's glass, drawn by one shader
                 Glass.track(host);
                 if (fx == null) fx = GlassFx.surface();
-                GlassFx.draw(c, path, box, host, radius, fill.getColor(), ink, fx);
+                GlassFx.draw(c, path, box, host, radius, fill.getColor(), ink, ratio, fx);
                 return;
             }
         }

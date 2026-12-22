@@ -157,7 +157,7 @@ final class GlassFx {
             "uniform float2 origin; uniform float2 scl; uniform float2 size; uniform float radius;\n" +
             "uniform float2 wallAt; uniform float2 wallScale;\n" +  // screen to blurred-wallpaper pixels
             "uniform float mixA;\n" +
-            "uniform float sat; uniform float3 tint; uniform float fill; uniform float inkLum; uniform float dim;\n" +
+            "uniform float sat; uniform float3 tint; uniform float fill; uniform float inkLum; uniform float ratio; uniform float dim;\n" +
             "uniform float refr; uniform float band; uniform float edge; uniform float rimW; uniform float2 light;\n" +
             // linear light, close enough for the contrast floor (x^2.2 within 1%, no branches)
             "float lum(half3 c) { half3 l = pow(c, half3(2.2)); return 0.2126 * l.r + 0.7152 * l.g + 0.0722 * l.b; }\n" +
@@ -177,10 +177,11 @@ final class GlassFx {
             "  a.rgb = clamp(mix(half3(l), a.rgb, sat), 0.0, 1.0);\n" +
             // the least tint that keeps the ink at 4.5:1 over this pixel (light ink: darken; dark ink: lighten)
             "  float lw = lum(a.rgb), lt = lum(half3(tint)), need = 0.0;\n" +
-            "  if (inkLum > 0.5) { float t = (inkLum + 0.05) / 4.5 - 0.05; if (lw > t && lw > lt) need = (lw - t) / (lw - lt); }\n" +
-            "  else { float t = 4.5 * (inkLum + 0.05) - 0.05; if (lw < t && lt > lw) need = (t - lw) / (lt - lw); }\n" +
+            "  if (inkLum > 0.5) { float t = (inkLum + 0.05) / ratio - 0.05; if (lw > t && lw > lt) need = (lw - t) / (lw - lt); }\n" +
+            "  else { float t = ratio * (inkLum + 0.05) - 0.05; if (lw < t && lt > lw) need = (t - lw) / (lt - lw); }\n" +
             "  float f = clamp(max(fill, need + 0.03), 0.0, 1.0);\n" +
-            "  a.rgb = mix(a.rgb, half3(tint), f);\n" +
+            // mixed in linear light, so the luminance the contrast floor counted on is the one shown
+            "  a.rgb = pow(mix(pow(a.rgb, half3(2.2)), pow(half3(tint), half3(2.2)), f), half3(1.0 / 2.2));\n" +
             // edge light: a thin rim, brightest where it faces the light
             "  float rim = clamp(rimW - inside + 0.5, 0.0, 1.0) * step(0.0, inside);\n" +
             "  float face = 0.5 + 0.5 * dot(n, -light);\n" +
@@ -207,7 +208,10 @@ final class GlassFx {
      * Draws glass inside the path. box: the surface in the canvas's coordinates (the host view's own).
      * tint: the look's glass color; ink: the text color drawn on it (for the contrast floor).
      */
-    static void draw(Canvas c, Path path, RectF box, View host, float radius, int tint, int ink, Surface s) {
+    static void draw(Canvas c, Path path, RectF box, View host, float radius, int tint, int ink, Surface s) { draw(c, path, box, host, radius, tint, ink, 4.5f, s); }
+
+    /** ratio: the contrast the ink needs; more than 4.5 where a lighter shape sits on the glass under the text. */
+    static void draw(Canvas c, Path path, RectF box, View host, float radius, int tint, int ink, float ratio, Surface s) {
         if (host != null) host.getLocationOnScreen(loc); else { loc[0] = 0; loc[1] = 0; }
         // a surface that moved since its last frame (sliding, growing) draws again next frame, so what it shows
         // keeps up with where it is; one at rest draws once
@@ -240,6 +244,7 @@ final class GlassFx {
         float dim = bright ? 1f : 0f;
         sh.setFloatUniform("fill", 0.12f + g * 0.5f + dim * (1f - g) * 0.26f);
         sh.setFloatUniform("inkLum", lum(ink));
+        sh.setFloatUniform("ratio", ratio);
         sh.setFloatUniform("dim", Glass.wallDim);
         float refr = (1f - g) * (1f - g) * U.dp(35);
         sh.setFloatUniform("refr", refr);
