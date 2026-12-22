@@ -96,7 +96,7 @@ final class Sq extends Drawable {
         path(path, box, radius);
         if (floating && Glass.look && fill.getAlpha() > 0 && (fill.getAlpha() < 250 || solidElse)) {
             android.view.View host = getCallback() instanceof android.view.View ? (android.view.View) getCallback() : null;
-            if (GlassFx.active()) { // Android 13+: the slider's glass, drawn by one shader
+            if (GlassFx.active() && c.isHardwareAccelerated()) { // Android 13+: the slider's glass, drawn by one shader
                 Glass.track(host);
                 if (fx == null) fx = GlassFx.surface();
                 GlassFx.draw(c, path, box, host, radius, fill.getColor(), ink, ratio, fx);

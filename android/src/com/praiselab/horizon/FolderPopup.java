@@ -170,7 +170,7 @@ final class FolderPopup extends FrameLayout implements FolderView {
     }
 
     private float downX, downY, startP;
-    private boolean dragging;
+    private boolean dragging, caught;
     private android.view.VelocityTracker vt;
 
     @Override
@@ -178,11 +178,12 @@ final class FolderPopup extends FrameLayout implements FolderView {
         if (leaving) return true;
         switch (e.getActionMasked()) {
             case android.view.MotionEvent.ACTION_DOWN:
-                downX = e.getRawX(); downY = e.getRawY(); dragging = false;
+                downX = e.getRawX(); downY = e.getRawY(); dragging = caught = false;
                 if (vt != null) vt.recycle();
                 vt = android.view.VelocityTracker.obtain();
                 vt.addMovement(e);
-                if (grow.running()) { grow.cancel(); startP = prog; dragging = true; return true; } // caught mid-way
+                // caught mid-way; once it is nearly open a tap is a tap (on an app, or its name)
+                if (grow.running() && prog < 0.9f) { grow.cancel(); startP = prog; dragging = caught = true; return true; }
                 break;
             case android.view.MotionEvent.ACTION_MOVE:
                 if (vt != null) vt.addMovement(e);
@@ -198,7 +199,7 @@ final class FolderPopup extends FrameLayout implements FolderView {
 
     @Override
     public boolean onTouchEvent(android.view.MotionEvent e) {
-        if (leaving) return true;
+        if (leaving) return false; // on its way out: the touch belongs to Home below
         if (!dragging) return super.onTouchEvent(e);
         if (vt != null) vt.addMovement(e);
         switch (e.getActionMasked()) {
@@ -211,7 +212,9 @@ final class FolderPopup extends FrameLayout implements FolderView {
                 float vv = 0f;
                 if (vt != null) { vt.computeCurrentVelocity(1000); vv = -vt.getYVelocity() / U.dp(330); vt.recycle(); vt = null; }
                 dragging = false;
-                if (vv < -0.9f || (vv < 0.9f && prog < 0.6f)) l.closeFolderFrom(this, vv);
+                // touched while it opened and let go without moving it: it goes on opening
+                boolean still = caught && Math.abs(vv) < 0.9f && Math.abs(e.getRawY() - downY) < U.dp(10);
+                if (!still && (vv < -0.9f || (vv < 0.9f && prog < 0.6f))) l.closeFolderFrom(this, vv);
                 else grow.start(prog, 1f, vv, this::apply, null);
                 break;
             }

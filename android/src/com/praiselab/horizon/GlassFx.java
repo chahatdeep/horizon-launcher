@@ -195,11 +195,30 @@ final class GlassFx {
         final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         BitmapShader[] bound;
         int lo = -1;
-        int lastX = Integer.MIN_VALUE, lastY, lastW;
+        int lastX, lastY;
+        float lastSx, lastSy;
         Surface() {
             shader = new RuntimeShader(AGSL);
             paint.setShader(shader);
         }
+    }
+
+    /** The surfaces that drew glass, by their view. */
+    private static final java.util.WeakHashMap<View, Surface> drawn = new java.util.WeakHashMap<>();
+
+    /**
+     * Before each frame: a surface that moved or grew since it was drawn draws again in this same frame. Moving a
+     * view does not redraw it by itself, so its glass would go on showing the wallpaper from where it was.
+     */
+    static boolean keepUp() {
+        if (!drawn.isEmpty() && active()) for (java.util.Map.Entry<View, Surface> e : drawn.entrySet()) {
+            View v = e.getKey();
+            Surface s = e.getValue();
+            if (v == null || !v.isShown()) continue;
+            v.getLocationOnScreen(loc);
+            if (loc[0] != s.lastX || loc[1] != s.lastY || v.getScaleX() != s.lastSx || v.getScaleY() != s.lastSy) v.invalidate();
+        }
+        return true;
     }
 
     static Surface surface() { return supported() ? new Surface() : null; }
@@ -213,14 +232,12 @@ final class GlassFx {
     /** ratio: the contrast the ink needs; more than 4.5 where a lighter shape sits on the glass under the text. */
     static void draw(Canvas c, Path path, RectF box, View host, float radius, int tint, int ink, float ratio, Surface s) {
         if (host != null) host.getLocationOnScreen(loc); else { loc[0] = 0; loc[1] = 0; }
-        // a surface that moved since its last frame (sliding, growing) draws again next frame, so what it shows
-        // keeps up with where it is; one at rest draws once
-        if (host != null && (loc[0] != s.lastX || loc[1] != s.lastY || host.getWidth() != s.lastW)) {
-            if (s.lastX != Integer.MIN_VALUE) host.postInvalidateOnAnimation();
-            s.lastX = loc[0]; s.lastY = loc[1]; s.lastW = host.getWidth();
-        }
         // host scale (a folder growing out of its icon): sample where the surface really is on screen
         float sx = host != null ? host.getScaleX() : 1f, sy = host != null ? host.getScaleY() : 1f;
+        if (host != null) { // where it was drawn: keepUp() draws it again once it is somewhere else
+            s.lastX = loc[0]; s.lastY = loc[1]; s.lastSx = sx; s.lastSy = sy;
+            if (drawn.get(host) != s) drawn.put(host, s);
+        }
         RuntimeShader sh = s.shader;
         float blur = blurDp(g), a;
         int lo = blur <= LEVELS_DP[1] ? 0 : 1;

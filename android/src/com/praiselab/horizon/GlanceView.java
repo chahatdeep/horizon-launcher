@@ -136,7 +136,8 @@ final class GlanceView extends HoldFrame {
             getLocationOnScreen(where);
             on.set(where[0], where[1], where[0] + getWidth(), where[1] + getHeight());
             float lw = GlassFx.lumOver(on);
-            boolean dark = lw >= 0 ? lw > 0.25f : l.darkText;
+            // two thresholds: over a mid-tone wallpaper that moves with tilt, one made the type flip back and forth
+            boolean dark = lw >= 0 ? lw > (inkDark ? 0.21f : 0.29f) : l.darkText;
             if (dark != inkDark) { paintInk(dark); post(this::invalidate); }
         }
         super.dispatchDraw(c);
@@ -162,16 +163,20 @@ final class GlanceView extends HoldFrame {
         setBackground(new android.graphics.drawable.Drawable() {
             private final android.graphics.Paint pt = new android.graphics.Paint();
             private final android.graphics.Matrix mx = new android.graphics.Matrix();
+            private int w, h; // the shade is made once per size
             @Override public void draw(android.graphics.Canvas c) {
                 android.graphics.Rect b = getBounds();
                 if (b.isEmpty()) return;
+                if (b.width() != w || b.height() != h) {
+                w = b.width(); h = b.height();
                 float r = b.width() * 0.5f;
                 android.graphics.RadialGradient rg = new android.graphics.RadialGradient(0, 0, r,
                         new int[]{tone, tone & 0x00ffffff | ((tone >>> 25) << 24), 0}, new float[]{0f, 0.55f, 1f}, android.graphics.Shader.TileMode.CLAMP);
                 mx.setScale(1f, b.height() / (float) b.width() * 0.95f);
-                mx.postTranslate(b.centerX(), b.centerY());
+                mx.postTranslate(b.exactCenterX(), b.exactCenterY());
                 rg.setLocalMatrix(mx);
                 pt.setShader(rg);
+                }
                 c.drawRect(b, pt);
             }
             @Override public void setAlpha(int a) { }

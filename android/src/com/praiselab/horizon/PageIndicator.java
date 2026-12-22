@@ -62,11 +62,12 @@ final class PageIndicator extends View {
 
     // ---------- hold and slide ----------
     private float downX, startPos;
-    private boolean holding;
+    private boolean holding, swiping;
     private android.view.VelocityTracker vt;
     private final Runnable hold = () -> {
         holding = true;
         startPos = pos;
+        getParent().requestDisallowInterceptTouchEvent(true); // a drift up must not open the drawer
         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
         heldSpring.start(heldP, 1f, 0f, v -> { heldP = v; invalidate(); }, null);
     };
@@ -77,7 +78,7 @@ final class PageIndicator extends View {
         switch (e.getActionMasked()) {
             case android.view.MotionEvent.ACTION_DOWN:
                 downX = e.getX();
-                holding = false;
+                holding = swiping = false;
                 if (vt != null) vt.recycle();
                 vt = android.view.VelocityTracker.obtain();
                 vt.addMovement(e);
@@ -86,7 +87,14 @@ final class PageIndicator extends View {
             case android.view.MotionEvent.ACTION_MOVE:
                 vt.addMovement(e);
                 if (holding) scrub.scrub(U.clamp(startPos + (e.getX() - downX) / U.dp(46), -0.2f, count - 0.8f));
-                else if (Math.abs(e.getX() - downX) > U.dp(12)) { removeCallbacks(hold); return false; }
+                else if (swiping) scrub.scrub(startPos - (e.getX() - downX) / getWidth());
+                else if (Math.abs(e.getX() - downX) > U.dp(12)) { // an ordinary page swipe that began on the dots
+                    removeCallbacks(hold);
+                    swiping = true;
+                    startPos = pos;
+                    downX = e.getX();
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                }
                 return true;
             case android.view.MotionEvent.ACTION_UP:
             case android.view.MotionEvent.ACTION_CANCEL:
@@ -95,8 +103,13 @@ final class PageIndicator extends View {
                     vt.computeCurrentVelocity(1000);
                     scrub.release(Math.round(U.clamp(pos, 0f, count - 1)), vt.getXVelocity() / U.dp(46));
                     heldSpring.start(heldP, 0f, 0f, v -> { heldP = v; invalidate(); }, null);
+                } else if (swiping) {
+                    vt.computeCurrentVelocity(1000);
+                    float v = -vt.getXVelocity() / getWidth(); // pages per second
+                    int from = Math.round(startPos), to = Math.abs(v) > 0.6f ? from + (v > 0 ? 1 : -1) : Math.round(pos);
+                    scrub.release(Math.max(0, Math.min(count - 1, to)), v / 0.3f);
                 } else if (e.getActionMasked() == android.view.MotionEvent.ACTION_UP) performClick();
-                holding = false;
+                holding = swiping = false;
                 if (vt != null) { vt.recycle(); vt = null; }
                 return true;
         }

@@ -67,6 +67,12 @@ final class DragLayer extends FrameLayout {
         bar = new DropBar(l);
     }
 
+    private final android.view.ViewTreeObserver.OnPreDrawListener glass = GlassFx::keepUp;
+
+    @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); getViewTreeObserver().addOnPreDrawListener(glass); }
+
+    @Override protected void onDetachedFromWindow() { getViewTreeObserver().removeOnPreDrawListener(glass); super.onDetachedFromWindow(); }
+
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
         lastX = e.getX();
@@ -76,8 +82,13 @@ final class DragLayer extends FrameLayout {
 
     @Override
     public boolean onInterceptTouchEvent(MotionEvent e) {
-        if (state != IDLE) return true;
         int a = e.getActionMasked();
+        if (state != IDLE) {
+            // a finger that lifts without moving after a long press: this lift is the first event taken over here, and
+            // it never reaches onTouchEvent. Missed, the icon stayed picked up and the next touch dragged it.
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) onDrag(e);
+            return true;
+        }
         if (a == MotionEvent.ACTION_DOWN) {
             gesture = 0;
             gx = e.getX();
@@ -327,7 +338,8 @@ final class DragLayer extends FrameLayout {
     }
 
     void showPopup(View p, Rect anchor) {
-        closePopup(false); // one spring drives the menu: an old one goes at once
+        closePopup(false); // one spring drives the menu: an old one goes at once,
+        endMenu();         // also one still on its way out (left behind, it kept taking the touches where it was)
         popup = p;
         p.measure(MeasureSpec.makeMeasureSpec(getWidth() - U.dp(24), MeasureSpec.AT_MOST),
                 MeasureSpec.makeMeasureSpec(getHeight(), MeasureSpec.AT_MOST));
@@ -372,15 +384,26 @@ final class DragLayer extends FrameLayout {
         l.recede("menu", v);
     }
 
+    /** The menu is gone: its view, the lifted icon and Home's step back are all put away. */
+    private void endMenu() {
+        if (menuView == null) return;
+        menuSpring.cancel();
+        leaving.remove(menuView);
+        removeView(menuView);
+        menuView = null;
+        dropLift();
+        l.recede("menu", 0f);
+    }
+
     void closePopup() { closePopup(true); }
 
     void closePopup(boolean animate) {
         if (popup == null) return;
         View p = popup;
         popup = null;
-        if (!animate || !isAttachedToWindow()) { menuSpring.cancel(); removeView(p); menuView = null; dropLift(); l.recede("menu", 0f); return; }
+        if (!animate || !isAttachedToWindow()) { endMenu(); return; }
         leaving.add(p); // takes no taps on its way out
-        menuSpring.start(menuP, 0f, 0f, this::menuApply, () -> { leaving.remove(p); removeView(p); if (menuView == p) menuView = null; dropLift(); l.recede("menu", 0f); });
+        menuSpring.start(menuP, 0f, 0f, this::menuApply, this::endMenu);
     }
 
     void showResize(ResizeFrame r) {

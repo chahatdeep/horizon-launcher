@@ -48,6 +48,8 @@ final class Spring implements Choreographer.FrameCallback {
 
     boolean running() { return running; }
 
+    float target() { return target; }
+
     @Override
     public void doFrame(long now) {
         if (!running) return;

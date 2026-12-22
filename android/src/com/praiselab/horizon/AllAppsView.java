@@ -850,13 +850,15 @@ final class AllAppsView extends FrameLayout {
     public boolean onInterceptTouchEvent(MotionEvent e) {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                dx0 = e.getRawX(); dy0 = e.getRawY(); downY = dy0; closing = false; // screen coordinates: this view moves with the finger
+                dx0 = e.getRawX(); dy0 = e.getRawY(); downY = dy0; closing = false; caught = -1f; // screen coordinates: this view moves with the finger
                 // the speed is measured from the first touch: a quick flick may be claimed only at its last sample
                 if (vt != null) vt.recycle();
                 vt = VelocityTracker.obtain();
                 track(e);
-                if (spring.running() && progress > 0.02f && progress < 0.98f) {
+                if (spring.running() && progress > 0.02f && progress < 0.92f) { // nearly open: a tap is a tap
                     // caught halfway: the drawer stops under the finger and follows it from here
+                    caught = spring.target();
+                    caughtY = e.getRawY();
                     spring.cancel();
                     if (revealFrom != null) { float p = progress; endReveal(); setProgress(p); }
                     closing = true;
@@ -892,7 +894,7 @@ final class AllAppsView extends FrameLayout {
     }
 
     /** The drawer moves with the finger, so its own coordinates hide the finger's speed: track screen coordinates. */
-    private float downY;
+    private float downY, caught = -1f, caughtY;
 
     private void track(MotionEvent e) {
         if (vt == null) return;
@@ -918,6 +920,8 @@ final class AllAppsView extends FrameLayout {
                 float fling = U.dp(350);       // a flick: about a third of a screen per second, whatever the density
                 float pulled = U.clamp(1f - (e.getRawY() - downY) / (getHeight() * 0.7f), 0f, 1f); // the whole pull, from the first touch
                 boolean close = vy > fling || (vy > -fling && pulled < 0.85f); // a flick down closes; a flick up stays; otherwise a short pull is enough
+                // caught and let go without moving it: it carries on to where it was going
+                if (caught >= 0f && Math.abs(vy) < fling && Math.abs(e.getRawY() - caughtY) < slop) close = caught < 0.5f;
                 animateTo(close ? 0f : 1f, -vy / Math.max(1f, getHeight() * 0.7f));
                 vt.recycle();
                 vt = null;
