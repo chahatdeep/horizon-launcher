@@ -144,9 +144,36 @@ public class Launcher extends Activity implements Workspace.Listener {
     protected void attachBaseContext(Context base) {
         super.attachBaseContext(Prefs.scaled(base));
         sizeKey = new Prefs(base).textPct() * 1000 + new Prefs(base).uiPct();
+        android.content.res.Configuration c = base.getResources().getConfiguration();
+        cfgDensity = c.densityDpi;
+        cfgNight = c.uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
     }
 
     private int sizeKey;
+
+    // ---------- the phone's light/dark, display size and resolution ----------
+    // Horizon draws with a configuration fixed when it starts (Prefs.scaled adds its own sizes), so these changes
+    // need a fresh start of Home. Only these: rotation and the keyboard are handled in place.
+
+    private int cfgDensity, cfgNight;
+    private boolean recreateWanted;
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        int night = c.uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+        boolean density = c.densityDpi != cfgDensity, mode = night != cfgNight && "system".equals(prefs.mode());
+        if (!density && !mode) return; // nothing Horizon shows depends on it: no restart, no flash
+        recreateWanted = true;
+        maybeRecreate();
+    }
+
+    /** Restarts Home for a new configuration, but never while a widget is being added or a tile is held. */
+    private void maybeRecreate() {
+        if (!recreateWanted || pendingWidget != null || dragBusy() || isFinishing()) return;
+        recreateWanted = false;
+        recreate();
+    }
 
     @Override
     protected void onCreate(Bundle state) {
@@ -267,11 +294,11 @@ public class Launcher extends Activity implements Workspace.Listener {
         allApps.filter();
 
         appsCallback = new LauncherApps.Callback() {
-            @Override public void onPackageRemoved(String pkg, UserHandle u) { packageRemoved(pkg, u); }
-            @Override public void onPackageAdded(String pkg, UserHandle u) { appsChanged(); autoAdd(pkg, u); }
-            @Override public void onPackageChanged(String pkg, UserHandle u) { appsChanged(); }
-            @Override public void onPackagesAvailable(String[] p, UserHandle u, boolean r) { appsChanged(); }
-            @Override public void onPackagesUnavailable(String[] p, UserHandle u, boolean r) { appsChanged(); }
+            @Override public void onPackageRemoved(String pkg, UserHandle u) { whenIdle(() -> packageRemoved(pkg, u)); }
+            @Override public void onPackageAdded(String pkg, UserHandle u) { whenIdle(() -> { handler.removeCallbacks(appsChangedNow); appsChanged(); autoAdd(pkg, u); }); }
+            @Override public void onPackageChanged(String pkg, UserHandle u) { if (!sameEntries(pkg, u)) appsChangedSoon(); }
+            @Override public void onPackagesAvailable(String[] p, UserHandle u, boolean r) { appsChangedSoon(); }
+            @Override public void onPackagesUnavailable(String[] p, UserHandle u, boolean r) { appsChangedSoon(); }
         };
         la.registerCallback(appsCallback, handler);
         Badges.listener = this::refreshBadges;
@@ -281,7 +308,7 @@ public class Launcher extends Activity implements Workspace.Listener {
             if ((which & WallpaperManager.FLAG_SYSTEM) == 0) return;
             boolean before = darkText;
             readWallpaperHints();
-            if (before != darkText) bind();
+            if (before != darkText) whenIdle(this::bind);
         };
         WallpaperManager.getInstance(this).addOnColorsChangedListener(wallpaperListener, handler);
 
@@ -415,6 +442,9 @@ public class Launcher extends Activity implements Workspace.Listener {
             prefs.sp.edit().remove("reloadStore").apply();
             store.load();
             prefStamp = -2;
+            lastPrefs = null; // a full rebuild: the tiles on screen belong to the layout that was just replaced
+            cols = prefs.cols(); // the restored layout is already in its own column count: no reflow
+            if (outOfGrid()) fixGrid();
         }
         if (prefs.stamp() != prefStamp && prefs.textPct() * 1000 + prefs.uiPct() != sizeKey) { recreate(); return; }
         Backup.daily(this);
@@ -1094,7 +1124,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (i.type == Item.GLANCE || i.type == Item.MEDIA) {
             String section = i.type == Item.GLANCE ? "Horizon Now" : "Now Playing card";
             rows.add(new Object[]{Glyph.SETTINGS, "Edit widget", (Runnable) () -> { root.closeResize(); startSafely(new Intent(this, SettingsActivity.class).putExtra("section", section)); }});
-            rows.add(new Object[]{Glyph.WIDGETS, "Stack a widget here", (Runnable) () -> { root.closeResize(); stackTarget = i.id; openWidgets(null, i.container); }});
+            rows.add(new Object[]{Glyph.WIDGETS, "Stack a widget here", (Runnable) () -> { root.closeResize(); openWidgets(null, i.container, i.id); }});
             rows.add(new Object[]{Glyph.REMOVE, "Remove from Home", (Runnable) () -> { root.closeResize(); if (i.type == Item.GLANCE) prefs.sp.edit().putBoolean("glance", false).apply(); removeItem(i); }});
         }
         Item ed0 = i.type == Item.WIDGET ? i : v instanceof StackView ? ((StackView) v).current() : null;
@@ -1106,11 +1136,11 @@ public class Launcher extends Activity implements Workspace.Listener {
         final Item ed = ed0 != null && ed0.type == Item.WIDGET ? ed0 : null;
         if (ed != null && canEditWidget(ed)) rows.add(new Object[]{Glyph.SETTINGS, "Edit widget", (Runnable) () -> { root.closeResize(); editWidget(ed); }});
         if (i.type == Item.WIDGET) {
-            rows.add(new Object[]{Glyph.WIDGETS, "Stack a widget here", (Runnable) () -> { root.closeResize(); stackTarget = i.id; openWidgets(null, i.container); }});
+            rows.add(new Object[]{Glyph.WIDGETS, "Stack a widget here", (Runnable) () -> { root.closeResize(); openWidgets(null, i.container, i.id); }});
         } else if (v instanceof StackView) {
             StackView sv = (StackView) v;
             Item c = sv.current();
-            rows.add(new Object[]{Glyph.PLUS, "Add a widget to this stack", (Runnable) () -> { root.closeResize(); stackTarget = i.id; openWidgets(null, i.container); }});
+            rows.add(new Object[]{Glyph.PLUS, "Add a widget to this stack", (Runnable) () -> { root.closeResize(); openWidgets(null, i.container, i.id); }});
             if (c != null) {
                 rows.add(new Object[]{Glyph.UP, "Take this widget out", (Runnable) () -> { root.closeResize(); unstack(i, c, false); }});
                 rows.add(new Object[]{Glyph.REMOVE, "Remove this widget", (Runnable) () -> { root.closeResize(); unstack(i, c, true); }});
@@ -1848,6 +1878,61 @@ public class Launcher extends Activity implements Workspace.Listener {
         for (WidgetPanel p : panels) if (p.grid.expand) { p.grid.expand = false; p.grid.requestLayout(); }
         View v = views.get(item.id);
         if (v != null) v.setVisibility(View.VISIBLE);
+        runAfterDrag();
+    }
+
+    // ---------- app installs, updates and removals wait while a tile is being dragged ----------
+
+    private final List<Runnable> afterDrag = new ArrayList<>();
+
+    /** A drag (or its drop glide) is under way: Home must not be rebuilt under the finger. */
+    private boolean dragBusy() { return root != null && (root.state != DragLayer.IDLE || root.settling); }
+
+    private void whenIdle(Runnable r) {
+        if (dragBusy()) { if (!afterDrag.contains(r)) afterDrag.add(r); return; }
+        r.run();
+    }
+
+    void runAfterDrag() {
+        handler.post(this::maybeRecreate);
+        if (afterDrag.isEmpty()) return;
+        handler.post(() -> {
+            if (dragBusy()) return; // another drag began: its end runs them
+            List<Runnable> todo = new ArrayList<>(afterDrag);
+            afterDrag.clear();
+            for (Runnable r : todo) r.run();
+        });
+    }
+
+    /** Bursts of package events (an update sends several) rebuild Home once, about 300 ms after the last. */
+    private final Runnable appsChangedRun = this::appsChanged;
+    private final Runnable appsChangedNow = () -> whenIdle(appsChangedRun);
+
+    private void appsChangedSoon() {
+        handler.removeCallbacks(appsChangedNow);
+        handler.postDelayed(appsChangedNow, 300);
+    }
+
+    /**
+     * True when what Horizon shows for a package (its launcher entries, names and APK) is the same as before: a
+     * component switched on or off inside an app sends onPackageChanged too, and needs no rebuild.
+     */
+    private boolean sameEntries(String pkg, UserHandle u) {
+        long serial = apps.serial(u);
+        List<String> now = new ArrayList<>(), was = new ArrayList<>();
+        try {
+            for (android.content.pm.LauncherActivityInfo i : la.getActivityList(pkg, u))
+                now.add(entry(i.getComponentName().flattenToString() + "#" + serial, String.valueOf(i.getLabel()), i.getApplicationInfo()));
+        } catch (Exception e) { return false; }
+        for (Apps.App a : apps.all) if (a.pkg.equals(pkg) && a.serial == serial) was.add(entry(a.key, a.label, a.info.getApplicationInfo()));
+        java.util.Collections.sort(now);
+        java.util.Collections.sort(was);
+        return now.equals(was);
+    }
+
+    private static String entry(String key, String label, android.content.pm.ApplicationInfo ai) {
+        String src = ai == null ? null : ai.sourceDir;
+        return key + "|" + label + "|" + src + "|" + (src == null ? 0 : new java.io.File(src).lastModified()) + "|" + (ai != null && ai.enabled);
     }
 
     private Rect revert(int from, View src) {
@@ -2454,9 +2539,12 @@ public class Launcher extends Activity implements Workspace.Listener {
         workspace.snapTo(homeIndex());
     }
 
-    void openWidgets(String pkg, long target) {
+    void openWidgets(String pkg, long target) { openWidgets(pkg, target, 0); }
+
+    /** stack: the stack (or widget) a picked widget joins; it belongs to this picker only, so a cancelled one leaves nothing behind. */
+    void openWidgets(String pkg, long target, long stack) {
         closeQuickMenu();
-        showSheet(new WidgetPicker(this, pkg, target));
+        showSheet(new WidgetPicker(this, pkg, target, stack));
     }
 
     int[] spanFor(AppWidgetProviderInfo info) { return spanFor(info, home); }
@@ -2487,8 +2575,12 @@ public class Launcher extends Activity implements Workspace.Listener {
         return info != null ? spanFor(info, panels.get(0).grid) : new int[]{4, 2};
     }
 
-    void addWidget(AppWidgetProviderInfo info, long target) {
+    void addWidget(AppWidgetProviderInfo info, long target) { addWidget(info, target, 0); }
+
+    void addWidget(AppWidgetProviderInfo info, long target, long stack) {
         closeSheet();
+        cancelWidget(); // an earlier add still waiting on a system screen is dropped, not merged into this one
+        pendingStack = stack;
         int[] span = spanFor(info, target == Item.PANEL ? currentPanel().grid : home);
         Item it = new Item();
         it.type = Item.WIDGET;
@@ -2528,15 +2620,16 @@ public class Launcher extends Activity implements Workspace.Listener {
         finishWidget();
     }
 
-    private long stackTarget;
+    private long pendingStack;
 
     private void finishWidget() {
         Item it = pendingWidget;
         pendingWidget = null;
         pendingInfo = null;
         clearPendingWidget(it.pkg);
-        Item st = stackTarget != 0 ? store.byId(stackTarget) : null;
-        stackTarget = 0;
+        Item st = pendingStack != 0 ? store.byId(pendingStack) : null;
+        pendingStack = 0;
+        handler.post(this::maybeRecreate);
         if (st != null && stackable(st)) {
             store.add(it);
             stackInto(st, it);
@@ -2564,6 +2657,8 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (pendingWidget != null) { try { host.deleteAppWidgetId(pendingWidget.widgetId); } catch (Exception ignored) { } }
         pendingWidget = null;
         pendingInfo = null;
+        pendingStack = 0;
+        handler.post(this::maybeRecreate);
     }
 
     /** Resize handles for any tile, widget or card on Home or the Widgets page. */

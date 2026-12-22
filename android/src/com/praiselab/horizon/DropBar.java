@@ -49,11 +49,13 @@ final class DropBar extends LinearLayout {
         hot = -1;
     }
 
+    /** Only a button's own bounds count: the band around them covers the top row of Home, where drops must land. */
     int targetAt(float x, float y) {
-        if (getVisibility() != VISIBLE || y > getBottom() + U.dp(16)) return -1;
+        if (getVisibility() != VISIBLE) return -1;
+        float bx = x - getLeft() - getTranslationX(), by = y - getTop() - getTranslationY();
         for (int i = 0; i < 3; i++) {
             TextView v = t[i];
-            if (v.getVisibility() == VISIBLE && x >= v.getLeft() - U.dp(10) && x <= v.getRight() + U.dp(10)) return i;
+            if (v.getVisibility() == VISIBLE && bx >= v.getLeft() && bx <= v.getRight() && by >= v.getTop() && by <= v.getBottom()) return i;
         }
         return -1;
     }

@@ -33,6 +33,8 @@ final class DragLayer extends FrameLayout {
     final Launcher l;
     final DropBar bar;
     int state = IDLE;
+    /** True while a dropped tile glides to its place (state is already IDLE then). */
+    boolean settling;
     Item dragItem;
     View dragSource;
     int dragFrom;
@@ -198,6 +200,7 @@ final class DragLayer extends FrameLayout {
             l.showResize(src);
             if (it.type == Item.STACK || it.type == Item.WIDGET || it.type == Item.GLANCE || it.type == Item.MEDIA || it.container == Item.PANEL) l.showStackMenu(src);
         }
+        l.runAfterDrag();
     }
 
     private void updateHover(float x, float y) {
@@ -266,15 +269,16 @@ final class DragLayer extends FrameLayout {
         state = IDLE;
         dragItem = null;
         dragSource = null;
+        settling = true;
         if (dest == null) {
             dv.animate().alpha(0f).scaleX(0.6f).scaleY(0.6f).setDuration(180)
-                    .withEndAction(() -> { removeView(dv); l.onDropDone(it); }).start();
+                    .withEndAction(() -> { removeView(dv); settling = false; l.onDropDone(it); }).start();
             return;
         }
         dv.animate().x(dest.centerX() - w / 2f).y(dest.centerY() - h / 2f)
                 .scaleX(dest.width() / (float) w).scaleY(dest.height() / (float) h)
                 .setDuration(220).setInterpolator(new DecelerateInterpolator(1.6f))
-                .withEndAction(() -> { removeView(dv); l.onDropDone(it); }).start();
+                .withEndAction(() -> { removeView(dv); settling = false; l.onDropDone(it); }).start();
     }
 
     // ---------- overlays ----------

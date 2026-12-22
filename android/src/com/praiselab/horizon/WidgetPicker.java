@@ -37,11 +37,16 @@ final class WidgetPicker extends FrameLayout {
     private final Handler main = new Handler(Looper.getMainLooper());
 
     private final long target;
+    /** The stack (or widget to stack onto) this picker was opened for, else 0. */
+    private final long stack;
 
-    WidgetPicker(Launcher l, String onlyPkg, long target) {
+    WidgetPicker(Launcher l, String onlyPkg, long target) { this(l, onlyPkg, target, 0); }
+
+    WidgetPicker(Launcher l, String onlyPkg, long target, long stack) {
         super(l);
         this.l = l;
         this.target = target;
+        this.stack = stack;
         U.Pal p = l.pal;
         setBackgroundColor(0x66000000);
         setClickable(true);
@@ -206,7 +211,7 @@ final class WidgetPicker extends FrameLayout {
         size.setText(span[0] + " × " + span[1]);
         size.setPadding(U.dp(2), U.dp(3), 0, 0);
         t.addView(size);
-        t.setOnClickListener(v -> l.addWidget(w, target));
+        t.setOnClickListener(v -> l.addWidget(w, target, stack));
         return t;
     }
 
