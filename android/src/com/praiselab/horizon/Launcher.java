@@ -353,6 +353,11 @@ public class Launcher extends Activity implements Workspace.Listener {
     /** Builds the left page's WebView once Home has drawn and the main thread is idle, well before the first swipe,
      *  so neither startup nor that swipe pays for starting the WebView. It is never built during a swipe: that
      *  stalls the finger-tracked page (seconds on a slow device). */
+    /** Horizon's page lost its renderer and was taken down: build it again now if it is on screen, else when reached. */
+    void onFeedRendererGone() {
+        if (feed != null && workspace.current == 0) warmFeedSoon();
+    }
+
     private void warmFeedSoon() {
         final FeedView f = feed;
         handler.postDelayed(() -> android.os.Looper.myQueue().addIdleHandler(() -> {
@@ -471,6 +476,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         try { WallpaperManager.getInstance(this).removeOnColorsChangedListener(wallpaperListener); } catch (Exception ignored) { }
         Badges.listener = null;
         if (gfeed != null) gfeed.destroy(isChangingConfigurations());
+        if (feed != null) { feed.destroy(); feed = null; } // its WebView, and the process-wide timers it may have paused
         if (current == this) current = null;
         super.onDestroy();
     }

@@ -13,17 +13,25 @@ final class SmartSearch {
 
     /** The result of a maths expression, or null if the query isn't one. */
     static String calc(String q) {
+        if (q.length() > MAX) return null; // nobody types a sum this long; it also bounds the parser's nesting
         String s = q.toLowerCase(Locale.ROOT).replace("×", "*").replace("÷", "/").replace("x", "*").replace(",", "").trim();
         Matcher pct = Pattern.compile("^([\\d.]+)\\s*%\\s*of\\s*([\\d.]+)$").matcher(s);
-        if (pct.find()) return fmt(Double.parseDouble(pct.group(1)) / 100 * Double.parseDouble(pct.group(2)));
+        if (pct.find()) {
+            try { return finite(Double.parseDouble(pct.group(1)) / 100 * Double.parseDouble(pct.group(2))); }
+            catch (NumberFormatException e) { return null; } // "15% of ." or "1.2.3% of 4"
+        }
         if (!s.matches("[\\d.+\\-*/^()%\\s]+") || !s.matches(".*\\d.*") || !s.matches(".*[+\\-*/^%].*")) return null;
         try {
             Parser p = new Parser(s.replace(" ", ""));
             double v = p.expr();
-            if (p.pos != p.s.length() || Double.isNaN(v) || Double.isInfinite(v)) return null;
-            return fmt(v);
-        } catch (Exception e) { return null; }
+            if (p.pos != p.s.length()) return null;
+            return finite(v);
+        } catch (RuntimeException | StackOverflowError e) { return null; }
     }
+
+    private static final int MAX = 120;
+
+    private static String finite(double v) { return Double.isNaN(v) || Double.isInfinite(v) ? null : fmt(v); }
 
     private static final class Parser {
         final String s;
@@ -103,6 +111,7 @@ final class SmartSearch {
 
     /** "5 km in miles" -> "3.107 miles", "100 f to c" -> "37.78 °C"; null if not a conversion. */
     static String convert(String q) {
+        if (q.length() > MAX) return null; // the pattern below backtracks a lot on long text
         Matcher m = Pattern.compile("^(-?[\\d.,]+)\\s*([a-z°/ ]+?)\\s+(?:to|in|into|as)\\s+([a-z°/ ]+)$").matcher(q.toLowerCase(Locale.ROOT).trim());
         if (!m.find()) return null;
         double v;

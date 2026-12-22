@@ -310,10 +310,22 @@ final class FeedView extends FrameLayout {
                 pushInsets();
                 if (look != null) js("window.hz&&hz.setLook&&hz.setLook(" + look + ")");
             }
+
+            /** The page's renderer died (out of memory, or it crashed): Home stays up; the page is built again. */
+            @Override
+            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                if (view != web) { try { view.destroy(); } catch (Exception ignored) { } return true; }
+                destroy();
+                sheetOpen = false;
+                displaced = false;
+                act.onFeedRendererGone();
+                return true;
+            }
         });
         addView(web, 0, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)); // under the pull indicator
         web.loadUrl("https://" + HOST + "/index.html?mode=feed&units=" + units);
         if (stopped) { web.onPause(); web.pauseTimers(); }
+        else web.resumeTimers(); // timers are process-wide: an earlier page (before a restart of Home) may have paused them
     }
 
     /** Horizon left the screen: no page timers or work in the background. */
