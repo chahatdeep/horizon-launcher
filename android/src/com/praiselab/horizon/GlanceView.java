@@ -116,7 +116,9 @@ final class GlanceView extends HoldFrame {
         cond.setOnClickListener(wx);
         icon.setOnClickListener(wx);
         ((View) temp.getParent()).setOnClickListener(wx);
-        if (Glass.look) onWallpaper();
+        // on the wallpaper only when Horizon has a copy of it to read how light it is; without one (it cannot read
+        // the phone's own wallpaper) the card stays, so the type is always readable
+        if (Glass.look && WallpaperView.file(l).exists()) onWallpaper();
         applyColors();
         update();
     }
@@ -125,13 +127,15 @@ final class GlanceView extends HoldFrame {
     private int ink;
     private boolean onWall, inkDark;
     private final int[] where = new int[2];
+    private final android.graphics.RectF on = new android.graphics.RectF();
 
     @Override
     protected void dispatchDraw(android.graphics.Canvas c) {
         if (onWall) { // the type follows how light the wallpaper is right under it (the copy, if Horizon has one)
             Glass.track(this);
             getLocationOnScreen(where);
-            float lw = GlassFx.lumOver(new android.graphics.RectF(where[0], where[1], where[0] + getWidth(), where[1] + getHeight()));
+            on.set(where[0], where[1], where[0] + getWidth(), where[1] + getHeight());
+            float lw = GlassFx.lumOver(on);
             boolean dark = lw >= 0 ? lw > 0.25f : l.darkText;
             if (dark != inkDark) { paintInk(dark); post(this::invalidate); }
         }

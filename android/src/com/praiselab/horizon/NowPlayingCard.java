@@ -59,7 +59,9 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         Sq.clip(this, U.dp(U.R_CARD));
         U.softShadow(this);
         setBackgroundColor(0xff1c1c1e);
-        plain = Glass.look; // glass looks: a plain dark card, the artwork kept out of the way of the type
+        // glass looks: a plain dark card, the artwork kept out of the way of the type (dense enough over a light
+        // wallpaper, which Horizon can only judge from its copy; without one the card stays as it was)
+        plain = Glass.look && WallpaperView.file(l).exists();
         if (plain) { setBackground(new GlassFx.Material(U.dp(U.R_CARD))); setElevation(0f); }
 
         art = new ImageView(l);

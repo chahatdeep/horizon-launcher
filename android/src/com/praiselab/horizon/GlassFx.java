@@ -267,7 +267,7 @@ final class GlassFx {
     static final class Material extends android.graphics.drawable.Drawable {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
-        private final RectF b = new RectF();
+        private final RectF b = new RectF(), on = new RectF();
         private final float radius;
         Material(float radiusPx) { radius = radiusPx; }
         @Override public void draw(Canvas c) {
@@ -277,7 +277,8 @@ final class GlassFx {
             if (getCallback() instanceof View) { // over a light wallpaper: dense enough for white type at 4.5:1
                 View v = (View) getCallback();
                 v.getLocationOnScreen(loc);
-                float lw = lumOver(new RectF(loc[0], loc[1], loc[0] + v.getWidth(), loc[1] + v.getHeight()));
+                on.set(loc[0], loc[1], loc[0] + v.getWidth(), loc[1] + v.getHeight());
+                float lw = lumOver(on);
                 if (lw > 0.183f) a = Math.max(a, (lw - 0.183f) / (lw - 0.012f) + 0.05f);
             }
             paint.setColor(U.alpha(0xff1c1d21, Math.min(1f, a)));
