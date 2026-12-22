@@ -188,11 +188,17 @@ final class DragLayer extends FrameLayout {
     }
 
     private void cancelPending() {
-        removeView(dragView);
-        dragView = null;
         View src = dragSource;
         Item it = dragItem;
-        src.setVisibility(VISIBLE);
+        if (popup != null && liftView == null) {
+            // the menu stays open: the held icon stays lifted and sharp above Home, which is softened behind it
+            liftView = dragView;
+            liftSrc = src;
+        } else {
+            removeView(dragView);
+            src.setVisibility(VISIBLE);
+        }
+        dragView = null;
         state = IDLE;
         dragItem = null;
         dragSource = null;
@@ -321,7 +327,7 @@ final class DragLayer extends FrameLayout {
     }
 
     void showPopup(View p, Rect anchor) {
-        closePopup();
+        closePopup(false); // one spring drives the menu: an old one goes at once
         popup = p;
         p.measure(MeasureSpec.makeMeasureSpec(getWidth() - U.dp(24), MeasureSpec.AT_MOST),
                 MeasureSpec.makeMeasureSpec(getHeight(), MeasureSpec.AT_MOST));
@@ -334,19 +340,47 @@ final class DragLayer extends FrameLayout {
         lp.leftMargin = x;
         lp.topMargin = y;
         addView(p, lp);
-        // grows out of what was pressed
+        // grows out of what was pressed (that stays sharp above Home, which softens behind the menu)
         p.setPivotX(U.clamp(anchor.centerX() - x, 0, w));
         p.setPivotY(anchor.centerY() < y ? 0 : h);
-        p.setAlpha(0f);
-        p.setScaleX(0.9f);
-        p.setScaleY(0.9f);
-        p.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180).setInterpolator(new DecelerateInterpolator(2f)).start();
+        menuView = p;
+        menuP = 0f;
+        menuApply(0f);
+        menuSpring.start(0f, 1f, 0f, this::menuApply, null);
+    }
+
+    private final Spring menuSpring = new Spring(420f, 0.86f, 0.002f);
+    private View liftView, liftSrc;
+
+    /** Puts the lifted icon back in its place on Home. */
+    private void dropLift() {
+        if (liftView != null) removeView(liftView);
+        if (liftSrc != null) liftSrc.setVisibility(VISIBLE);
+        liftView = null;
+        liftSrc = null;
+    }
+    private View menuView;
+    private float menuP;
+
+    private void menuApply(float v) {
+        menuP = v;
+        if (menuView == null) return;
+        float s = 0.3f + 0.7f * v;
+        menuView.setScaleX(s);
+        menuView.setScaleY(s);
+        menuView.setAlpha(U.clamp(v * 2.5f, 0f, 1f));
+        l.recede("menu", v);
     }
 
     void closePopup() { closePopup(true); }
 
     void closePopup(boolean animate) {
-        if (popup != null) { dismiss(popup, null, 0, 0.94f, animate); popup = null; }
+        if (popup == null) return;
+        View p = popup;
+        popup = null;
+        if (!animate || !isAttachedToWindow()) { menuSpring.cancel(); removeView(p); menuView = null; dropLift(); l.recede("menu", 0f); return; }
+        leaving.add(p); // takes no taps on its way out
+        menuSpring.start(menuP, 0f, 0f, this::menuApply, () -> { leaving.remove(p); removeView(p); if (menuView == p) menuView = null; dropLift(); l.recede("menu", 0f); });
     }
 
     void showResize(ResizeFrame r) {

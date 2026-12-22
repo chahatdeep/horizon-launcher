@@ -780,8 +780,14 @@ public class Launcher extends Activity implements Workspace.Listener {
         bottom.setOrientation(LinearLayout.VERTICAL);
         indicator = new PageIndicator(this);
         // page dots sit in their own band with equal space above and below
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, U.dp(16));
-        ilp.setMargins(0, U.dp(2), 0, U.dp(16)); // lifted clear of the search bar
+        // the dots' band is as tall as before (34 dp, so Home keeps its rows); all of it takes the hold and slide
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, U.dp(34));
+        ilp.setMargins(0, 0, 0, 0);
+        indicator.setPadding(0, U.dp(2), 0, U.dp(16)); // the dots sit where they did, lifted clear of the search bar
+        indicator.scrub = new PageIndicator.Scrub() {
+            @Override public void scrub(float pos) { workspace.scrub(pos); }
+            @Override public void release(int page, float v) { workspace.release(page, v); }
+        };
         bottom.addView(indicator, ilp);
         // one glass tray holds the search bar and the dock, its corners concentric with the bar inside it
         tray = new LinearLayout(this);
@@ -831,7 +837,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         b.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         b.addView(searchAction("Ask Claude", () -> askClaude(null)));
         b.addView(searchAction("Voice search", this::voiceSearch));
-        b.setOnClickListener(v -> allApps.open(true));
+        b.setOnClickListener(v -> allApps.openFrom(U.rectIn(v, root), true)); // the bar grows into the search panel
         b.setContentDescription("Search apps and web");
         return b;
     }
@@ -2350,7 +2356,45 @@ public class Launcher extends Activity implements Workspace.Listener {
         updateSystemBars();
     }
 
+    // ---------- Home steps back behind an open layer ----------
+    private final java.util.Map<String, Float> back = new java.util.HashMap<>();
+
+    /**
+     * A layer opening over Home (a folder, a menu, the search panel) at progress p, 0..1: Home shrinks a little
+     * and softens, and the bottom panel gives way. Never while the drawer is up: blurring Home and the drawer at
+     * once froze the first swipe in the mock-up.
+     */
+    void recede(String who, float p) {
+        if (p <= 0.001f) back.remove(who); else back.put(who, p);
+        float m = 0;
+        for (float v : back.values()) m = Math.max(m, v);
+        if (drawerProgress > 0f) m = 0;
+        float s = 1f - 0.055f * U.clamp(m, 0f, 1.05f);
+        workspace.setPivotX(workspace.getWidth() / 2f);
+        workspace.setPivotY(workspace.getHeight() * 0.46f);
+        workspace.setScaleX(s);
+        workspace.setScaleY(s);
+        if (Build.VERSION.SDK_INT >= 31) {
+            float r = U.clamp(m, 0f, 1f) * U.dp(9);
+            workspace.setRenderEffect(r < 0.5f ? null : android.graphics.RenderEffect.createBlurEffect(r, r, android.graphics.Shader.TileMode.CLAMP));
+        }
+        backPanel = U.clamp(1f - m * 1.6f, 0f, 1f);
+        updateBottom();
+    }
+
+    /** How much of the bottom panel shows while a layer is open over Home (1 = all). */
+    private float backPanel = 1f;
+
     void closeFolder() { closeFolder(true); }
+
+    /** The folder was dragged down and let go: it goes back into its icon at the finger's speed. */
+    void closeFolderFrom(FolderPopup f, float velocity) {
+        if (folder != f) return;
+        folder.saveTitle();
+        folder = null;
+        f.leaveAt(velocity);
+        updateSystemBars();
+    }
 
     void closeFolder(boolean animate) {
         if (folder == null) return;
@@ -3006,7 +3050,7 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     private void updateBottom() {
         float away = Math.min(1f, pagePos < homeIndex() ? homeIndex() - pagePos : pagePos > lastHomeIndex() ? pagePos - lastHomeIndex() : 0f);
-        float a = (1f - away) * (1f - drawerProgress);
+        float a = (1f - away) * (1f - drawerProgress) * backPanel;
         bottom.setAlpha(a);
         bottom.setTranslationY(away * U.dp(56));
         bottom.setVisibility(a < 0.02f ? View.INVISIBLE : View.VISIBLE);

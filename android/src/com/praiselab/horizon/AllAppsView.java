@@ -720,6 +720,7 @@ final class AllAppsView extends FrameLayout {
 
     void prepare() {
         spring.cancel(); // a pull caught mid-close starts from where the drawer is
+        endReveal();
         if (progress == 0f) filter();
         setVisibility(VISIBLE);
         setTranslationY(getHeight() > 0 ? getHeight() : l.root.getHeight());
@@ -741,8 +742,52 @@ final class AllAppsView extends FrameLayout {
         progress = p;
         setVisibility(p > 0f ? VISIBLE : warm ? INVISIBLE : GONE); // invisible = laid out, so the App Library is ready
         int h = getHeight() > 0 ? getHeight() : l.root.getHeight();
-        setTranslationY((1f - p) * h);
+        if (revealFrom != null) { // growing out of the search bar: in place, its outline widening
+            setTranslationY(0f);
+            col.setAlpha(U.clamp(p * 2f - 0.7f, 0f, 1f));
+            invalidateOutline();
+        } else setTranslationY((1f - p) * h);
         l.onDrawerProgress(p);
+    }
+
+    // ---------- the search bar grows into the search panel ----------
+    private android.graphics.Rect revealFrom;
+
+    private final android.view.ViewOutlineProvider reveal = new android.view.ViewOutlineProvider() {
+        @Override public void getOutline(View v, android.graphics.Outline o) {
+            android.graphics.Rect f = revealFrom;
+            if (f == null) { o.setRect(0, 0, v.getWidth(), v.getHeight()); return; }
+            float p = U.clamp(progress, 0f, 1f);
+            int left = Math.round(f.left * (1 - p)), top = Math.round(f.top * (1 - p));
+            int right = Math.round(f.right + (v.getWidth() - f.right) * p), bottom = Math.round(f.bottom + (v.getHeight() - f.bottom) * p);
+            o.setRoundRect(left, top, right, bottom, U.dp(26) * (1 - p) + U.dp(4) * p);
+        }
+    };
+
+    /** Opens from the Home search bar: the panel grows out of the bar, at the spring's pace (interruptible). */
+    void openFrom(android.graphics.Rect bar, boolean focusSearch) {
+        if (bar == null || bar.isEmpty() || progress > 0f) { open(focusSearch); return; }
+        spring.cancel();
+        filter();
+        revealFrom = new android.graphics.Rect(bar);
+        setOutlineProvider(reveal);
+        setClipToOutline(true);
+        col.setAlpha(0f);
+        setVisibility(VISIBLE);
+        setProgress(0.001f);
+        if (focusSearch) focusSearch();
+        spring.start(progress, 1f, 0f, v -> setProgress(U.clamp(v, 0.001f, 1f)), () -> {
+            setProgress(1f);
+            endReveal();
+        });
+    }
+
+    private void endReveal() {
+        if (revealFrom == null) return;
+        revealFrom = null;
+        setClipToOutline(false);
+        setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
+        col.setAlpha(1f);
     }
 
     void animateTo(float target) { animateTo(target, 0f); }
@@ -784,6 +829,7 @@ final class AllAppsView extends FrameLayout {
     }
 
     private void resetClosed() {
+        endReveal();
         hideKeyboard();
         list = false;
         category = null;
@@ -809,6 +855,15 @@ final class AllAppsView extends FrameLayout {
                 if (vt != null) vt.recycle();
                 vt = VelocityTracker.obtain();
                 track(e);
+                if (spring.running() && progress > 0.02f && progress < 0.98f) {
+                    // caught halfway: the drawer stops under the finger and follows it from here
+                    spring.cancel();
+                    if (revealFrom != null) { float p = progress; endReveal(); setProgress(p); }
+                    closing = true;
+                    dy0 = e.getRawY() - (1f - progress) * getHeight() * 0.7f;
+                    downY = dy0;
+                    return true;
+                }
                 break;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:

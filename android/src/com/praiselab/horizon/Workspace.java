@@ -195,6 +195,22 @@ final class Workspace extends ViewGroup {
 
     boolean springing() { return spring.running(); }
 
+    /** The page dots are held and slid: pages follow, a little past the ends with resistance. */
+    void scrub(float pagePos) {
+        spring.cancel();
+        scroller.abortAnimation();
+        float max = getChildCount() - 1, p = pagePos;
+        if (p < 0) p = -(1f - 1f / (1f - p * 0.9f)) * 0.32f;
+        else if (p > max) p = max + (1f - 1f / (1f + (p - max) * 0.9f)) * 0.32f;
+        scrollTo(Math.round(p * getWidth()), 0);
+    }
+
+    /** Lets go of a scrub: settles on the page, carrying the slide's speed (pages per second). */
+    void release(int page, float pagesPerSecond) {
+        flingV = pagesPerSecond * getWidth() * 0.3f;
+        snapTo(page);
+    }
+
     void setCurrentImmediate(int page) {
         current = Math.max(0, Math.min(getChildCount() - 1, page));
         scroller.abortAnimation();

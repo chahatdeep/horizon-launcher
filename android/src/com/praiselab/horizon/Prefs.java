@@ -50,7 +50,8 @@ final class Prefs {
     boolean tileLabels() { return sp.getBoolean("tileLabels", true); }
     int dockCount() { return sp.getInt("dockCount", 4); }
     /** Home folders open "inline" (Windows Phone style) or as a "popup". */
-    String folderStyle() { return sp.getString("folderStyle", "inline"); }
+    /** Folders open as a panel growing out of their icon, unless you chose "In place" in Settings. */
+    String folderStyle() { return sp.getString("folderStyle", "popup"); }
     boolean glance() { return sp.getBoolean("glance", true); }
     boolean statusBar() { return sp.getBoolean("statusBar", true); }
     /** Weather units on Home: C or F. */
