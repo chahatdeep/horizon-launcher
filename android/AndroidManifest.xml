@@ -97,8 +97,11 @@
             </intent-filter>
         </activity>
 
+        <!-- Its own task (empty affinity): Android opens it with CLEAR_TASK, and in Home's task that destroyed the launcher
+             and left the question behind the app that asked. -->
         <activity
             android:name=".AddItemActivity"
+            android:taskAffinity=""
             android:exported="true"
             android:theme="@style/AddItemTheme"
             android:excludeFromRecents="true"
