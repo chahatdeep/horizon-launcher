@@ -888,28 +888,109 @@ function sampleNews(t){
   return [1,2,3,4,5].map(i=>({title:`Sample ${l} headline ${i}. On the phone, real stories load here.`, link:'', src:'Sample source', at:Date.now()-i*47*60e3, id:''}));
 }
 let hiddenSrc = store.get('hz-hidden-src', []);
-let NEWS = [], newsState = 'idle';
+let NEWS = [], newsState = 'idle', newsShown = ''; // newsShown: which topic and stories are on screen
 const NEWS_QUIET = 'hz-news-quiet'; // until when Google News asked for a pause (429)
-const sameStories = (a, b) => a.length === b.length && a.every((s, i) => s.id === b[i].id);
-/** 'ok' (fetched), 'cached', 'busy' (Google News asked for a pause) or 'error'. */
-async function loadNews(force){
-  const t = topic, key = 'hz-news-'+t, cache = store.get(key, null);
-  if(!N){ renderNews(sampleNews(t)); return 'cached' }
-  if(cache && !force && Date.now()-cache.at < 15*60e3){ renderNews(cache.items); return 'cached' }
-  if(Date.now() < store.get(NEWS_QUIET, 0)){ renderNews(cache ? cache.items : []); return 'busy' }
-  newsState = 'loading';
-  if(!cache || !document.querySelector('#news .sc')) renderNews(cache ? cache.items : []); // what is shown stays while it loads
+/*
+ * Stories: every item a feed returns is kept per topic (hz-news-<topic>, newest first, two days at most). The page
+ * shows a set of 20 (hz-news-set-<topic>). Only a refresh you ask for changes the set: the stories that were on screen
+ * count as seen (hz-news-seen-<topic>, forgotten after a day) and the next set is the unseen ones, new arrivals first.
+ * The network is asked only outside the 45 s gap and Google's pause; otherwise the next set comes from what is stored.
+ */
+const SET_N = 20, SEEN_MS = 24*3600e3, SEEN_CAP = 600, POOL_CAP = 240, POOL_AGE = 48*3600e3, SET_STALE = 3*3600e3;
+const TOPUP = ['WORLD','TECHNOLOGY','BUSINESS','SCIENCE','HEALTH']; // Top runs out first: one of these tops it up
+const keyOf = s => s.id || s.link;
+const visible = s => !hiddenSrc.includes(s.src);
+const newest = (a, b) => (b.at||0) - (a.at||0);
+const pool = t => (store.get('hz-news-'+t, null) || {items:[]}).items;
+function seenOf(t){
+  const o = store.get('hz-news-seen-'+t, {}), now = Date.now(), out = {};
+  for(const k in o) if(now - o[k] < SEEN_MS) out[k] = o[k];
+  return out;
+}
+function markSeen(t, ids){
+  const o = seenOf(t), now = Date.now(); ids.forEach(k => { if(k) o[k] = now });
+  const ks = Object.keys(o); if(ks.length > SEEN_CAP) ks.sort((a,b)=>o[a]-o[b]).slice(0, ks.length-SEEN_CAP).forEach(k => delete o[k]);
+  store.set('hz-news-seen-'+t, o);
+}
+/** Adds a feed's stories to the topic's store (the feed's copy wins); returns the keys that were not there before. */
+function mergePool(t, items, keepAt){
+  const old = store.get('hz-news-'+t, null), have = new Set(pool(t).map(keyOf)), fresh = [], byKey = new Map();
+  items.forEach(s => { if(keyOf(s) && !have.has(keyOf(s))) fresh.push(keyOf(s)) });
+  items.concat(pool(t)).forEach(s => { const k = keyOf(s); if(k && !byKey.has(k)) byKey.set(k, s) });
+  const cut = Date.now() - POOL_AGE;
+  store.set('hz-news-'+t, {at: keepAt && old ? old.at : Date.now(), items: [...byKey.values()].filter(s => !s.at || s.at > cut).sort(newest).slice(0, POOL_CAP)});
+  return fresh;
+}
+function currentSet(t){
+  const st = store.get('hz-news-set-'+t, null); if(!st) return null;
+  const m = new Map(pool(t).map(s => [keyOf(s), s]));
+  return {at: st.at, items: st.ids.map(k => m.get(k)).filter(Boolean).filter(visible)};
+}
+const saveSet = (t, items) => store.set('hz-news-set-'+t, {at: Date.now(), ids: items.map(keyOf)});
+/** The newest stories not seen yet (the newest of all when every one has been seen). */
+function firstSet(t){
+  const seen = seenOf(t), all = pool(t).filter(visible).sort(newest), unseen = all.filter(s => !seen[keyOf(s)]);
+  return (unseen.length >= SET_N ? unseen : all).slice(0, SET_N);
+}
+/** After a refresh: what was on screen counts as seen; then the unseen stories, ones new from this fetch first. */
+function nextSet(t, fresh){
+  const shown = store.get('hz-news-set-'+t, null); if(shown) markSeen(t, shown.ids);
+  const seen = seenOf(t), f = new Set(fresh || []);
+  return pool(t).filter(visible).filter(s => !seen[keyOf(s)])
+    .sort((a, b) => (f.has(keyOf(b)) - f.has(keyOf(a))) || newest(a, b)).slice(0, SET_N);
+}
+/** One request for a topic's feed. A failed try doesn't count toward the 45 s gap; Google's 429 starts a 15 minute pause. */
+async function fetchTopic(t){
+  const prev = store.get('hz-news-last-'+t, 0);
   store.set('hz-news-last-'+t, Date.now());
-  try{
-    const items = parseRss(await nfetch(feedUrl(t))).slice(0,30); store.set(key, {at:Date.now(), items}); newsState='ok';
-    if(t===topic && !(cache && sameStories(cache.items, items) && document.querySelector('#news .sc'))) renderNews(items);
-    return 'ok';
-  }catch(e){
+  try{ return {state:'ok', fresh: mergePool(t, parseRss(await nfetch(feedUrl(t))))} }
+  catch(e){
     const busy = /HTTP 429/.test(e && e.message);
     if(busy) store.set(NEWS_QUIET, Date.now() + 15*60e3); // back off for 15 minutes, as the previews do
-    newsState = 'error'; if(t===topic) renderNews(cache ? cache.items : []);
-    return busy ? 'busy' : 'error';
+    else store.set('hz-news-last-'+t, prev);
+    return {state: busy ? 'busy' : 'error'};
   }
+}
+const mayFetch = t => Date.now() >= store.get(NEWS_QUIET, 0) && Date.now() - store.get('hz-news-last-'+t, 0) >= 45e3;
+/** Opening the page or a topic: the topic's current set at once (only the ages change when it is already up), and a
+ *  quiet update of the stored stories when they are over 15 minutes old. 'ok', 'cached', 'busy' or 'error'. */
+async function loadNews(){
+  const t = topic, cache = store.get('hz-news-'+t, null);
+  if(!N){ showNews(t, sampleNews(t)); return 'cached' }
+  let cur = currentSet(t);
+  if(!cur && cache){ saveSet(t, firstSet(t)); cur = currentSet(t) }
+  if(cur) showNews(t, cur.items);
+  if(cache && Date.now()-cache.at < 15*60e3) return 'cached';
+  if(Date.now() < store.get(NEWS_QUIET, 0)){ if(!cur) showNews(t, []); return 'busy' }
+  if(!cur){ newsState = 'loading'; showNews(t, []) }
+  const r = await fetchTopic(t);
+  newsState = r.state === 'ok' ? 'ok' : 'error';
+  if(t !== topic) return r.state;
+  cur = currentSet(t);
+  // a set you haven't touched for hours is replaced by the newest; otherwise it stays until you refresh
+  if(!cur || !cur.items.length || Date.now() - cur.at > SET_STALE){ saveSet(t, firstSet(t)); showNews(t, currentSet(t).items, 'fresh') }
+  else showNews(t, cur.items);
+  return r.state;
+}
+/** Shows a topic's stories. 'auto': rebuilt only when the topic or the stories differ from what is up (else only the
+ *  ages change, so the place and the pictures stay); 'force': rebuilt in place; 'fresh': a new set, from its top. */
+function showNews(t, items, mode){
+  const key = t + '|' + items.map(keyOf).join(',');
+  if(mode !== 'force' && mode !== 'fresh' && key === newsShown && document.querySelector('#news .sc')){ markTopic(); newsAges(); return }
+  renderNews(items);
+  newsShown = items.length ? key : '';
+  if(mode === 'fresh'){
+    const blk = $('#storiesBlk'), top = blk ? blk.getBoundingClientRect().top : 0;
+    if(top < 0) scrollBy({top: top - 8, behavior: reduce ? 'auto' : 'smooth'}); // the new set starts at its top
+    const n = $('#news'); if(n.animate && !reduce) n.animate([{opacity:.4},{opacity:1}], {duration:220, easing:'ease-out'});
+  }
+}
+function markTopic(){ document.querySelectorAll('#topics [data-topic]').forEach(b => b.setAttribute('aria-pressed', b.dataset.topic === topic)) }
+function newsAges(){
+  document.querySelectorAll('#news .sc').forEach(el => {
+    const s = NEWS[+el.dataset.i], src = el.querySelector('.sc-src'); if(s && src) src.textContent = s.src + (s.at ? ' · ' + ago(s.at) : '');
+    const k = el.dataset.k; if(k && PV.get(k) === 'none' && Date.now() - (PVAT.get(k) || 0) >= 30*60e3){ el.classList.remove('noimg'); seen.observe(el) }
+  });
 }
 const DOTS = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5.5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="18.5" r="1.8"/></svg>';
 function renderNews(items){
@@ -934,6 +1015,7 @@ function renderNews(items){
 
 /* pictures and summaries: asked for (in Java, see Previews.java) as a card nears the screen, a few at a time */
 const PV = new Map(); // story id -> 'asked' | preview object | 'none'
+const PVAT = new Map(); // story id -> when 'none' was set: asked again after 30 minutes
 const httpsUrl = u => typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/.test(u) ? u : '';
 const imgUrl = (u, w) => `https://horizon.app/img?w=${w}&u=${encodeURIComponent(u)}`;
 const seen = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => {
@@ -941,10 +1023,14 @@ const seen = 'IntersectionObserver' in window ? new IntersectionObserver(es => e
 }), {rootMargin:'0px 0px 150% 0px'}) : {observe: el => askPreview(el), unobserve(){}};
 function askPreview(el){
   const k = el.dataset.k, s = NEWS[+el.dataset.i]; if(!k || !s || !N || !N.preview) return;
-  const v = PV.get(k); if(v === 'asked') return; if(v){ applyPreview(el, v); return }
+  let v = PV.get(k); if(v === 'asked') return;
+  if(v === 'none' && Date.now() - (PVAT.get(k) || 0) >= 30*60e3){ PV.delete(k); v = undefined } // try a failed one again
+  if(v){ applyPreview(el, v); return }
   PV.set(k, 'asked'); N.preview(k, s.link);
 }
 hz.onPreview = (k, data) => {
+  // retry: offline or Google's pause, not the story: asked again in a couple of minutes
+  if(data && data.retry){ data = null; PVAT.set(k, Date.now() - 28*60e3) } else if(!data) PVAT.set(k, Date.now());
   PV.set(k, data || 'none');
   document.querySelectorAll('#news .sc').forEach(el => { if(el.dataset.k === k) applyPreview(el, data || 'none') });
 };
@@ -977,10 +1063,11 @@ function storyMenu(i){
     ${url ? `<button class="opt" data-n="share">${SV.share}Share</button>` : ''}`);
   sheet.onclick = e => { const b = e.target.closest('[data-n]'); if(!b) return;
     if(b.dataset.n === 'hide'){ if(!hiddenSrc.includes(s.src)) hiddenSrc.push(s.src); store.set('hz-hidden-src', hiddenSrc);
-      closeSheet(); renderNews((store.get('hz-news-'+topic, null) || {items:NEWS}).items); toast(`Stories from ${s.src} are hidden. Topics shows them again.`) }
+      closeSheet(); showNews(topic, (currentSet(topic) || {items:NEWS}).items.filter(visible)); toast(`Stories from ${s.src} are hidden. Topics shows them again.`) }
     if(b.dataset.n === 'share'){ closeSheet(); N ? N.share(s.title, url) : toast('On the phone this shares the story') } };
 }
-$('#topics').addEventListener('click', e=>{ const b=e.target.closest('[data-topic]'); if(!b) return; topic=b.dataset.topic; newsState='idle'; loadNews() });
+$('#topics').addEventListener('click', e=>{ const b=e.target.closest('[data-topic]'); if(!b || b.dataset.topic===topic) return;
+  topic=b.dataset.topic; newsState='idle'; markTopic(); loadNews() }); // the chip lights at once; that topic's own set comes up
 $('#news').addEventListener('click', e=>{
   const more = e.target.closest('[data-more]'); if(more){ storyMenu(+more.dataset.more); return }
   const b = e.target.closest('[data-open]'); if(!b) return;
@@ -1044,12 +1131,38 @@ function weatherRefresh(){
     setTimeout(() => done('Couldn’t update the weather.'), 13000);
   });
 }
+/** A refresh you asked for: a new set of stories you haven't seen in this topic, newest first, every time. */
 async function storiesRefresh(){
-  if(Date.now() < store.get(NEWS_QUIET, 0)) return 'Google News asked for a pause. Stories will update in a few minutes.';
-  if(Date.now() - store.get('hz-news-last-'+topic, 0) < 45e3) return 'Stories were updated less than a minute ago.'; // no hammering
-  const r = await within(loadNews(true), 14000, 'error');
-  return r === 'busy' ? 'Google News asked for a pause. Stories will update in a few minutes.'
-       : r === 'error' ? 'Couldn’t update stories. Check your connection.' : '';
+  const t = topic;
+  if(!N){ showNews(t, sampleNews(t), 'fresh'); return '' }
+  let msg = '', fresh = [], got = false;
+  if(mayFetch(t)){ // otherwise the next set comes from the stories already here, without a word
+    const r = await within(fetchTopic(t), 14000, {state:'error'});
+    if(r.state === 'ok'){ fresh = r.fresh; got = true }
+    else msg = r.state === 'busy' ? 'Google News asked for a pause, so these stories are from earlier.' : 'Couldn’t check for new stories. These are from earlier.';
+  }
+  if(t !== topic) return msg; // you went to another topic meanwhile
+  let items = nextSet(t, fresh);
+  if(items.length < SET_N && t === 'top'){ // Top has fewer stories than the sections: one section tops it up
+    const n = store.get('hz-news-topup', 0), sec = TOPUP[n % TOPUP.length], c = store.get('hz-news-'+sec, null);
+    store.set('hz-news-topup', n + 1);
+    if(!(c && Date.now()-c.at < 15*60e3) && mayFetch(sec)) await within(fetchTopic(sec), 10000, null);
+    if(pool(sec).length){ mergePool(t, pool(sec), true); if(t === topic) items = nextSet(t, fresh) }
+  }
+  if(t !== topic) return msg;
+  if(items.length < SET_N){ // the stories here are nearly all seen: the last new ones first, then the newest again
+    const have = new Set(items.map(keyOf));
+    const more = pool(t).filter(visible).sort(newest).filter(s => !have.has(keyOf(s))).slice(0, SET_N - items.length);
+    if(more.length){
+      store.set('hz-news-seen-'+t, {}); // a fresh round starts after this set
+      items = items.concat(more);
+      msg = msg || 'That’s all for now. Showing the latest again.';
+    }
+  }
+  newsState = items.length ? 'ok' : got ? 'ok' : 'error';
+  saveSet(t, items);
+  showNews(t, items, 'fresh');
+  return msg || (items.length ? '' : 'Couldn’t load stories. Check your connection.');
 }
 hz.pullRefresh = async () => {
   $('#greet').textContent = greet();
@@ -1173,7 +1286,7 @@ function setSize(k, v){
   if(k==='weather') loadWeather(); // the cached forecast when it is fresh
   if(k==='agenda'){ loadEvents(); renderAgenda() }
   if(k==='tasks') renderTasks();
-  if(k==='stories') renderNews((store.get('hz-news-'+topic, null) || {items:NEWS}).items);
+  if(k==='stories') showNews(topic, (currentSet(topic) || {items:NEWS}).items, 'force');
   if(top != null){
     const dy = el.getBoundingClientRect().top - top; if(Math.abs(dy) > 1) scrollBy(0, dy);
     if(el.animate && !reduce) el.animate([{opacity:.4},{opacity:1}], {duration:220, easing:'ease-out'});
@@ -1370,7 +1483,7 @@ function settingsSheet(){
   sheet.onclick = e => {
     const uh=e.target.closest('[data-unhide]');
     if(uh){ hiddenSrc = hiddenSrc.filter(x=>x!==uh.dataset.unhide); store.set('hz-hidden-src', hiddenSrc); settingsSheet();
-      renderNews((store.get('hz-news-'+topic, null) || {items:NEWS}).items); return }
+      showNews(topic, (currentSet(topic) || {items:NEWS}).items, 'force'); return }
     const tp=e.target.closest('[data-topic]');
     if(tp){ const t=tp.dataset.topic, on=prefs.topics.includes(t);
       if(on && prefs.topics.length===1){ toast('Keep at least one topic'); return }

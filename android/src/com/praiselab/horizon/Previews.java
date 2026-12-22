@@ -87,6 +87,7 @@ final class Previews {
             String json = readCache(id);
             if (json == null) {
                 json = fetch(id);
+                if (json == RETRY) { reply.send(RETRY); return; } // offline or Google's pause: not this story's fault
                 if (json != null) writeCache(id, json);
                 else failedAt.put(id, System.currentTimeMillis());
             }
@@ -120,8 +121,11 @@ final class Previews {
 
     // ---------- fetching ----------
 
+    /** The answer for a preview that could not be tried properly (no connection, Google's pause): ask again later. */
+    static final String RETRY = "{\"retry\":true}";
+
     private String fetch(String id) {
-        if (System.currentTimeMillis() < googleQuietUntil) return null;
+        if (System.currentTimeMillis() < googleQuietUntil) return RETRY;
         try {
             String url = publisherUrl(id);
             if (url == null) return null;
@@ -139,8 +143,11 @@ final class Previews {
             String icon = icon(head, p.url);
             if (icon != null) o.put("icon", icon);
             return o.toString();
+        } catch (java.io.IOException e) {
+            return RETRY; // no connection, a timeout: try this story again later
         } catch (Exception e) {
-            return null;
+            String m = String.valueOf(e.getMessage());
+            return m.equals("HTTP 429") || m.startsWith("HTTP 5") ? RETRY : null;
         }
     }
 
