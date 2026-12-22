@@ -124,6 +124,9 @@ final class FeedView extends FrameLayout {
                     activeId = e.getPointerId(keep);
                     prevY = rawY(e, keep);
                     if (pulling) pullStartY = prevY - unresist(offset);
+                    // not decided yet: measure from the finger that stays, or the gap between the two fingers
+                    // reads as a sideways swipe and the pull never starts
+                    else if (axis == 0) { downX = rawX(e, keep); downY = prevY; }
                 }
                 if (pulling) return true;
                 return super.dispatchTouchEvent(e);

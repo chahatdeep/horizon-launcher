@@ -52,6 +52,12 @@ final class Workspace extends ViewGroup {
         int a = e.getActionMasked();
         if (a == MotionEvent.ACTION_DOWN) touching = true;
         else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) touching = false;
+        else if (a == MotionEvent.ACTION_POINTER_UP && e.getActionIndex() == 0 && e.getPointerCount() > 1) {
+            // the first finger lifted while another stays: measure from that one (it is index 0 from now on), or the
+            // distance between the two fingers reads as a sideways swipe and pages
+            downX = lastX = e.getX(1);
+            downY = e.getY(1);
+        }
         return super.dispatchTouchEvent(e);
     }
 
