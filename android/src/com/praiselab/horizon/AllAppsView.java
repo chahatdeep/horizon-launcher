@@ -449,8 +449,33 @@ final class AllAppsView extends FrameLayout {
             }));
             if (++shownSettings == 2) break;
         }
-        files(raw);
-        messages(raw);
+        lookups(raw);
+    }
+
+    private static final java.util.concurrent.ExecutorService LOOKUP = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private int searchGen;
+
+    /**
+     * Files and messages that match, read off the main thread (they were read on every letter typed); an answer for
+     * an older query is dropped. Without the permission, the row that asks for it shows at once instead.
+     */
+    private void lookups(String raw) {
+        final int gen = ++searchGen;
+        final boolean f = raw.length() >= 2 && filesAllowed(), m = raw.length() >= 3 && smsAllowed();
+        if (raw.length() >= 2 && !f) files(raw, null);
+        if (raw.length() >= 3 && !m) messages(raw, null);
+        if (!f && !m) return;
+        LOOKUP.execute(() -> {
+            if (gen != searchGen) return; // typed on since
+            List<Runnable> rows = new ArrayList<>();
+            if (f) files(raw, rows);
+            if (m) messages(raw, rows);
+            post(() -> { if (gen == searchGen) for (Runnable r : rows) r.run(); });
+        });
+    }
+
+    private boolean smsAllowed() {
+        return l.checkSelfPermission(android.Manifest.permission.READ_SMS) == android.content.pm.PackageManager.PERMISSION_GRANTED;
     }
 
     private boolean filesAllowed() {
@@ -458,11 +483,11 @@ final class AllAppsView extends FrameLayout {
                 || l.checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES) == android.content.pm.PackageManager.PERMISSION_GRANTED;
     }
 
-    /** Files and photos whose names match, newest first. */
-    private void files(String raw) {
+    /** Files and photos whose names match, newest first. out == null: only the row asking for access. */
+    private void files(String raw, List<Runnable> out) {
         if (raw.length() < 2) return;
         U.Pal p = l.pal;
-        if (!filesAllowed()) {
+        if (out == null) {
             if (!l.prefs.sp.getBoolean("filesAsked", false))
                 results.addView(resultRow(new Glyph(Glyph.SEARCH, p.accent), "Search files too", "Allow Horizon to show matching photos, videos and music",
                         () -> { l.prefs.sp.edit().putBoolean("filesAsked", true).apply();
@@ -482,17 +507,17 @@ final class AllAppsView extends FrameLayout {
                 long id = c.getLong(0);
                 String name = c.getString(1), mime = c.getString(2);
                 android.net.Uri fu = android.content.ContentUris.withAppendedId(uri, id);
-                results.addView(resultRow(new Glyph(Glyph.APPS, p.accent), name, "File" + (mime != null ? " · " + mime.replaceAll("/.*", "") : ""),
-                        () -> l.startSafely(new Intent(Intent.ACTION_VIEW).setDataAndType(fu, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))));
+                out.add(() -> results.addView(resultRow(new Glyph(Glyph.APPS, p.accent), name, "File" + (mime != null ? " · " + mime.replaceAll("/.*", "") : ""),
+                        () -> l.startSafely(new Intent(Intent.ACTION_VIEW).setDataAndType(fu, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)))));
             }
         } catch (Exception ignored) { }
     }
 
-    /** Text messages that mention the search, newest first. */
-    private void messages(String raw) {
+    /** Text messages that mention the search, newest first. out == null: only the row asking for access. */
+    private void messages(String raw, List<Runnable> out) {
         if (raw.length() < 3) return;
         U.Pal p = l.pal;
-        if (l.checkSelfPermission(android.Manifest.permission.READ_SMS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        if (out == null) {
             if (!l.prefs.sp.getBoolean("smsAsked", false))
                 results.addView(resultRow(new Glyph(Glyph.SEARCH, p.accent), "Search messages too", "Allow Horizon to show matching text messages (stays on your phone)",
                         () -> { l.prefs.sp.edit().putBoolean("smsAsked", true).apply(); l.requestPermissions(new String[]{android.Manifest.permission.READ_SMS}, 33); }));
@@ -504,8 +529,8 @@ final class AllAppsView extends FrameLayout {
             while (c != null && c.moveToNext() && n < 2) {
                 String addr = c.getString(0), body = c.getString(1);
                 if (addr == null) continue;
-                results.addView(resultRow(initial(addr), addr, body == null ? "" : body.replace('\n', ' '),
-                        () -> l.startSafely(new Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:" + android.net.Uri.encode(addr))))));
+                out.add(() -> results.addView(resultRow(initial(addr), addr, body == null ? "" : body.replace('\n', ' '),
+                        () -> l.startSafely(new Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:" + android.net.Uri.encode(addr)))))));
                 n++;
             }
         } catch (Exception ignored) { }
@@ -684,7 +709,7 @@ final class AllAppsView extends FrameLayout {
         empty.setVisibility(!q.isEmpty() && shown.isEmpty() ? VISIBLE : GONE);
     }
 
-    void refreshBadges() { adapter.notifyDataSetChanged(); }
+    void refreshBadges() { adapter.notifyDataSetChanged(); library.refreshBadges(); }
 
     // ---------- open / close ----------
 

@@ -291,7 +291,7 @@ public class Launcher extends Activity implements Workspace.Listener {
             prefs.sp.edit().putBoolean("anchor1", true).apply();
             home.post(this::anchorHome);
         }
-        allApps.filter();
+        allApps.restyle(); // the look may have changed above (first start): the drawer's colours follow, then it filters
 
         appsCallback = new LauncherApps.Callback() {
             @Override public void onPackageRemoved(String pkg, UserHandle u) { whenIdle(() -> packageRemoved(pkg, u)); }
@@ -314,8 +314,9 @@ public class Launcher extends Activity implements Workspace.Listener {
 
         tick = new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) {
+                if (!started) return; // nothing to see while Home is hidden; onStart/onResume bring it up to date
                 if (glance != null) glance.update();
-            Media.refresh();
+                Media.refresh();
                 refreshLive();
             }
         };
@@ -343,7 +344,9 @@ public class Launcher extends Activity implements Workspace.Listener {
                 && sheet == null && quick == null && allApps.progress() == 0f && inlineFolder == null;
     }
 
-    @Override protected void onStart() { super.onStart(); try { host.startListening(); } catch (Exception ignored) { } if (gfeed != null) gfeed.onStart(); if (feed != null) feed.onStart(); }
+    private boolean started;
+
+    @Override protected void onStart() { super.onStart(); started = true; try { host.startListening(); } catch (Exception ignored) { } if (gfeed != null) gfeed.onStart(); if (feed != null) feed.onStart(); }
 
     // ---------- the real Google feed (Discover) on the left, when the Google app allows it ----------
     GoogleFeed gfeed;
@@ -415,6 +418,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (s == null && sensors != null) s = sensors.getDefaultSensor(android.hardware.Sensor.TYPE_ROTATION_VECTOR);
         if (s == null) return;
         tiltBase = null;
+        tiltOff = false;
         sensors.registerListener(tilt, s, android.hardware.SensorManager.SENSOR_DELAY_GAME);
     }
 
@@ -438,7 +442,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (wallpaper.active()) wallpaper.move(tiltX, tiltY, U.clamp(pagePos / pages, 0f, 1f));
         else updateWallpaper();
     }
-    @Override protected void onStop() { super.onStop(); try { host.stopListening(); } catch (Exception ignored) { } if (gfeed != null) gfeed.onStop(); if (feed != null) feed.onStop(); }
+    @Override protected void onStop() { super.onStop(); started = false; try { host.stopListening(); } catch (Exception ignored) { } if (gfeed != null) gfeed.onStop(); if (feed != null) feed.onStop(); }
 
     @Override
     protected void onResume() {
@@ -2823,7 +2827,8 @@ public class Launcher extends Activity implements Workspace.Listener {
         updateBottom();
         boolean over = p > 0.5f;
         if (over != drawerOver || p == 0f || p == 1f) { drawerOver = over; updateSystemBars(); }
-        if (p == 1f) stopTiltQuiet(); else if (p == 0f && sensors != null && tiltOff) { tiltOff = false; startTilt(); }
+        // back on Home: the tilt starts again, but not while an app opened from the drawer is in front (onResume does it)
+        if (p == 1f) stopTiltQuiet(); else if (p == 0f && sensors != null && tiltOff && resumedNow) startTilt();
     }
 
     private void updateBottom() {
@@ -2906,6 +2911,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         apps.clearIcons();
         shortcutIcons.clear();
         tileColors.clear();
+        folderIcons.clear(); // dock folders draw their apps' icons: an updated icon shows there too
         bind();
         allApps.filter();
     }

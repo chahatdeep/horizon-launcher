@@ -27,7 +27,9 @@ final class LibraryView extends ScrollView {
     private final Launcher l;
     private final Host host;
     private final LinearLayout col;
-    private String signature;
+    private String signature, stripSig;
+    /** Every icon this view shows, so a new badge count reaches them without a rebuild. */
+    private final List<IconView> icons = new ArrayList<>();
     /** Recent apps live in their own strip at the bottom of the drawer, right above the search bar. */
     final LinearLayout recentStrip;
     private int bottomPad;
@@ -49,7 +51,15 @@ final class LibraryView extends ScrollView {
 
     void setBottomInset(int b) { bottomPad = b; col.setPadding(U.dp(32), U.dp(2), U.dp(32), b + U.dp(16)); }
 
-    void invalidateContent() { signature = null; }
+    void invalidateContent() { signature = null; stripSig = null; }
+
+    void refreshBadges() {
+        String mode = l.prefs.badges();
+        for (IconView v : icons) {
+            Apps.App a = l.apps.get(v.item.key());
+            if (a != null) v.setBadge(Badges.get(a.pkg, a.serial), mode);
+        }
+    }
 
     private Set<String> pending;
 
@@ -64,20 +74,25 @@ final class LibraryView extends ScrollView {
         if (getWidth() == 0) { pending = hidden; return; } // not laid out yet (drawer closed): build when it gets a size
         Map<String, List<Apps.App>> groups = new LinkedHashMap<>();
         List<Apps.App> recent = new ArrayList<>();
-        StringBuilder sig = new StringBuilder().append(getWidth()).append(l.pal.style).append(l.pal.dark);
+        // the cards and the Recent strip are rebuilt apart: opening an app changes only the strip
+        StringBuilder sig = new StringBuilder().append(getWidth()).append(l.pal.style).append(l.pal.dark).append('#').append(l.apps.iconGen);
         for (Apps.App a : l.apps.all) {
             if (hidden.contains(a.key)) continue;
             sig.append(a.key.hashCode()).append(',');
             recent.add(a);
         }
         List<Apps.App> sugg = Usage.recent(l, l.apps, hidden, 10);
-        for (Apps.App a : sugg) sig.append(a.key);
-        boolean sys = Usage.systemAllowed(l);
-        sig.append(sys);
-        if (sig.toString().equals(signature)) return;
+        StringBuilder ss = new StringBuilder().append(getWidth()).append(l.pal.style).append(l.pal.dark).append('#').append(l.apps.iconGen);
+        for (Apps.App a : sugg) ss.append(a.key).append(',');
+        boolean stripSame = ss.toString().equals(stripSig), cardsSame = sig.toString().equals(signature);
+        if (stripSame && cardsSame) return;
+        stripSig = ss.toString();
         signature = sig.toString();
+        if (!stripSame) buildStrip(sugg);
+        if (cardsSame) return;
+        icons.removeIf(v -> !isStrip(v)); // the cards' icons go with the cards
 
-        recent.sort((x, y) -> Long.compare(installed(y), installed(x)));
+        recent.sort((x, y) -> Long.compare(y.installed, x.installed));
         if (recent.size() > 8) recent = new ArrayList<>(recent.subList(0, 8));
         groups.put("Recently Added", recent);
         Map<String, List<Apps.App>> byCat = new LinkedHashMap<>();
@@ -86,32 +101,7 @@ final class LibraryView extends ScrollView {
         for (Map.Entry<String, List<Apps.App>> e : byCat.entrySet()) if (!e.getValue().isEmpty()) groups.put(e.getKey(), e.getValue());
 
         col.removeAllViews();
-        recentStrip.removeAllViews();
-        LinearLayout col = recentStrip; // the Recent strip below is built into the bottom strip
-        // Recent: one clean row of five icons, no names, sized to the tray it sits in
-        if (false) { // the Usage access option lives in Settings > App drawer instead
-            TextView allow = U.text(l, 12.5f, l.pal.accent, U.MEDIUM);
-            allow.setText("Include apps opened outside Horizon");
-            allow.setPadding(U.dp(10), U.dp(4), U.dp(10), U.dp(2));
-            allow.setOnClickListener(v -> l.startSafely(new android.content.Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)
-                    .setData(android.net.Uri.parse("package:" + l.getPackageName()))));
-            col.addView(allow);
-        }
-        if (!sugg.isEmpty()) {
-            int inner = getWidth() - U.dp(2 * (10 + 8 + 6)); // drawer margins + tray padding + strip padding
-            int per = 5, each = inner / per, icon = Math.min(U.dp(56), Math.round(each * 0.66f));
-            LinearLayout sr = null;
-            for (int k = 0; k < Math.min(10, sugg.size()); k++) {
-                if (k % per == 0) {
-                    sr = new LinearLayout(l);
-                    col.addView(sr, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-                }
-                IconView v = (IconView) big(sugg.get(k), icon);
-                v.showLabel = false;
-                sr.addView(v, new LinearLayout.LayoutParams(each, icon + U.dp(14)));
-            }
-        }
-        col = this.col;
+        LinearLayout col = this.col;
         int gap = U.dp(22);
         int cardW = (getWidth() - col.getPaddingLeft() - col.getPaddingRight() - gap) / 2;
         LinearLayout row = null;
@@ -132,8 +122,28 @@ final class LibraryView extends ScrollView {
         }
     }
 
-    private long installed(Apps.App a) {
-        try { return l.getPackageManager().getPackageInfo(a.pkg, 0).firstInstallTime; } catch (Exception e) { return 0; }
+    private boolean isStrip(View v) {
+        for (View p = v; p != null && p.getParent() instanceof View; p = (View) p.getParent()) if (p == recentStrip) return true;
+        return false;
+    }
+
+    /** Recent: one clean row of five icons (two rows at most), no names, sized to the tray it sits in. */
+    private void buildStrip(List<Apps.App> sugg) {
+        icons.removeIf(this::isStrip);
+        recentStrip.removeAllViews();
+        if (sugg.isEmpty()) return;
+        int inner = getWidth() - U.dp(2 * (10 + 8 + 6)); // drawer margins + tray padding + strip padding
+        int per = 5, each = inner / per, icon = Math.min(U.dp(56), Math.round(each * 0.66f));
+        LinearLayout sr = null;
+        for (int k = 0; k < Math.min(10, sugg.size()); k++) {
+            if (k % per == 0) {
+                sr = new LinearLayout(l);
+                recentStrip.addView(sr, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+            }
+            IconView v = (IconView) big(sugg.get(k), icon);
+            v.showLabel = false;
+            sr.addView(v, new LinearLayout.LayoutParams(each, icon + U.dp(14)));
+        }
     }
 
     private View card(String name, List<Apps.App> apps, int w) {
@@ -183,6 +193,7 @@ final class LibraryView extends ScrollView {
         v.setContentDescription(a.label);
         v.setOnClickListener(x -> l.launchApp(a, x));
         v.setOnLongClickListener(x -> l.onDrawerLongClick((IconView) x));
+        icons.add(v);
         return v;
     }
 

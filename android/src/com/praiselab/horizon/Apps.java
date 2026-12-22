@@ -42,6 +42,8 @@ final class Apps {
         long serial;
         int category;
         boolean system, work;
+        /** First install time, read once here (the App Library's Recently Added sorts by it). */
+        long installed;
     }
 
     final Context ctx;
@@ -100,6 +102,7 @@ final class Apps {
                 a.category = ai.category;
                 a.system = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0 && (ai.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0;
                 a.work = !u.equals(me);
+                try { a.installed = i.getFirstInstallTime(); } catch (Exception ignored) { }
                 all.add(a);
                 byKey.put(a.key, a);
             }
@@ -180,7 +183,10 @@ final class Apps {
         return b;
     }
 
-    void clearIcons() { icons.clear(); }
+    void clearIcons() { icons.clear(); iconGen++; }
+
+    /** Changes whenever the icons are dropped (an app changed, or the look did): views that keep icons rebuild. */
+    int iconGen;
 
     private static final java.util.concurrent.ExecutorService DISK = java.util.concurrent.Executors.newSingleThreadExecutor();
 
