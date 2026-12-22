@@ -309,7 +309,8 @@ final class DragLayer extends FrameLayout {
     void enter(View v, View card, float dy) {
         v.setAlpha(0f);
         v.animate().alpha(1f).setDuration(200).setInterpolator(new DecelerateInterpolator(1.5f)).withLayer().start();
-        if (card != null && card != v) {
+        // dy 0: the card runs its own entrance (the widget picker); a new animation here would cancel it mid-air
+        if (card != null && card != v && dy != 0) {
             card.setTranslationY(card.getTranslationY() + dy);
             card.animate().translationY(card.getTranslationY() - dy).setDuration(260).setInterpolator(new DecelerateInterpolator(2f)).start();
         }
