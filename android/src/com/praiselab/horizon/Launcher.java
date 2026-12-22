@@ -599,8 +599,18 @@ public class Launcher extends Activity implements Workspace.Listener {
     /** (Re)loads the blurred wallpaper copy used by the Spatial look's glass, when it changes. */
     private void loadGlass() {
         java.io.File f = WallpaperView.file(this);
-        if (!f.exists() && copyWallpaper(f)) { prefs.put("parallax", true); onPrefsChanged(); }
-        else if (!f.exists() && prefs.parallax() && !prefs.sp.getBoolean("wallAsked", false)) askForWallpaper();
+        // "Stop using the parallax image" is kept; a photo you picked is kept; a copy of the phone's wallpaper follows it
+        boolean off = prefs.sp.contains("parallaxImage") && !prefs.sp.getBoolean("parallaxImage", true);
+        boolean picked = prefs.sp.contains("wallSource") ? "user".equals(prefs.sp.getString("wallSource", "")) : prefs.sp.getBoolean("parallaxImage", false);
+        int id = -1;
+        try { id = WallpaperManager.getInstance(this).getWallpaperId(WallpaperManager.FLAG_SYSTEM); } catch (Exception ignored) { }
+        boolean had = f.exists();
+        if (!off && !picked && (!had || id != prefs.sp.getInt("wallId", -2)) && copyWallpaper(f)) {
+            prefs.sp.edit().putString("wallSource", "auto").putInt("wallId", id).apply();
+            if (!had) { prefs.put("parallax", true); onPrefsChanged(); }
+            else wallpaper.load(prefs.parallax()); // the phone's wallpaper changed: Home shows the new one
+        }
+        else if (!f.exists() && !off && prefs.parallax() && !prefs.sp.getBoolean("wallAsked", false)) askForWallpaper();
         long st = f.exists() ? f.lastModified() : 0;
         if (st == glassStamp) return;
         glassStamp = st;
@@ -1979,7 +1989,15 @@ public class Launcher extends Activity implements Workspace.Listener {
     private void deleteItem(Item i) {
         if (i.type == Item.WIDGET && i.widgetId >= 0) { try { host.deleteAppWidgetId(i.widgetId); } catch (Exception ignored) { } }
         if (i.type == Item.STACK) for (Item c : store.children(i.id)) if (c.widgetId >= 0) { try { host.deleteAppWidgetId(c.widgetId); } catch (Exception ignored) { } }
+        boolean glanceGone = i.type == Item.GLANCE;
+        if (i.type == Item.STACK) for (Item c : store.children(i.id)) if (c.type == Item.GLANCE) glanceGone = true;
         store.remove(i);
+        // the Horizon Now card removed in any way (dragged to Remove, inside a stack) stays removed: the setting follows
+        if (glanceGone) {
+            boolean left = false;
+            for (Item k : store.items) if (k.type == Item.GLANCE) left = true;
+            if (!left) prefs.sp.edit().putBoolean("glance", false).apply();
+        }
     }
 
     /** Re-ranks a folder after a change; a folder left with one app turns back into that app. */
@@ -2422,15 +2440,16 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (!knownTown.isEmpty()) glance.setPlace(knownTown); // remembered across restarts
         if (!force && System.currentTimeMillis() - wxAt < 30 * 60_000L) return;
         wxAt = System.currentTimeMillis();
+        handler.removeCallbacks(weatherRetry);
         if (cloud == null) cloud = new Cloud(this);
         String unit = "F".equals(prefs.units()) ? "fahrenheit" : "celsius";
         cloud.locate(fix -> {
-            if (fix == null) return;
+            if (fix == null) { runOnUiThread(this::weatherFailed); return; }
             String u = String.format(java.util.Locale.ROOT,
                     "https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto&temperature_unit=%s",
                     fix[0], fix[1], unit);
             cloud.fetchText(u, (ok, body) -> runOnUiThread(() -> {
-                if (!ok) return;
+                if (!ok) { weatherFailed(); return; }
                 try {
                     org.json.JSONObject c = new org.json.JSONObject(body).getJSONObject("current");
                     int code = c.optInt("weather_code"), t = (int) Math.round(c.optDouble("temperature_2m"));
@@ -2448,14 +2467,24 @@ public class Launcher extends Activity implements Workspace.Listener {
                         hl = "  H:" + Math.round(d.getJSONArray("temperature_2m_max").getDouble(0)) + "°  L:" + Math.round(d.getJSONArray("temperature_2m_min").getDouble(0)) + "°";
                     wxDetail = condition(code, day) + hl;
                     if (glance != null) { glance.setWeather(wxText, wxGlyph, false); glance.setWeatherDetail(wxDetail); }
-                } catch (Exception ignored) { }
+                } catch (Exception e) { weatherFailed(); }
             }));
         }, place -> {
-            if (place == null) return;
-            prefs.sp.edit().putString("wxPlace", String.valueOf(place)).apply();
-            if (glance != null) runOnUiThread(() -> glance.setPlace(String.valueOf(place)));
+            String town = place == null ? "" : String.valueOf(place).trim();
+            if (town.isEmpty()) return; // no name for this spot: keep the town we know
+            prefs.sp.edit().putString("wxPlace", town).apply();
+            if (glance != null) runOnUiThread(() -> glance.setPlace(town));
         });
     }
+
+    /** No weather this time (no fix, offline, a bad answer): try again in about a minute, while Home is on screen. */
+    private void weatherFailed() {
+        wxAt = System.currentTimeMillis() - 29 * 60_000L;
+        handler.removeCallbacks(weatherRetry);
+        handler.postDelayed(weatherRetry, 61_000L);
+    }
+
+    private final Runnable weatherRetry = () -> { if (resumedNow) refreshWeather(false); };
 
     private String wxDetail;
 

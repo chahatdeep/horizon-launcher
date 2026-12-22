@@ -665,7 +665,8 @@ function normEvents(days = 8){
     .sort((a,b)=> (Math.max(a.s,today)-Math.max(b.s,today)) || (b.allDay-a.allDay) || (a.s-b.s));
 }
 function dayLabel(ms){
-  const diff=Math.floor((ms-todayStart())/864e5);
+  // whole days between the starts of the two days: a day is 23 or 25 hours long when the clocks change
+  const d=new Date(ms), diff=Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime()-todayStart())/864e5);
   if(diff<=0) return 'Today'; if(diff===1) return 'Tomorrow';
   return new Date(ms).toLocaleDateString([], {weekday:'short', month:'short', day:'numeric'});
 }
@@ -687,7 +688,7 @@ function renderAgenda(){
     const nx = list.find(e => !e.allDay) || list[0];
     const more = list.filter(e => e !== nx && Math.max(e.s, today) < today + 864e5).length;
     const meta = [e => e.allDay ? '' : `${tfmt(e.s)} to ${tfmt(e.en)}`, e => e.loc].map(f => f(nx)).filter(Boolean).map(esc).join(' · ');
-    box.innerHTML = `<button class="big-next" data-ev="${nx.id}"><span class="when">${whenLabel(nx)}</span><span class="what">${esc(nx.title||'(No title)')}</span>${meta?`<span class="m">${meta}</span>`:''}</button>`
+    box.innerHTML = `<button class="big-next" data-ev="${nx.id}" data-b="${nx.begin||0}" data-e="${nx.end||0}"><span class="when">${whenLabel(nx)}</span><span class="what">${esc(nx.title||'(No title)')}</span>${meta?`<span class="m">${meta}</span>`:''}</button>`
       + (more ? `<p class="more">and ${more} more today</p>` : '');
     return;
   }
@@ -699,7 +700,7 @@ function renderAgenda(){
     const live = !e.allDay && e.s<=now && e.en>now;
     const tm = e.allDay ? 'All day' : live ? `until ${tfmt(e.en)}` : tfmt(e.s);
     const meta = [e.allDay ? '' : `${tfmt(e.s)} to ${tfmt(e.en)}`, e.loc].filter(Boolean).join(' · ');
-    html += `<button class="ev${live?' now':''}" data-ev="${e.id}" style="--c:${hex(e.color)}"><span class="dot"></span><span class="tx"><span class="t">${live?'<span class="pill">Now</span>':''}${esc(e.title||'(No title)')}</span>${meta?`<span class="m">${esc(meta)}</span>`:''}</span><span class="tm">${tm}</span></button>`;
+    html += `<button class="ev${live?' now':''}" data-ev="${e.id}" data-b="${e.begin||0}" data-e="${e.end||0}" style="--c:${hex(e.color)}"><span class="dot"></span><span class="tx"><span class="t">${live?'<span class="pill">Now</span>':''}${esc(e.title||'(No title)')}</span>${meta?`<span class="m">${esc(meta)}</span>`:''}</span><span class="tm">${tm}</span></button>`;
   }
   if(sz==='standard' && list.length>5) html += `<button class="act" id="agMore" style="margin-top:4px">${agendaAll?'Show less':`Show all ${list.length}`}</button>`;
   if(sz==='detailed' && list.length>cap) html += `<p class="more">+${list.length-cap} more in the next 14 days</p>`;
@@ -1193,28 +1194,34 @@ function renderWeather(w, state){
     return;
   }
   const d = w.data, c = d.current, u = '°', sz = size('weather');
-  const hi = Math.round(d.daily.temperature_2m_max[0]), lo = Math.round(d.daily.temperature_2m_min[0]);
-  const place = `${esc(w.place || 'My location')}${w.sample?' · sample forecast':''}${state==='loading'?' · updating…':''}`;
+  // the forecast's own clock (its place's time zone): today's row and the next hours are found by date, so an older
+  // forecast never passes yesterday off as today
+  const off = d.utc_offset_seconds != null ? d.utc_offset_seconds * 1000 : -new Date().getTimezoneOffset() * 60e3;
+  const nowLoc = new Date(Date.now() + off).toISOString(), today = nowLoc.slice(0,10), nowKey = nowLoc.slice(0,13);
+  let di = d.daily.time ? d.daily.time.indexOf(today) : 0; if(di < 0) di = d.daily.time && today > d.daily.time[0] ? d.daily.time.length - 1 : 0;
+  const hi = Math.round(d.daily.temperature_2m_max[di]), lo = Math.round(d.daily.temperature_2m_min[di]);
+  const old = !w.sample && Date.now() - w.at > 3600e3 ? ` · as of ${new Date(w.at).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})}` : '';
+  const place = `${esc(w.place || 'My location')}${w.sample?' · sample forecast':''}${old}${state==='loading'?' · updating…':''}`;
   if(sz==='compact'){ // one row
     box.innerHTML = `<div class="wxrow"><div class="wi">${wxIcon(c.weather_code, c.is_day)}</div><span class="t">${Math.round(c.temperature_2m)}${u}</span>
       <div class="c"><b>${WX_NAMES[c.weather_code]||''}</b>H ${hi}${u} L ${lo}${u} · ${place}</div>${cardMenuBtn('weather')}</div>`;
     return;
   }
-  const nowKey = (c.time||'').slice(0,13); let i0 = d.hourly.time.findIndex(t=>t.slice(0,13)===nowKey); i0 = i0<0 ? 0 : i0+1;
+  let i0 = d.hourly.time.findIndex(t=>t.slice(0,13) > nowKey); if(i0 < 0) i0 = d.hourly.time.length; // the hours still to come
   const hrs = [...Array(sz==='detailed' ? 12 : 6)].map((_,k)=>i0+k).filter(k=>k<d.hourly.time.length);
   const hlabel = t => { const h=+t.slice(11,13); return (h%12||12) + (h<12?' AM':' PM') };
   const clock = t => t ? `${(+t.slice(11,13))%12||12}:${t.slice(14,16)} ${+t.slice(11,13)<12?'AM':'PM'}` : '';
   const compass = deg => ['N','NE','E','SE','S','SW','W','NW'][Math.round(((deg||0)%360)/45)%8];
-  const rain = d.daily.precipitation_probability_max[0]??0;
+  const rain = d.daily.precipitation_probability_max[di]??0;
   let extra = '';
   if(sz==='detailed'){
     const st = [['Feels like', `${Math.round(c.apparent_temperature)}${u}`], ['Rain', `${rain}%`]];
     if(c.wind_speed_10m!=null) st.push(['Wind', `${Math.round(c.wind_speed_10m)} ${prefs.units==='F'?'mph':'km/h'} ${compass(c.wind_direction_10m)}`]);
     if(c.relative_humidity_2m!=null) st.push(['Humidity', `${Math.round(c.relative_humidity_2m)}%`]);
-    if(d.daily.sunrise) st.push(['Sunrise', clock(d.daily.sunrise[0])], ['Sunset', clock(d.daily.sunset[0])]);
+    if(d.daily.sunrise && d.daily.sunrise[di]) st.push(['Sunrise', clock(d.daily.sunrise[di])], ['Sunset', clock(d.daily.sunset[di])]);
     extra += `<div class="wxstats">${st.map(([a,b])=>`<div>${a}<b>${b}</b></div>`).join('')}</div>`;
-    if(d.daily.weather_code && d.daily.time) extra += `<div class="days">${d.daily.time.map((t,i)=>{ const [y,m,dd]=t.split('-').map(Number);
-      const name = i===0 ? 'Today' : new Date(y,m-1,dd).toLocaleDateString([], {weekday:'short'});
+    if(d.daily.weather_code && d.daily.time) extra += `<div class="days">${d.daily.time.map((t,i)=>{ if(i < di) return ''; const [y,m,dd]=t.split('-').map(Number);
+      const name = i===di ? 'Today' : new Date(y,m-1,dd).toLocaleDateString([], {weekday:'short'});
       return `<div class="day"><span>${name}</span>${wxIcon(d.daily.weather_code[i], 1)}<span class="rp">${(d.daily.precipitation_probability_max[i]??0) ? (d.daily.precipitation_probability_max[i])+'% rain' : ''}</span><span class="hl">${Math.round(d.daily.temperature_2m_min[i])}${u}<b>${Math.round(d.daily.temperature_2m_max[i])}${u}</b></span></div>` }).join('')}</div>`;
   }
   const metaLine = sz==='detailed' ? `H ${hi}${u} L ${lo}${u}` : `Feels ${Math.round(c.apparent_temperature)}${u} · H ${hi}${u} L ${lo}${u} · Rain ${rain}%`;
@@ -1233,7 +1240,7 @@ function renderNowNext(){
   if(!e){ box.innerHTML = `<div class="big-next"><span class="when">Free</span><span class="what">No more meetings in the next 7 days</span></div>`; return }
   const mins = Math.round((e.s-now)/60e3);
   const when = e.s<=now ? `Now · until ${tfmt(e.en)}` : mins<60 ? `In ${mins} min` : dayLabel(e.s)==='Today' ? `Today at ${tfmt(e.s)}` : `${dayLabel(e.s)} at ${tfmt(e.s)}`;
-  box.innerHTML = `<button class="big-next" data-ev="${e.id}"><span class="when">${when}</span><span class="what">${esc(e.title||'(No title)')}</span><span class="m">${tfmt(e.s)} to ${tfmt(e.en)}${e.loc?' · '+esc(e.loc):''}</span></button>`;
+  box.innerHTML = `<button class="big-next" data-ev="${e.id}" data-b="${e.begin||0}" data-e="${e.end||0}"><span class="when">${when}</span><span class="what">${esc(e.title||'(No title)')}</span><span class="m">${tfmt(e.s)} to ${tfmt(e.en)}${e.loc?' · '+esc(e.loc):''}</span></button>`;
 }
 function greet(){ const h=new Date().getHours(); return h<5?'Good night':h<12?'Good morning':h<17?'Good afternoon':'Good evening' }
 function enterNow(){
@@ -1423,7 +1430,8 @@ document.addEventListener('click', e=>{
   if(ev){
     const id = ev.dataset.ev;
     if(id.startsWith('ms')){ const m = MSEVENTS.find(x=>x.id===id); (N && m && m.url) ? N.openUrl(m.url) : toast('On the phone this opens the event in Outlook'); return }
-    N ? N.openEvent(id) : toast('On the phone this opens the event in your calendar');
+    // this occurrence of a repeating event, not its first
+    N ? (N.openEventAt ? N.openEventAt(id, ev.dataset.b || '0', ev.dataset.e || '0') : N.openEvent(id)) : toast('On the phone this opens the event in your calendar');
   }
 });
 
@@ -1532,7 +1540,7 @@ function renderSearch(){
   const web = () => { N ? N.webSearch(v) : toast(`On the phone this searches the web for “${v}”`); clearSearch() };
   let html='';
   if(apps.length) html += `<div class="rl">Apps</div><div class="agrid" style="margin-bottom:8px">${apps.map(appBtn).join('')}</div>`;
-  if(evs.length) html += `<div class="rl">Calendar</div>` + evs.map(e=>`<button class="rrow" data-ev="${e.id}"><span class="g" style="background:${hex(e.color)}33"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16"/></svg></span><span>${esc(e.title)}<small>${dayLabel(Math.max(e.s,todayStart()))}${e.allDay?'':' · '+tfmt(e.s)}</small></span></button>`).join('');
+  if(evs.length) html += `<div class="rl">Calendar</div>` + evs.map(e=>`<button class="rrow" data-ev="${e.id}" data-b="${e.begin||0}" data-e="${e.end||0}"><span class="g" style="background:${hex(e.color)}33"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16"/></svg></span><span>${esc(e.title)}<small>${dayLabel(Math.max(e.s,todayStart()))}${e.allDay?'':' · '+tfmt(e.s)}</small></span></button>`).join('');
   if(tks.length) html += `<div class="rl">Tasks</div>` + tks.map(t=>`<div class="rrow"><span class="g"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/></svg></span><span>${esc(t.t)}</span></div>`).join('');
   html += `<div class="rl">Web</div><button class="rrow${apps.length?'':' top'}" id="webGo"><span class="g"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.3-4.3"/></svg></span><span>Search the web for “${esc(v)}”</span></button>`;
   resIn.innerHTML = html; res.hidden=false;

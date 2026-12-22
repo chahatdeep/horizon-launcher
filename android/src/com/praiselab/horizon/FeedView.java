@@ -502,8 +502,17 @@ final class FeedView extends FrameLayout {
         }
 
         @JavascriptInterface
-        public void openEvent(String id) {
-            act.startSafely(new Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, Long.parseLong(id))));
+        public void openEvent(String id) { openEventAt(id, "0", "0"); }
+
+        /** Opens the occurrence that was tapped: a repeating event otherwise opens on its first date. */
+        @JavascriptInterface
+        public void openEventAt(String id, String begin, String end) {
+            long b, e, eid;
+            try { eid = Long.parseLong(id); b = Long.parseLong(begin); e = Long.parseLong(end); } catch (NumberFormatException x) { return; }
+            Intent i = new Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eid));
+            if (b > 0) i.putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, b);
+            if (e > 0) i.putExtra(CalendarContract.EXTRA_EVENT_END_TIME, e);
+            act.startSafely(i);
         }
 
         @JavascriptInterface

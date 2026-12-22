@@ -73,16 +73,28 @@ final class Media {
         MediaController m = current;
         String before = title(m);
         if (m != null) { if (forward) m.getTransportControls().skipToNext(); else m.getTransportControls().skipToPrevious(); }
+        // Previous has no fallback: an unchanged title is the song starting over, as the player meant (a media key
+        // on top went back one more). Next falls back to the media key only when the player is idle on the same song.
+        if (!forward) return;
         main.postDelayed(() -> {
             MediaController now = current;
             if (m != null && before != null && !before.equals(title(now))) return;
-            int key = forward ? android.view.KeyEvent.KEYCODE_MEDIA_NEXT : android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS;
+            if (busy(now)) return; // still loading the next one: a second skip would jump past it
+            int key = android.view.KeyEvent.KEYCODE_MEDIA_NEXT;
             if (now != null) {
                 now.dispatchMediaButtonEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, key));
                 now.dispatchMediaButtonEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, key));
-                if (forward) main.postDelayed(() -> radioIfStuck(l, before), 900);
+                main.postDelayed(() -> radioIfStuck(l, before), 900);
             }
-        }, 500);
+        }, 1500);
+    }
+
+    private static boolean busy(MediaController m) {
+        PlaybackState s = m != null ? m.getPlaybackState() : null;
+        if (s == null) return false;
+        int st = s.getState();
+        return st == PlaybackState.STATE_BUFFERING || st == PlaybackState.STATE_CONNECTING
+                || st == PlaybackState.STATE_SKIPPING_TO_NEXT || st == PlaybackState.STATE_SKIPPING_TO_QUEUE_ITEM;
     }
 
     private static String title(MediaController m) {

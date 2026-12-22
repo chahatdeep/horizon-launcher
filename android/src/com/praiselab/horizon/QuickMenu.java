@@ -348,6 +348,12 @@ final class QuickMenu extends FrameLayout {
         boolean on = nm.getCurrentInterruptionFilter() > NotificationManager.INTERRUPTION_FILTER_ALL;
         nm.setInterruptionFilter(on ? NotificationManager.INTERRUPTION_FILTER_ALL : NotificationManager.INTERRUPTION_FILTER_PRIORITY);
         build();
+        // Android 15 lets an app end only the Do Not Disturb it started; one you or a schedule turned on stays on
+        if (on) new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            if (nm.getCurrentInterruptionFilter() <= NotificationManager.INTERRUPTION_FILTER_ALL) return;
+            U.toast(l, "Do Not Disturb was turned on outside Horizon. Turn it off here.");
+            open(new Intent(Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS));
+        }, 400);
     }
 
     // a long swipe up anywhere on the menu closes it (when there is nothing more to scroll)

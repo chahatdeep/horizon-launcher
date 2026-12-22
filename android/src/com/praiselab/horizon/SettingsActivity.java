@@ -466,7 +466,7 @@ public class SettingsActivity extends Activity {
             android.graphics.drawable.Drawable d = android.app.WallpaperManager.getInstance(this).getDrawable();
             if (d == null) throw new SecurityException();
             int w = Math.max(1, d.getIntrinsicWidth()), h = Math.max(1, d.getIntrinsicHeight());
-            save(U.bitmap(d, w, h));
+            save(U.bitmap(d, w, h), true);
         } catch (Throwable e) {
             new AlertDialog.Builder(this, pal.dark ? android.R.style.Theme_DeviceDefault_Dialog_Alert : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
                     .setTitle("Allow Horizon to read your wallpaper")
@@ -498,20 +498,24 @@ public class SettingsActivity extends Activity {
         }
         if (req != REQ_PICK) return;
         try (java.io.InputStream in = getContentResolver().openInputStream(data.getData())) {
-            save(android.graphics.BitmapFactory.decodeStream(in));
+            save(android.graphics.BitmapFactory.decodeStream(in), false);
         } catch (Exception e) {
             U.toast(this, "Couldn't open that image");
         }
     }
 
     /** Stores a screen-sized-plus copy so the launcher can draw and move it smoothly. */
-    private void save(android.graphics.Bitmap b) {
+    /** phone: the copy is of the phone's own wallpaper, so Home copies it again when that changes; else your photo stays. */
+    private void save(android.graphics.Bitmap b, boolean phone) {
         if (b == null) { U.toast(this, "Couldn't read that image"); return; }
         android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
         float s = Math.min(1f, Math.max(dm.widthPixels * 1.3f / b.getWidth(), dm.heightPixels * 1.3f / b.getHeight()));
         android.graphics.Bitmap out = s < 1f ? android.graphics.Bitmap.createScaledBitmap(b, Math.round(b.getWidth() * s), Math.round(b.getHeight() * s), true) : b;
         try (java.io.FileOutputStream fo = new java.io.FileOutputStream(WallpaperView.file(this))) {
             out.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, fo);
+            int id = -1;
+            try { id = android.app.WallpaperManager.getInstance(this).getWallpaperId(android.app.WallpaperManager.FLAG_SYSTEM); } catch (Exception ignored) { }
+            prefs.sp.edit().putString("wallSource", phone ? "auto" : "user").putInt("wallId", id).apply();
             prefs.put("parallaxImage", true);
             prefs.put("parallax", true);
             U.toast(this, "Parallax image set");
