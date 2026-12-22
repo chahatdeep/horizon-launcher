@@ -37,6 +37,19 @@ class HoldFrame extends FrameLayout {
         }
     }
 
+    /** Stops a pending long-press: the touch now belongs to something else (a slider, a swipe through a stack). */
+    protected void cancelHold() { removeCallbacks(hold); }
+
+    /**
+     * A child that takes the touch (a seek bar) stops this frame from seeing the rest of it, so the hold timer
+     * would fire with the finger on the slider or already lifted: cancel it here.
+     */
+    @Override
+    public void requestDisallowInterceptTouchEvent(boolean disallow) {
+        if (disallow) cancelHold();
+        super.requestDisallowInterceptTouchEvent(disallow);
+    }
+
     @Override
     public boolean onInterceptTouchEvent(MotionEvent e) {
         track(e);

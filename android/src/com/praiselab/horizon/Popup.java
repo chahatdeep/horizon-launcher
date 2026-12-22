@@ -79,6 +79,7 @@ final class Popup extends LinearLayout {
         setElevation(U.dp(10));
         setPadding(U.dp(6), U.dp(6), U.dp(6), U.dp(6));
         setMinimumWidth(U.dp(236));
+        setClickable(true); // a tap on a label, divider or the padding stays in the menu instead of reaching what is under it
     }
 
     /** Small / Medium / Wide / Large, like Windows Phone tiles. */

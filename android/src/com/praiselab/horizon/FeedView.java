@@ -404,6 +404,9 @@ final class FeedView extends FrameLayout {
         return "rgba(" + Color.red(c) + "," + Color.green(c) + "," + Color.blue(c) + "," + (Color.alpha(c) / 255f) + ")";
     }
 
+    /** Home was pressed: a sheet open on the page closes (the page keeps its place). */
+    void closeSheet() { js("window.hz&&hz.closeSheet&&hz.closeSheet()"); }
+
     void back(ValueCallback<String> cb) {
         if (web == null) cb.onReceiveValue("0");
         else web.evaluateJavascript("window.hz?hz.back():0", cb);

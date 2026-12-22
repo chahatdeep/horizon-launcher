@@ -145,6 +145,7 @@ final class StackView extends HoldFrame {
 
     private void startSwipe(MotionEvent e) {
         swiping = true;
+        cancelHold(); // a swipe between cards is not a long-press
         removeCallbacks(hideDots);
         animateDots(1f);
         getParent().requestDisallowInterceptTouchEvent(true);

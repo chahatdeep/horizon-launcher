@@ -1,6 +1,5 @@
 package com.praiselab.horizon;
 
-import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.Intent;
 import android.text.Editable;
@@ -41,7 +40,6 @@ final class AllAppsView extends FrameLayout {
     private final Adapter adapter = new Adapter();
     private List<Apps.App> shown = new ArrayList<>();
     private float progress;
-    private ValueAnimator anim;
     private final int slop;
     private float dy0, dx0;
     private boolean closing;
@@ -155,11 +153,13 @@ final class AllAppsView extends FrameLayout {
         foundScroll.setVerticalScrollBarEnabled(false);
         foundScroll.setOverScrollMode(OVER_SCROLL_NEVER);
         foundScroll.addView(found, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        foundScroll.setOnScrollChangeListener((v, x, y, ox, oy) -> { if (Math.abs(y - oy) > U.dp(4)) hideKeyboard(); });
+        // only your own scrolling puts the keyboard away, not the jump back to the top as you type
+        foundScroll.setOnScrollChangeListener((v, x, y, ox, oy) -> { if (!resetting && Math.abs(y - oy) > U.dp(4)) hideKeyboard(); });
         foundScroll.setVisibility(GONE);
         col.addView(foundScroll, col.indexOfChild(grid) + 1, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
 
-        search.setOnFocusChangeListener((v, has) -> showSuggestions(query()));
+        // the rows already shown for what you typed stay put (rebuilding them here made them jump)
+        search.setOnFocusChangeListener((v, has) -> { if (query().isEmpty()) showSuggestions(""); });
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
@@ -167,6 +167,8 @@ final class AllAppsView extends FrameLayout {
         });
         search.setOnEditorActionListener((v, id, ev) -> {
             if (id == EditorInfo.IME_ACTION_SEARCH || (ev != null && ev.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
+                removeCallbacks(refilter);
+                filter(); // typed in the last moment: launch from what's in the box, not the list of a moment ago
                 if (!shown.isEmpty() && query().length() > 0) l.launchApp(shown.get(0), grid.getChildCount() > 0 ? grid.getChildAt(0) : this);
                 else if (query().length() > 0) l.webSearch(query());
                 else return true;
@@ -273,11 +275,8 @@ final class AllAppsView extends FrameLayout {
         removeCallbacks(fetchSuggest);
         suggestFor = q;
         suggest.removeAllViews();
-        if (q.isEmpty()) {
-            // tapped into an empty box: your recent searches, like Google
-            if (search.hasFocus()) { int n = 0; for (String h : l.searchHistory()) { if (n++ >= 8) break; suggest.addView(suggestRow(h, true)); } }
-            return;
-        }
+        // an empty box shows the App Library, not a list of past searches; they come back as you type (below)
+        if (q.isEmpty()) return;
         String lq = q.toLowerCase(Locale.ROOT);
         int n = 0;
         for (String h : l.searchHistory()) {
@@ -643,6 +642,7 @@ final class AllAppsView extends FrameLayout {
     private LinearLayout tray;
     private boolean claudeSet;
     private final Runnable refilter = this::filter;
+    private boolean resetting;
 
     void filter() {
         if (!claudeSet && !l.apps.all.isEmpty()) { // the Claude icon is ready once apps have loaded
@@ -677,7 +677,7 @@ final class AllAppsView extends FrameLayout {
         showSuggestions(query());
         layoutForSearch(!q.isEmpty());
         if (!q.isEmpty()) grid.post(() -> layoutForSearch(!query().isEmpty())); // once the icons have their real height
-        if (!q.isEmpty()) foundScroll.scrollTo(0, 0);
+        if (!q.isEmpty()) { resetting = true; foundScroll.scrollTo(0, 0); resetting = false; }
         empty.setVisibility(!q.isEmpty() && shown.isEmpty() ? VISIBLE : GONE);
         empty.setText("No apps match “" + query() + "”");
         grid.setFastScrollEnabled(q.isEmpty() && category == null);
@@ -692,7 +692,7 @@ final class AllAppsView extends FrameLayout {
     boolean isOpen() { return progress > 0.5f; }
 
     void prepare() {
-        if (anim != null) anim.cancel();
+        spring.cancel(); // a pull caught mid-close starts from where the drawer is
         if (progress == 0f) filter();
         setVisibility(VISIBLE);
         setTranslationY(getHeight() > 0 ? getHeight() : l.root.getHeight());
@@ -724,12 +724,11 @@ final class AllAppsView extends FrameLayout {
     private final Spring spring = new Spring(420f, 0.88f, 0.0004f); // drawer heights: under a pixel
 
     void animateTo(float target, float velocity) {
-        if (anim != null) anim.cancel();
         if (target > 0f) setVisibility(VISIBLE);
         spring.start(progress, target, velocity, v -> setProgress(U.clamp(v, 0f, 1.02f) > 1f ? 1f : Math.max(0f, v)), () -> {
             setProgress(target);
             performHapticFeedback(android.view.HapticFeedbackConstants.GESTURE_END);
-            if (target == 0f) { hideKeyboard(); list = false; category = null; search.setText(""); grid.setSelection(0); library.scrollTo(0, 0); }
+            if (target == 0f) resetClosed();
             if (target == 1f && l.prefs.drawerKeyboard() && !search.hasFocus()) focusSearch();
         });
     }
@@ -749,6 +748,22 @@ final class AllAppsView extends FrameLayout {
     }
 
     void close() { hideKeyboard(); animateTo(0f); }
+
+    /** Closes at once (an app is opening over it), with the same reset as a normal close: the next open starts fresh. */
+    void closeNow() {
+        spring.cancel();
+        setProgress(0f);
+        resetClosed();
+    }
+
+    private void resetClosed() {
+        hideKeyboard();
+        list = false;
+        category = null;
+        search.setText("");
+        grid.setSelection(0);
+        library.scrollTo(0, 0);
+    }
 
     private void hideKeyboard() {
         InputMethodManager imm = getContext().getSystemService(InputMethodManager.class);
@@ -776,10 +791,14 @@ final class AllAppsView extends FrameLayout {
                 track(e);
                 float dy = e.getRawY() - dy0, dx = e.getRawX() - dx0;
                 View lst = library.getVisibility() == VISIBLE ? library : grid;
-                boolean atTop = !lst.canScrollVertically(-1) || e.getY() < lst.getTop();
+                // searching: the results scroll below the matching apps, and both must be at their top
+                boolean atTop = foundScroll != null && foundScroll.getVisibility() == VISIBLE
+                        ? !foundScroll.canScrollVertically(-1) && !grid.canScrollVertically(-1)
+                        : !lst.canScrollVertically(-1) || e.getY() < lst.getTop();
                 // a thumb from either side sweeps in an arc, so a fairly diagonal pull down still counts
                 if (dy > slop && dy > Math.abs(dx) * 0.8f && atTop) {
                     closing = true;
+                    spring.cancel();
                     if (vt == null) { vt = VelocityTracker.obtain(); track(e); }
                     dy0 = e.getRawY(); // the drawer follows from here, so it doesn't jump by the slop
                     hideKeyboard();

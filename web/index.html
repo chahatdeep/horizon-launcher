@@ -1470,6 +1470,7 @@ hz.back = () => {
   if(!FEED && page!=='today'){ show('today'); return 1 }
   return 0;
 };
+hz.closeSheet = () => { if(!wrap.hidden) closeSheet() };
 hz.goHome = () => { closeSheet(); clearSearch(); if(!FEED && page!=='today') show('today'); else scrollTo({top:0, behavior: reduce?'auto':'smooth'}) };
 hz.refresh = () => { if(!FEED){ loadApps(); ensurePins(); renderPins() } loadEvents(); loadMs(); renderAgenda(); renderTasks(); syncMs(false);
   if(page==='apps') renderAppList(); if(FEED || page==='now') enterNow(); if(!FEED) tick() };

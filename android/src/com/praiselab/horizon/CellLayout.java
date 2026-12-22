@@ -101,11 +101,13 @@ final class CellLayout extends ViewGroup {
                 if (visible <= 0) { if (fitFor != 0) { fitFor = 0; post(this::requestLayout); } visible = 0; }
                 else {
                     fitFor = visible;
-                    int avail = visible - getPaddingTop() - getPaddingBottom() - panelH;
+                    // the rows fill the screen; an open folder adds its own height below its row, and Home then
+                    // scrolls to show it (taking it out of the rows' room squeezed the lower rows under the dock)
+                    int avail = visible - getPaddingTop() - getPaddingBottom();
                     int fit = Math.max(1, avail / cellH);
                     // share the leftover height between rows, so the last row sits right above the dock
-                    if (panel == null) cellH = Math.max(cellH, avail / fit);
-                    if (panel == null) fitRows = fit;
+                    cellH = Math.max(cellH, avail / fit);
+                    fitRows = fit;
                     // Home never scrolls: nothing may sit below the screen
                     rows = fit;
                     if (maxRow > fit && panel == null && !expand && onOverflow != null) post(onOverflow);

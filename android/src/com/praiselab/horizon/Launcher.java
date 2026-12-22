@@ -494,7 +494,8 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (Intent.ACTION_MAIN.equals(intent.getAction()) && intent.hasCategory(Intent.CATEGORY_HOME)) {
             if (gfeed != null) gfeed.close();
             boolean alreadyHome = hasWindowFocus();
-            if (!closeOverlays(alreadyHome) && alreadyHome) {
+            if (feed != null) feed.closeSheet(); // a sheet left open on the left page doesn't wait there for you
+            if (!closeAllOverlays(alreadyHome) && alreadyHome) {
                 if (workspace.current != homeIndex()) workspace.snapTo(homeIndex());
                 else homeScroll.smoothScrollTo(0, 0);
             } else if (!alreadyHome && feed != null && workspace.current == 0) {
@@ -515,6 +516,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     @Override
     public void onBackPressed() {
         if (root.state != DragLayer.IDLE) return;
+        if (root.popup != null || root.resize != null) { closeOverlays(true); return; } // the menu first, then the category under it
         if (allApps.progress() > 0f && allApps.back()) return;
         if (closeOverlays(true)) return;
         if (inlineFolder != null) { closeInlineFolder(); return; }
@@ -527,6 +529,13 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (!isDefaultHome()) super.onBackPressed();
     }
 
+    /** Home closes every open layer (a menu over the drawer, the drawer, ...), not only the top one. */
+    private boolean closeAllOverlays(boolean animate) {
+        boolean any = false;
+        for (int k = 0; k < 8 && closeOverlays(animate); k++) any = true;
+        return any;
+    }
+
     /** Closes the topmost open layer; returns true if anything was open. */
     private boolean closeOverlays(boolean animate) {
         if (root.popup != null) { root.closePopup(animate); return true; }
@@ -534,7 +543,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (quick != null) { closeQuickMenu(animate); return true; }
         if (sheet != null) { closeSheet(animate); return true; }
         if (folder != null) { closeFolder(animate); return true; }
-        if (allApps.progress() > 0f) { if (animate) allApps.close(); else allApps.setProgress(0f); return true; }
+        if (allApps.progress() > 0f) { if (animate) allApps.close(); else allApps.closeNow(); return true; }
         return false;
     }
 
@@ -800,12 +809,12 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (q != null && !q.isEmpty()) {
             Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, q).setPackage(CLAUDE)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            if (i.resolveActivity(getPackageManager()) != null) { startSafely(i); allApps.setProgress(0f); return; }
+            if (i.resolveActivity(getPackageManager()) != null) { startSafely(i); allApps.closeNow(); return; }
         }
         launchApp(c, searchBar);
     }
 
-    void openAssistantPublic() { openAssistant(); allApps.setProgress(0f); }
+    void openAssistantPublic() { openAssistant(); allApps.closeNow(); }
 
     private void openAssistant() {
         Intent i = new Intent(Intent.ACTION_ASSIST).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -1458,7 +1467,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         try {
             la.startMainActivity(a.cn, a.user, screenRect(v), launchOptions(v));
             Usage.count(this, a.key);
-            if (allApps.progress() > 0f) handler.postDelayed(() -> allApps.setProgress(0f), 400);
+            if (allApps.progress() > 0f) handler.postDelayed(() -> allApps.closeNow(), 400);
             if (folder != null) handler.postDelayed(this::closeFolder, 300);
         } catch (Exception e) {
             U.toast(this, "Couldn't open " + a.label);
@@ -1486,7 +1495,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (apps.first(GoogleFeed.GSA) != null) i.setPackage(GoogleFeed.GSA);
         if (i.resolveActivity(getPackageManager()) == null) i.setPackage(null);
         startSafely(i);
-        handler.postDelayed(() -> allApps.setProgress(0f), 400);
+        handler.postDelayed(() -> allApps.closeNow(), 400);
     }
 
     /** Searches you've sent to the web, newest first (kept on the phone, up to 50). */
@@ -1514,7 +1523,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (i.resolveActivity(getPackageManager()) == null)
             i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(q)));
         startSafely(i);
-        handler.postDelayed(() -> allApps.setProgress(0f), 400);
+        handler.postDelayed(() -> allApps.closeNow(), 400);
     }
 
     private void voiceSearch() {
@@ -2226,10 +2235,21 @@ public class Launcher extends Activity implements Workspace.Listener {
         inlinePanel = new FolderPanel(this, f);
         inlineFolder = f;
         home.setPanel(inlinePanel, f.y + f.spanY);
-        homeScroll.post(() -> {
-            int top = inlinePanel.getTop(), bot = inlinePanel.getBottom(), vis = homeScroll.getHeight() - bottom.getHeight();
-            int y = homeScroll.getScrollY();
-            if (bot > y + vis) homeScroll.smoothScrollTo(0, Math.min(top - U.dp(80), bot - vis + U.dp(16)));
+        final View panel = inlinePanel;
+        // once Home has grown to hold the panel (a post alone ran before that layout, when there was nothing to
+        // scroll yet): bring all of the panel above the dock
+        home.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l0, int t, int r, int b, int ol, int ot, int or, int ob) {
+                if (inlinePanel != panel) { home.removeOnLayoutChangeListener(this); return; }
+                if (panel.getHeight() <= 0 || home.getHeight() < panel.getBottom()) return; // not there yet
+                home.removeOnLayoutChangeListener(this);
+                homeScroll.postDelayed(() -> {
+                    if (inlinePanel != panel) return;
+                    int top = panel.getTop(), bot = panel.getBottom(), vis = homeScroll.getHeight() - homeScroll.getPaddingBottom();
+                    int y = homeScroll.getScrollY();
+                    if (bot > y + vis) homeScroll.smoothScrollTo(0, Math.max(0, Math.min(top - U.dp(80), bot - vis + U.dp(16))));
+                }, 260); // after the glide: it animates Home's own height, and a scroll before it ends finds no room
+            }
         });
     }
 
