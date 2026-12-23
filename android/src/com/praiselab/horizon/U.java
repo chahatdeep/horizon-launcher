@@ -45,6 +45,7 @@ final class U {
 
     static int dp(float v) { return Math.round(v * density); }
 
+    static int clampInt(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
     static float clamp(float v, float lo, float hi) { return Math.max(lo, Math.min(hi, v)); }
 
     /** True when the active look is dark (follows the phone unless a mode is chosen in Horizon). */

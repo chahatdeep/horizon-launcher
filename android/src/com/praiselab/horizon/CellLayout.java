@@ -122,7 +122,8 @@ final class CellLayout extends ViewGroup {
             View v = getChildAt(i);
             if (v == panel) continue;
             LP lp = (LP) v.getLayoutParams();
-            v.measure(MeasureSpec.makeMeasureSpec(Math.max(1, lp.sx * cellW - gap - 2 * edge(v, lp)), MeasureSpec.EXACTLY),
+            int half = half(v, lp);
+            v.measure(MeasureSpec.makeMeasureSpec(Math.max(1, half > 0 ? half : lp.sx * cellW - gap - 2 * edge(v, lp)), MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(Math.max(1, lp.sy * cellH - gap), MeasureSpec.EXACTLY));
         }
         setMeasuredDimension(w, h);
@@ -139,7 +140,12 @@ final class CellLayout extends ViewGroup {
             }
             LP lp = (LP) v.getLayoutParams();
             int x = getPaddingLeft() + lp.x * cellW + gap / 2, y = getPaddingTop() + lp.y * cellH + shift(lp.y) + gap / 2;
-            int e = edge(v, lp);
+            int e = edge(v, lp), half = half(v, lp);
+            if (half > 0) {
+                int from = lp.x == 0 ? x + e : getPaddingLeft() + cols * cellW - gap / 2 - e - half;
+                v.layout(from, y, from + half, y + lp.sy * cellH - gap);
+                continue;
+            }
             v.layout(x + e, y, x + lp.sx * cellW - gap - e, y + lp.sy * cellH - gap);
         }
     }
@@ -149,6 +155,22 @@ final class CellLayout extends ViewGroup {
         if (!tiles || container != Item.DESKTOP || (lp.sx == 1 && lp.sy == 1)) return 0;
         float w = cellW - gap;
         return Math.max(0, Math.round((w - TileView.iconSide(w, cellH - gap, true)) / 2f));
+    }
+
+    /**
+     * Five columns can't be split in two, so two widgets that fill a row between them as 3 + 2 columns are drawn as
+     * equal halves. The width of a half, or 0 when this item isn't part of such a pair.
+     */
+    private int half(View v, LP lp) {
+        if (!tiles || container != Item.DESKTOP || cols % 2 == 0 || !(v instanceof HoldFrame) || Math.abs(lp.sx * 2 - cols) != 1) return 0;
+        for (int i = 0; i < getChildCount(); i++) {
+            View o = getChildAt(i);
+            if (o == v || !(o instanceof HoldFrame)) continue;
+            LP p = (LP) o.getLayoutParams();
+            if (p.y == lp.y && p.sy == lp.sy && p.sx + lp.sx == cols && (lp.x == 0 ? p.x == lp.sx : p.x == 0 && lp.x == p.sx))
+                return (cols * cellW - gap - 2 * edge(v, lp) - gap) / 2;
+        }
+        return 0;
     }
 
     private int shift(int row) { return panel != null && row >= panelRow ? panelH : 0; }

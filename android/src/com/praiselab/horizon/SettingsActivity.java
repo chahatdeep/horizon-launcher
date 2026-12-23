@@ -112,9 +112,9 @@ public class SettingsActivity extends Activity {
 
         LinearLayout clk = section("Horizon Now");
         toggle(clk, "Animated weather", "Off: a still sky scene that uses no battery. On: the sky moves (sun, stars, clouds, rain), costing some battery", "wxAnimated", prefs.sp.getBoolean("wxAnimated", false));
-        choice(clk, "Clock style", new String[]{"thin", "bold"}, new String[]{"Thin (Apple style)", "Bold"}, "clockWeight", prefs.sp.getString("clockWeight", "thin"));
+        choice(clk, "Clock style", new String[]{"bold", "thin"}, new String[]{"Bold", "Thin"}, "clockWeight", prefs.sp.getString("clockWeight", "bold"));
         toggle(clk, "Long date", "Friday, October 9 instead of Fri, Oct 9", "dateLong", prefs.sp.getBoolean("dateLong", false));
-        toggle(clk, "Upcoming meetings", "The date line shows a meeting starting within the hour", "clockEvents", prefs.sp.getBoolean("clockEvents", true));
+        toggle(clk, "Upcoming meetings", "Your next meeting under the clock", "clockEvents", prefs.sp.getBoolean("clockEvents", true));
         toggle(clk, "Second clock", "Another city's time under yours", "clockZone2", prefs.sp.getBoolean("clockZone2", true));
         choice(clk, "Second clock city", new String[]{"Asia/Kolkata", "Europe/London", "America/New_York", "America/Los_Angeles", "America/Chicago", "America/Denver", "Europe/Paris", "Europe/Berlin", "Asia/Dubai", "Asia/Singapore", "Asia/Hong_Kong", "Asia/Shanghai", "Asia/Tokyo", "Asia/Seoul", "Australia/Sydney", "UTC"},
                 new String[]{"India", "London", "New York", "Los Angeles", "Chicago", "Denver", "Paris", "Berlin", "Dubai", "Singapore", "Hong Kong", "Shanghai", "Tokyo", "Seoul", "Sydney", "UTC"},
@@ -124,9 +124,9 @@ public class SettingsActivity extends Activity {
         choice(clk, "Temperature units", new String[]{"C", "F"}, new String[]{"°C", "°F"}, "units", prefs.units());
 
         LinearLayout np = section("Now Playing card");
-        toggle(np, "Output device row", "\"This phone\" and the button to switch to headphones or speakers", "npOutput", prefs.sp.getBoolean("npOutput", true));
-        toggle(np, "Shuffle and save buttons", "Shown when the music app offers them (Spotify does)", "npExtras", prefs.sp.getBoolean("npExtras", true));
-        toggle(np, "Album art background", "The artwork fills the card; off gives a plain dark card", "npArt", prefs.sp.getBoolean("npArt", true));
+        toggle(np, "Output device row", "On wide, tall cards: \"This phone\" and the button to switch to headphones or speakers", "npOutput", prefs.sp.getBoolean("npOutput", true));
+        toggle(np, "Shuffle and save buttons", "On square and tall cards, when the music app offers them (Spotify does)", "npExtras", prefs.sp.getBoolean("npExtras", true));
+        toggle(np, "Album cover", "The cover, and a card in its colors; off gives a plain dark card", "npArt", prefs.sp.getBoolean("npArt", true));
 
         LinearLayout wall = section("Wallpaper");
         toggle(wall, "Parallax", "The wallpaper moves as you tilt the phone and swipe pages. Icons and widgets stay still.", "parallax", prefs.parallax());

@@ -295,7 +295,12 @@ public class Launcher extends Activity implements Workspace.Listener {
             for (Item i : store.items) if (i.type == Item.MEDIA && i.container == Item.DESKTOP && i.spanY > 2) { i.spanY = 2; changed = true; }
             if (changed) { store.save(); home.post(this::anchorHome); }
         }
-        if (!prefs.sp.getBoolean("anchor1", false)) { // icons gather at the bottom, widgets at the top
+        boolean fresh = !prefs.sp.getBoolean("anchor1", false);
+        if (!prefs.sp.getBoolean("pair1", false)) { // 2.1: the clock and Now Playing cards sit side by side as squares
+            prefs.sp.edit().putBoolean("pair1", true).apply();
+            if (pairCards(fresh)) { store.save(); if (!fresh) bind(); }
+        }
+        if (fresh) { // icons gather at the bottom, widgets at the top
             prefs.sp.edit().putBoolean("anchor1", true).apply();
             home.post(this::anchorHome);
         }
@@ -2670,6 +2675,16 @@ public class Launcher extends Activity implements Workspace.Listener {
             glance.setWeather(null, 0, true);
             return;
         }
+        if (wxText == null) { // just started: the last weather, if it is still about right, until the new one is here
+            String[] w = prefs.sp.getString("wxLast", "").split("\\|", 5);
+            try {
+                if (w.length == 5 && w[1].equals(prefs.units()) && Math.abs(System.currentTimeMillis() - Long.parseLong(w[0])) < 2 * 3600_000L) {
+                    wxGlyph = Integer.parseInt(w[2]);
+                    wxText = w[3];
+                    wxDetail = w[4];
+                }
+            } catch (NumberFormatException ignored) { }
+        }
         if (wxText != null) { glance.setWeather(wxText, wxGlyph, false); glance.setWeatherDetail(wxDetail); }
         String knownTown = prefs.sp.getString("wxPlace", "");
         if (!knownTown.isEmpty()) glance.setPlace(knownTown); // remembered across restarts
@@ -2701,6 +2716,7 @@ public class Launcher extends Activity implements Workspace.Listener {
                     if (d != null && d.optJSONArray("temperature_2m_max") != null)
                         hl = "  H:" + Math.round(d.getJSONArray("temperature_2m_max").getDouble(0)) + "°  L:" + Math.round(d.getJSONArray("temperature_2m_min").getDouble(0)) + "°";
                     wxDetail = condition(code, day) + hl;
+                    prefs.sp.edit().putString("wxLast", System.currentTimeMillis() + "|" + prefs.units() + "|" + wxGlyph + "|" + wxText + "|" + wxDetail).apply();
                     if (glance != null) { glance.setWeather(wxText, wxGlyph, false); glance.setWeatherDetail(wxDetail); }
                 } catch (Exception e) { weatherFailed(); }
             }));
@@ -3291,6 +3307,29 @@ public class Launcher extends Activity implements Workspace.Listener {
      * Home the Pixel / One UI way: cards and widgets stacked from the top, app icons and folders gathered at the
      * bottom right above the dock, where the thumb is. Order is kept in both groups.
      */
+    private Item cardOf(int type) {
+        for (Item i : store.items) {
+            if (i.type != type) continue;
+            Item at = i.container == Item.DESKTOP ? i : store.byId(i.container);
+            if (at != null && at.container == Item.DESKTOP && (at == i || at.type == Item.STACK)) return at;
+        }
+        return null;
+    }
+
+    /** Two full-width, one-row cards on top of each other become two squares in the same two rows. */
+    private boolean pairCards(boolean fresh) {
+        Item a = cardOf(Item.GLANCE), b = cardOf(Item.MEDIA);
+        if (a == null || b == null || a == b || a.screen != b.screen || cols != 5 || a.spanX != cols || b.spanX != cols) return false;
+        if (!fresh && (a.spanY != 1 || b.spanY != 1 || Math.abs(a.y - b.y) != 1)) return false;
+        a.y = b.y = Math.min(a.y, b.y);
+        a.x = 0;
+        a.spanX = 3; // CellLayout draws 3 + 2 as equal halves
+        b.x = 3;
+        b.spanX = 2;
+        a.spanY = b.spanY = 2;
+        return true;
+    }
+
     void anchorHome() {
         int fit = home.fitRows;
         if (fit <= 0) { home.post(this::anchorHome); return; }

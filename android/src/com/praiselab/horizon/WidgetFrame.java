@@ -32,20 +32,117 @@ final class WidgetFrame extends HoldFrame {
     private final android.graphics.Path mask = new android.graphics.Path();
     private final android.graphics.RectF box = new android.graphics.RectF();
 
-    /** Clips every widget to the same rounded corners, whatever the app draws. */
+    /** Clips every widget to the same rounded corners, whatever the app draws, over the card it sits on. */
     @Override
     protected void dispatchDraw(android.graphics.Canvas c) {
         int w = getWidth(), h = getHeight();
         if (w == 0 || h == 0) { super.dispatchDraw(c); return; }
         box.set(0, 0, w, h);
-        if (hv != null) box.set(hv.getLeft() + hv.getPaddingLeft(), hv.getTop() + hv.getPaddingTop(),
-                hv.getRight() - hv.getPaddingRight(), hv.getBottom() - hv.getPaddingBottom());
         mask.reset();
         Sq.path(mask, box, U.dp(U.R_CARD));
         int sc = c.save();
         c.clipPath(mask);
+        if (back != 0) c.drawColor(back);
         super.dispatchDraw(c);
         c.restoreToCount(sc);
+    }
+
+    static final int DARK_CARD = 0xff1c1c1e, LIGHT_CARD = 0xfff4f4f6;
+    /** The card behind the widget; 0: none, the widget fills its frame with a picture of its own. */
+    private int back;
+    private final Runnable seat = this::seat;
+
+    @Override
+    protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        super.onLayout(changed, l, t, r, b);
+        if (hv == null) return;
+        removeCallbacks(seat);
+        postDelayed(seat, 250); // once the app's content has settled
+    }
+
+    /**
+     * Looks at what the app drew. A widget with its own plate gets a card of that plate's color, so it runs to the
+     * frame's edges and corners; one without a plate gets Horizon's card and an even margin.
+     */
+    private void seat() {
+        int w = getWidth(), h = getHeight();
+        if (hv == null || w == 0 || h == 0) return;
+        int bw = 96, bh = U.clampInt(Math.round(96f * h / w), 12, 192);
+        android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(bw, bh, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas c = new android.graphics.Canvas(b);
+        c.scale(bw / (float) w, bh / (float) h);
+        c.translate(hv.getLeft(), hv.getTop());
+        try { hv.draw(c); }
+        catch (RuntimeException e) { // a picture that can't be drawn this way: the plates alone will do
+            b.eraseColor(0);
+            c = new android.graphics.Canvas(b);
+            c.scale(bw / (float) w, bh / (float) h);
+            c.translate(hv.getLeft(), hv.getTop());
+            try { plates(hv, c); } catch (RuntimeException ignored) { return; }
+        }
+        int[] px = new int[bw * bh];
+        b.getPixels(px, 0, bw, 0, 0, bw, bh);
+        int solid = 0, some = 0, gray = 0;
+        float light = 0;
+        for (int p : px) {
+            int a = p >>> 24;
+            if (a > 230) solid++;
+            if (a > 40) some++;
+            int r = p >> 16 & 255, g = p >> 8 & 255, bl = p & 255;
+            if (a > 100 && Math.max(r, Math.max(g, bl)) - Math.min(r, Math.min(g, bl)) < 40) { gray++; light += (r + g + bl) / 765f; }
+        }
+        if (some < px.length / 300) return; // still empty
+        int color;
+        boolean margin = false;
+        if (solid > px.length * 0.55f) color = plateColor(px, bw, bh);
+        else {
+            color = gray > 0 && light / gray < 0.4f ? LIGHT_CARD : DARK_CARD; // the card its text can be read on
+            margin = some < px.length * 0.5f;
+        }
+        if (color != back) { back = color; invalidate(); }
+        if (margin && getPaddingLeft() == 0) {
+            int in = U.dp(8);
+            setPadding(in, in, in, in);
+            post(this::updateSize);
+        }
+    }
+
+    /** The plate's color just inside its four sides; 0 when they differ (a photo, a map). */
+    private static int plateColor(int[] px, int w, int h) {
+        int[][] from = {{0, h / 2, 1, 0}, {w - 1, h / 2, -1, 0}, {w / 2, 0, 0, 1}, {w / 2, h - 1, 0, -1}};
+        int[] lo = {255, 255, 255}, hi = {0, 0, 0}, sum = {0, 0, 0};
+        int n = 0;
+        for (int[] f : from) {
+            int x = f[0], y = f[1];
+            while (x >= 0 && y >= 0 && x < w && y < h && px[y * w + x] >>> 24 <= 230) { x += f[2]; y += f[3]; }
+            x += f[2]; y += f[3];
+            if (x < 0 || y < 0 || x >= w || y >= h) continue;
+            int p = px[y * w + x];
+            for (int k = 0; k < 3; k++) {
+                int v = p >> (16 - 8 * k) & 255;
+                lo[k] = Math.min(lo[k], v);
+                hi[k] = Math.max(hi[k], v);
+                sum[k] += v;
+            }
+            n++;
+        }
+        if (n < 3) return 0;
+        for (int k = 0; k < 3; k++) if (hi[k] - lo[k] > 36) return 0;
+        return 0xff000000 | sum[0] / n << 16 | sum[1] / n << 8 | sum[2] / n;
+    }
+
+    /** Draws only the backgrounds of the views that make up the widget's plate. */
+    private void plates(View v, android.graphics.Canvas c) {
+        if (v.getVisibility() != VISIBLE || v.getWidth() < getWidth() * 0.6f || v.getHeight() < getHeight() * 0.6f) return;
+        if (v.getBackground() != null) v.getBackground().draw(c);
+        if (!(v instanceof ViewGroup)) return;
+        for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) {
+            View k = ((ViewGroup) v).getChildAt(i);
+            int s = c.save();
+            c.translate(k.getLeft(), k.getTop());
+            plates(k, c);
+            c.restoreToCount(s);
+        }
     }
 
     void setWidget(AppWidgetHostView v, AppWidgetProviderInfo info) {
@@ -56,12 +153,11 @@ final class WidgetFrame extends HoldFrame {
     }
 
     void setPlaceholder(String text, U.Pal p) {
-        boolean dark = ((Launcher) getContext()).darkText;
-        TextView t = U.text(getContext(), 14, U.cardInk2(p, dark), U.REGULAR);
+        TextView t = U.text(getContext(), 14, 0xccffffff, U.REGULAR);
         t.setText(text);
         t.setGravity(Gravity.CENTER);
         t.setPadding(U.dp(12), U.dp(12), U.dp(12), U.dp(12));
-        t.setBackground(U.card(p, dark));
+        back = DARK_CARD;
         addView(t, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
     }
 

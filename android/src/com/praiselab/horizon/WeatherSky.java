@@ -99,7 +99,9 @@ final class WeatherSky extends View {
         p.setShader(null);
         for (int i = 0; i < stars.length; i += 3) {
             float tw = 0.35f + 0.65f * (0.5f + 0.5f * (float) Math.sin(t * 1.6 + stars[i + 2]));
-            p.setColor(((int) (tw * 200) << 24) | 0xffffff);
+            float x = stars[i], y = stars[i + 1];
+            if (w < h * 1.35f ? y > 0.3f || x < 0.7f : x < 0.42f || x > 0.66f) continue; // the sky's open corner: never behind the words
+            p.setColor(((int) (tw * 170) << 24) | 0xffffff);
             c.drawCircle(stars[i] * w, stars[i + 1] * h, Math.max(1.2f, h * 0.008f), p);
         }
         if (moonGlow) {
@@ -126,6 +128,8 @@ final class WeatherSky extends View {
         p.setMaskFilter(soft);
         // where each cloud sits when still: top-middle, upper right behind the weather, low left
         float[][] at = {{0.40f, 0.10f, 0.55f}, {0.74f, 0.30f, 0.42f}, {0.08f, 0.70f, 0.38f}};
+        boolean tall = w < h * 1.35f; // a square card has words down its left side: the clouds keep to the right
+        if (tall) at = new float[][]{{0.66f, 0.06f, 0.42f}, {0.78f, 0.36f, 0.3f}};
         for (int k = 0; k < at.length; k++) {
             float size = h * at[k][2];
             float x = w * at[k][0], y = h * at[k][1];
