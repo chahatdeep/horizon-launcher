@@ -23,6 +23,8 @@ final class Workspace extends ViewGroup {
     Overlay overlay;
     private boolean overlayDrag;
     View feed;
+    /** The focus page, left of the stories. */
+    View focus;
     int current;
     private final OverScroller scroller;
     private VelocityTracker vt;
@@ -39,8 +41,9 @@ final class Workspace extends ViewGroup {
         setClipChildren(false);
     }
 
-    int firstHomePage() { return feed != null ? 1 : 0; }
-    boolean onFeed() { return feed != null && current == 0 && scroller.isFinished() && !scrolling; }
+    int feedPage() { return feed == null ? -1 : focus != null ? 1 : 0; }
+    int firstHomePage() { return (focus != null ? 1 : 0) + (feed != null ? 1 : 0); }
+    boolean onFeed() { return feed != null && current == feedPage() && scroller.isFinished() && !scrolling; }
     boolean settled() { return scroller.isFinished() && !scrolling && !spring.running(); }
 
     private boolean touching;
@@ -234,6 +237,6 @@ final class Workspace extends ViewGroup {
         super.onScrollChanged(l, t, ol, ot);
         if (listener == null || getWidth() == 0) return;
         float pos = l / (float) getWidth();
-        listener.onPageScroll(pos, feed != null ? U.clamp(1f - pos, 0f, 1f) : 0f);
+        listener.onPageScroll(pos, feed != null ? U.clamp(1f - Math.abs(pos - feedPage()), 0f, 1f) : 0f);
     }
 }

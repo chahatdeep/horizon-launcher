@@ -63,6 +63,8 @@ final class Apps {
     static boolean glassy;
     /** Tint icons that have no themed version (only when the user picks "Themed, all apps"). */
     static boolean tintAll;
+    /** Dark style: the symbol's two colors (top, bottom), or null for the other styles. */
+    static int[] darkInk;
 
     Apps(Context c) {
         ctx = c;
@@ -157,7 +159,7 @@ final class Apps {
         // finished icons are kept on disk, so a restart doesn't redraw (and re-measure) every app icon
         // an archived app (Android 15) has no APK on the phone: sourceDir is null
         String src = a.info.getApplicationInfo().sourceDir;
-        java.io.File f = new java.io.File(iconDir(), Integer.toHexString(("v7" + a.key + src + (src != null ? new java.io.File(src).lastModified() : 0) + shape + themed + tintAll + glassy + iconPx).hashCode()) + ".png");
+        java.io.File f = new java.io.File(iconDir(), Integer.toHexString(("v9" + Arrays.toString(darkInk) + a.key + src + (src != null ? new java.io.File(src).lastModified() : 0) + shape + themed + tintAll + glassy + iconPx).hashCode()) + ".png");
         if (f.exists()) {
             b = android.graphics.BitmapFactory.decodeFile(f.getPath());
             if (b != null) { icons.put(a.key, b); return b; }
@@ -172,6 +174,10 @@ final class Apps {
             if (own instanceof AdaptiveIconDrawable && ((AdaptiveIconDrawable) own).getMonochrome() != null) {
                 d = own;
             }
+        }
+        if (darkInk != null && !(d instanceof AdaptiveIconDrawable && Build.VERSION.SDK_INT >= 33 && ((AdaptiveIconDrawable) d).getMonochrome() != null)) {
+            Drawable own = ownIcon(a);
+            if (own instanceof AdaptiveIconDrawable) d = own;
         }
         if (d == null) d = pm.getDefaultActivityIcon();
         b = tones != null ? render(ctx, d, iconPx, themed, tones[0], tones[1]) : render(ctx, d, iconPx, themed);
@@ -241,6 +247,7 @@ final class Apps {
         if ("squircle".equals(shape)) Sq.path(clip, new android.graphics.RectF(0, 0, size, size), size * ICON_R);
         else if ("square".equals(shape)) clip.addRoundRect(0, 0, size, size, size * 0.2f, size * 0.2f, Path.Direction.CW);
         else clip.addCircle(size / 2f, size / 2f, size / 2f, Path.Direction.CW);
+        if (darkInk != null) return DarkIcon.draw(d, size, clip, darkInk);
         int whole = c.save();
         boolean dyn = Build.VERSION.SDK_INT >= 31;
         int tile = tileOver != 0 ? tileOver : dyn ? ctx.getColor(android.R.color.system_accent1_100) : 0xffd3e3fd;

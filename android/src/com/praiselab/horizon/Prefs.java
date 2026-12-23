@@ -24,9 +24,15 @@ final class Prefs {
     boolean themed() { String s = sp.getString("iconStyle", "color"); return "themed".equals(s) || "themedAll".equals(s); }
     /** Themed look for every app: icons without a themed version are tinted to match. */
     boolean themedAll() { return "themedAll".equals(sp.getString("iconStyle", "color")); }
+    /** One-color symbols on dark plates. */
+    boolean darkIcons() { return "dark".equals(sp.getString("iconStyle", "color")); }
+    /** Symbol color of the dark icons: gold, silver or wallpaper. */
+    String iconInk() { return sp.getString("iconInk", "gold"); }
     boolean labels() { return sp.getBoolean("labels", true); }
     boolean searchBar() { return sp.getBoolean("searchBar", true); }
     boolean feed() { return sp.getBoolean("feed", true); }
+    /** The focus modes, left of the stories. */
+    boolean focusPage() { return sp.getBoolean("focusPage", true); }
     String badges() { return sp.getString("badges", "count"); }
     /** Double-tap on empty Home: none, lock, menu (Control menu) or drawer. */
     String doubleTapAction() { return sp.getString("doubleTapAction", "none"); }

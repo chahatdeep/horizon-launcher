@@ -114,6 +114,9 @@
             </intent-filter>
         </activity>
 
+        <!-- Ends a timed focus mode. -->
+        <receiver android:name=".Focus$End" android:exported="false" />
+
         <service
             android:name=".BadgeService"
             android:exported="true"

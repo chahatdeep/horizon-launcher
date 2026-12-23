@@ -327,7 +327,7 @@ final class FeedView extends FrameLayout {
             public void onPageFinished(WebView view, String url) {
                 pushInsets();
                 if (look != null) js("window.hz&&hz.setLook&&hz.setLook(" + look + ")");
-                if (act.workspace != null && act.workspace.current == 0) refresh(); // you got here before the page did
+                if (act.workspace != null && act.workspace.current == act.workspace.feedPage()) refresh(); // you got here before the page did
             }
 
             /** The page's renderer died (out of memory, or it crashed): Home stays up; the page is built again. */

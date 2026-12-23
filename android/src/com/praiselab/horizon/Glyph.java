@@ -13,7 +13,7 @@ final class Glyph extends Drawable {
     static final int SEARCH = 0, MIC = 1, CLOSE = 2, INFO = 3, TRASH = 4, REMOVE = 5, WIDGETS = 6,
             WALLPAPER = 7, SETTINGS = 8, PIN = 9, HIDE = 10, APPS = 11, HOME = 12, PLUS = 13, CHECK = 14,
             PLAY = 15, PAUSE = 16, NEXT = 17, PREV = 18, MUSIC = 19, UP = 20, DOWN = 21, RESIZE = 22,
-            WIFI = 23, BLUETOOTH = 24, FLASH = 25, MOON = 26, LOCATION = 27, BELL = 28, SUN = 29, PALETTE = 30, LENS = 31, CLOUD = 32, RAIN = 33;
+            WIFI = 23, BLUETOOTH = 24, FLASH = 25, MOON = 26, LOCATION = 27, BELL = 28, SUN = 29, PALETTE = 30, LENS = 31, CLOUD = 32, RAIN = 33, BED = 34, CASE = 35, DUMBBELL = 36, BRUSH = 37, MORE = 38, TIMER = 39;
 
     private final int type;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -163,10 +163,15 @@ final class Glyph extends Drawable {
             case FLASH:
                 poly(c, true, 13, 3, 6, 13.5f, 11.5f, 13.5f, 10.5f, 21, 18, 10.5f, 12.5f, 10.5f);
                 break;
-            case MOON:
-                c.drawArc(new RectF(4, 4, 20, 20), 60, 260, false, p);
-                c.drawArc(new RectF(9.5f, 1.5f, 22.5f, 14.5f), 120, 120, false, p);
+            case MOON: { // a full disc with a smaller one taken out of its upper right
+                path.reset();
+                path.addCircle(11.6f, 12.4f, 8.4f, Path.Direction.CW);
+                Path bite = new Path();
+                bite.addCircle(16.4f, 7.6f, 6.6f, Path.Direction.CW);
+                path.op(bite, Path.Op.DIFFERENCE);
+                c.drawPath(path, p);
                 break;
+            }
             case LOCATION:
                 path.reset();
                 path.moveTo(12, 21);
@@ -233,6 +238,51 @@ final class Glyph extends Drawable {
                 poly(c, false, 20, 15, 20, 18, 18, 20, 15, 20);
                 poly(c, false, 9, 20, 6, 20, 4, 18, 4, 15);
                 c.drawCircle(12, 12, 3.2f, p);
+                break;
+            case BED:
+                poly(c, false, 3.5f, 6, 3.5f, 18.5f);
+                poly(c, false, 3.5f, 15.5f, 20.5f, 15.5f, 20.5f, 18.5f);
+                path.reset();
+                path.moveTo(20.5f, 15.5f);
+                path.lineTo(20.5f, 13);
+                path.quadTo(20.5f, 9.5f, 17, 9.5f);
+                path.lineTo(11.5f, 9.5f);
+                path.lineTo(11.5f, 15.5f);
+                c.drawPath(path, p);
+                c.drawCircle(7.5f, 11.3f, 1.6f, p);
+                break;
+            case CASE:
+                c.drawRoundRect(new RectF(3.5f, 7.5f, 20.5f, 19.5f), 2.8f, 2.8f, p);
+                poly(c, false, 8.8f, 7.5f, 8.8f, 4.5f, 15.2f, 4.5f, 15.2f, 7.5f);
+                c.drawLine(3.8f, 13, 20.2f, 13, p);
+                break;
+            case DUMBBELL:
+                c.drawLine(9, 12, 15, 12, p);
+                c.drawRoundRect(new RectF(5.6f, 6.5f, 9, 17.5f), 1.2f, 1.2f, p);
+                c.drawRoundRect(new RectF(15, 6.5f, 18.4f, 17.5f), 1.2f, 1.2f, p);
+                c.drawLine(2.8f, 10, 2.8f, 14, p);
+                c.drawLine(21.2f, 10, 21.2f, 14, p);
+                break;
+            case BRUSH:
+                poly(c, true, 10.2f, 11.6f, 18, 3.8f, 20.2f, 6, 12.4f, 13.8f);
+                path.reset();
+                path.moveTo(9.2f, 13);
+                path.cubicTo(5, 13, 6.8f, 18, 3.6f, 19.4f);
+                path.cubicTo(8.2f, 21, 12.4f, 18.6f, 11, 14.8f);
+                path.close();
+                c.drawPath(path, p);
+                break;
+            case MORE:
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(4.5f, 12, 2.3f, p);
+                c.drawCircle(12, 12, 2.3f, p);
+                c.drawCircle(19.5f, 12, 2.3f, p);
+                p.setStyle(Paint.Style.STROKE);
+                break;
+            case TIMER:
+                c.drawCircle(12, 13, 7.5f, p);
+                poly(c, false, 12, 9, 12, 13, 14.8f, 14.8f);
+                c.drawLine(9.5f, 2.8f, 14.5f, 2.8f, p);
                 break;
             case RESIZE:
                 c.drawRoundRect(new RectF(4, 4, 20, 20), 3, 3, p);

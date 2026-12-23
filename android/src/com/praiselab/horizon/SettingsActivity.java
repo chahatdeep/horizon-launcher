@@ -90,9 +90,10 @@ public class SettingsActivity extends Activity {
         choice(look, "Text size", new String[]{"80", "90", "100", "110", "120"}, new String[]{"Smallest (80%)", "Small (90%)", "Default (100%)", "Large (110%)", "Largest (120%)"}, "textSize", String.valueOf(prefs.textPct()));
         choice(look, "Content size", new String[]{"85", "92", "100", "108"}, new String[]{"Compact (85%)", "Smaller (92%)", "Default (100%)", "Larger (108%)"}, "uiSize", String.valueOf(prefs.uiPct()));
         choice(look, "Icon shape", new String[]{"circle", "squircle", "square"}, new String[]{"Circle", "Squircle", "Rounded square"}, "iconShape", prefs.iconShape());
-        choice(look, "Icon style", new String[]{"color", "themed", "themedAll"},
-                new String[]{"Original colors", "Themed (apps that support it)", "Themed (all apps, tint the rest)"},
+        choice(look, "Icon style", new String[]{"dark", "color", "themed", "themedAll"},
+                new String[]{"Dark, one color", "Original colors", "Themed (apps that support it)", "Themed (all apps, tint the rest)"},
                 "iconStyle", prefs.sp.getString("iconStyle", "color"));
+        if (prefs.darkIcons()) choice(look, "Dark icon color", new String[]{"gold", "silver", "wallpaper"}, new String[]{"Gold", "Silver", "Match the wallpaper"}, "iconInk", prefs.iconInk());
         choice(look, "Icon size", new String[]{"0.85", "1.0", "1.15"}, new String[]{"Small", "Medium", "Large"}, "iconScale", String.valueOf(prefs.iconScale()));
         choice(look, "Tile opacity", new String[]{"auto", "55", "70", "85", "100"}, new String[]{"Match the look", "55% (most see-through)", "70%", "85%", "100% (solid)"}, "tileOpacity", prefs.tileOpacity());
         toggle(look, "Names on tiles", "Show app names on medium and larger tiles", "tileLabels", prefs.tileLabels());
@@ -109,6 +110,8 @@ public class SettingsActivity extends Activity {
         toggle(home, "Add new apps to Home", "Newly installed apps get a tile automatically", "autoAdd", prefs.autoAdd());
         toggle(home, "Lock Home layout", "Stops tiles and widgets from being moved, resized or removed by accident", "locked", prefs.locked());
         toggle(home, "Now page", "Swipe right from Home for weather, your calendar, tasks and headlines", "feed", prefs.feed());
+
+        toggle(home, "Focus page", "Do Not Disturb, Sleep, Work and more, one swipe further left", "focusPage", prefs.focusPage());
 
         LinearLayout clk = section("Weather and clock");
         toggle(clk, "Animated weather", "Off: a still sky scene that uses no battery. On: the sky moves (sun, stars, clouds, rain), costing some battery", "wxAnimated", prefs.sp.getBoolean("wxAnimated", false));

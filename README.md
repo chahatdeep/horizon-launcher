@@ -12,7 +12,7 @@ Home screen, app library, and the Look sheet, on a test phone with sample music.
 
 ## Download
 
-Get **Horizon 2.2.1** from the [my-apps releases](https://github.com/chahatdeep/my-apps/releases/tag/horizon-v2.2.1) ([Horizon-2.2.1.apk](https://github.com/chahatdeep/my-apps/releases/download/horizon-v2.2.1/Horizon-2.2.1.apk)). Open it on the phone, allow installs from your browser if Android asks, then press Home and pick Horizon as the default home app. More of my apps: [chahatdeep.github.io/my-apps](https://chahatdeep.github.io/my-apps).
+Get **Horizon 2.3** from the [my-apps releases](https://github.com/chahatdeep/my-apps/releases/tag/horizon-v2.3) ([Horizon-2.3.apk](https://github.com/chahatdeep/my-apps/releases/download/horizon-v2.3/Horizon-2.3.apk)). Open it on the phone, allow installs from your browser if Android asks, then press Home and pick Horizon as the default home app. More of my apps: [chahatdeep.github.io/my-apps](https://chahatdeep.github.io/my-apps).
 
 ## Build
 

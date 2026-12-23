@@ -22,11 +22,12 @@ final class Badges {
     private Badges() { }
 
     static int get(String pkg, long userSerial) {
+        if (Focus.quiet) return 0;
         Integer n = counts.get(pkg + "#" + userSerial);
         return n == null ? 0 : n;
     }
 
-    static String preview(String pkg, long userSerial) { return previews.get(pkg + "#" + userSerial); }
+    static String preview(String pkg, long userSerial) { return Focus.quiet ? null : previews.get(pkg + "#" + userSerial); }
 
     static void publish(Map<String, Integer> m, Map<String, String> p) {
         main.post(() -> {

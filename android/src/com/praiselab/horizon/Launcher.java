@@ -93,6 +93,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     PageIndicator indicator;
     AllAppsView allApps;
     FeedView feed;
+    FocusPage focus;
     GlanceView glance;
     private GlanceView clockCard;
     FolderPopup folder;
@@ -226,6 +227,10 @@ public class Launcher extends Activity implements Workspace.Listener {
         }
         if (!prefs.sp.getBoolean("apple1", false)) { // iOS look: original-colour icons
             prefs.sp.edit().putBoolean("apple1", true).putString("iconStyle", "color").apply();
+            applyPrefs();
+        }
+        if (!prefs.sp.getBoolean("dark1", false)) { // 2.3: gold symbols on dark plates (Settings > Look > Icon style changes it back)
+            prefs.sp.edit().putBoolean("dark1", true).putString("iconStyle", "dark").apply();
             applyPrefs();
         }
         if (!prefs.sp.getBoolean("hzClock1", false)) { // Horizon's own clock card replaces Google Clock in the top stack
@@ -380,7 +385,7 @@ public class Launcher extends Activity implements Workspace.Listener {
      *  stalls the finger-tracked page (seconds on a slow device). */
     /** Horizon's page lost its renderer and was taken down: build it again now if it is on screen, else when reached. */
     void onFeedRendererGone() {
-        if (feed != null && workspace.current == 0) warmFeedSoon();
+        if (feed != null && workspace.current == workspace.feedPage()) warmFeedSoon();
     }
 
     private void warmFeedSoon() {
@@ -493,9 +498,9 @@ public class Launcher extends Activity implements Workspace.Listener {
         mark("resume:glass");
         updateCards();
         refreshWeather(false);
-        if (feed != null && workspace.current == 0) feed.refresh(); // otherwise it refreshes when you swipe to it
+        if (feed != null && workspace.current == workspace.feedPage()) feed.refresh(); // otherwise it refreshes when you swipe to it
         if (Badges.allowed(this)) Media.start(this);
-        refreshBadges();
+        if (focus != null) focus.resumed(); else { Focus.check(this); refreshBadges(); }
         updateSystemBars();
         startTilt();
         if (gfeed != null) gfeed.onResume();
@@ -532,7 +537,7 @@ public class Launcher extends Activity implements Workspace.Listener {
             if (!closeAllOverlays(alreadyHome) && alreadyHome) {
                 if (workspace.current != homeIndex()) workspace.snapTo(homeIndex());
                 else homeScroll.smoothScrollTo(0, 0);
-            } else if (!alreadyHome && feed != null && workspace.current == 0) {
+            } else if (!alreadyHome && workspace.current < homeIndex()) {
                 workspace.setCurrentImmediate(homeIndex()); // Home from an app opened on the left page lands on Home, as the Google feed closes
             }
         }
@@ -554,7 +559,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (allApps.progress() > 0f && allApps.back()) return;
         if (closeOverlays(true)) return;
         if (inlineFolder != null) { closeInlineFolder(); return; }
-        if (feed != null && workspace.current == 0) {
+        if (feed != null && workspace.current == workspace.feedPage()) {
             feed.back(r -> { if ("0".equals(r)) workspace.snapTo(homeIndex()); });
             return;
         }
@@ -684,6 +689,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         apps.iconPx = Math.max(dockPx, Math.round(iconPx * 1.16f)); // rendered at the largest size so nothing is upscaled
         apps.themed = prefs.themed();
         Apps.tintAll = prefs.themedAll();
+        Apps.darkInk = prefs.darkIcons() ? DarkIcon.ink(this, prefs.iconInk()) : null;
         Apps.shape = prefs.iconShape();
         pal = U.pal(this);
     }
@@ -881,7 +887,10 @@ public class Launcher extends Activity implements Workspace.Listener {
         // always Claude's real colours, whatever the icon style
         android.graphics.drawable.Drawable d;
         try { d = c.info.getIcon(getResources().getDisplayMetrics().densityDpi); } catch (Exception e) { return new AiSpark(); }
-        return new android.graphics.drawable.BitmapDrawable(getResources(), Apps.render(this, d, apps.iconPx, false));
+        int[] dark = Apps.darkInk;
+        Apps.darkInk = null;
+        try { return new android.graphics.drawable.BitmapDrawable(getResources(), Apps.render(this, d, apps.iconPx, false)); }
+        finally { Apps.darkInk = dark; }
     }
 
     /** Opens Claude; with text, hands it to Claude as a new message. */
@@ -945,6 +954,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         homeScroll.setPadding(0, 0, 0, bottomHeight());
         homeScroll.setClipToPadding(true);
         for (WidgetPanel p : panels) p.setInsets(insetTop, insetBottom);
+        if (focus != null) focus.setInsets(insetTop, bottomHeight());
     }
 
     int homeIndex() { return workspace.firstHomePage(); }
@@ -1005,6 +1015,12 @@ public class Launcher extends Activity implements Workspace.Listener {
         glance = null;
         clockCard = null;
         workspace.removeAllViews();
+        focus = null;
+        if (prefs.focusPage() && !googleFeedReady()) {
+            focus = new FocusPage(this);
+            workspace.addView(focus);
+        }
+        workspace.focus = focus;
         hotseat.removeAllViews();
         home.removeAllViews();
 
@@ -1523,6 +1539,12 @@ public class Launcher extends Activity implements Workspace.Listener {
             return n;
         }
         return i.type == Item.APP || i.type == Item.SHORTCUT ? Badges.get(i.pkg, i.user) : 0;
+    }
+
+    /** A focus mode started, ended or was changed. */
+    void focusChanged() {
+        if (focus != null) focus.update(true);
+        refreshBadges();
     }
 
     void refreshBadges() {
@@ -3096,7 +3118,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     public void onPageScroll(float pos, float feedP) {
         pagePos = pos;
         // the page left of Home is opaque (the app library's colors): past halfway, the status bar follows it
-        boolean onPage = feed != null && pos < homeIndex() - 0.5f;
+        boolean onPage = feed != null && Math.abs(pos - workspace.feedPage()) < 0.5f;
         if (onPage != onFeedPage) { onFeedPage = onPage; updateSystemBars(); }
         indicator.setPos(pos);
         updateBottom();
@@ -3124,8 +3146,8 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     @Override
     public void onPageChanged(int page) {
-        if (feed != null && page == 0) { if (feed.warmed()) feed.refresh(); else warmFeedSoon(); } // reached before the warm-up
-        if (feed != null && page != 0) feed.pageLeft(); // no pull-to-refresh gap left on a page you can't see
+        if (feed != null && page == workspace.feedPage()) { if (feed.warmed()) feed.refresh(); else warmFeedSoon(); } // reached before the warm-up
+        if (feed != null && page != workspace.feedPage()) feed.pageLeft(); // no pull-to-refresh gap left on a page you can't see
         if (page != homeIndex()) quietCloseInline();
         updateSystemBars();
     }
@@ -3176,6 +3198,7 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     private void updateBottom() {
         float away = Math.min(1f, pagePos < homeIndex() ? homeIndex() - pagePos : pagePos > lastHomeIndex() ? pagePos - lastHomeIndex() : 0f);
+        if (focus != null) away = Math.min(away, Math.max(0f, pagePos)); // the panel is back on the focus page
         float a = (1f - away) * (1f - drawerProgress) * backPanel;
         bottom.setAlpha(a);
         bottom.setTranslationY(away * U.dp(56));
