@@ -191,12 +191,10 @@ final class QuickMenu extends FrameLayout {
         tiles.addView(br, brlp);
 
         // music
-        NowPlayingCard media = new NowPlayingCard(l);
-        media.solid = menuColor(p);
+        NowPlayingCard media = new NowPlayingCard(l, true);
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, U.dp(170));
         mlp.bottomMargin = U.dp(10);
         col.addView(media, mlp);
-        media.solid = U.alpha(p.fg, p.dark ? 0.06f : 0.05f) == 0 ? 0 : (menuColor(p) & 0x00ffffff) | 0xff000000;
 
         // look switcher
         LinearLayout look = card();

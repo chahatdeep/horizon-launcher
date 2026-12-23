@@ -28,7 +28,8 @@ final class Sq extends Drawable {
         radius = radiusPx;
     }
 
-    void setColor(int c) { fill.setColor(c); invalidateSelf(); }
+    // the setters do nothing when nothing changes: one called while drawing must not ask for another draw, endlessly
+    void setColor(int c) { if (fill.getColor() != c) { fill.setColor(c); invalidateSelf(); } }
 
     /**
      * Marks a floating surface (bottom panel, folder, menu, sheet, drawer): in the Spatial and Glass looks it is
@@ -39,6 +40,10 @@ final class Sq extends Drawable {
     /** The search bar's lighter shape sits on the bottom panel's glass: the glass leaves room for it (7:1 under it). */
     Sq floatingUnder(int inkColor, float ratio) { this.ratio = ratio; return floating(inkColor); }
 
+    /** A shape that sits inside a glass surface: just its fill, no second edge inside the first one. */
+    Sq flat() { flat = true; return this; }
+
+    private boolean flat;
     private float ratio = 4.5f;
 
     /** Glass only where the shader runs; otherwise the plain solid fill (the app drawer: Home never shows through). */
@@ -49,29 +54,54 @@ final class Sq extends Drawable {
     private GlassFx.Surface fx;
 
     void setStroke(int widthPx, int color) {
+        if (stroke.getStrokeWidth() == widthPx && stroke.getColor() == color) return;
         stroke.setStrokeWidth(widthPx);
         stroke.setColor(color);
         invalidateSelf();
     }
 
-    void setCornerRadius(float r) { radius = r; invalidateSelf(); }
+    void setCornerRadius(float r) { if (radius != r) { radius = r; invalidateSelf(); } }
 
-    /** Continuous-corner path; radius is the visual corner size (like iOS cornerRadius with .continuous). */
+    /**
+     * Continuous-corner path: the curve Apple draws for cornerCurve = .continuous. radius is the visual corner size.
+     * The curve starts 1.53 radii along each edge; where a side is too short for that (a capsule) it tightens
+     * step by step into a plain round end, so every size keeps a clean outline.
+     */
     static Path path(Path p, RectF b, float r) {
         p.reset();
         float half = Math.min(b.width(), b.height()) / 2f;
         r = Math.max(0, Math.min(r, half));
-        float s = Math.min(r * 1.28f, half); // where the curve begins along each edge
-        float k = s * 0.36f;                 // control points hug the corner for a gradual turn
-        p.moveTo(b.left + s, b.top);
-        p.lineTo(b.right - s, b.top);
-        p.cubicTo(b.right - k, b.top, b.right, b.top + k, b.right, b.top + s);
-        p.lineTo(b.right, b.bottom - s);
-        p.cubicTo(b.right, b.bottom - k, b.right - k, b.bottom, b.right - s, b.bottom);
-        p.lineTo(b.left + s, b.bottom);
-        p.cubicTo(b.left + k, b.bottom, b.left, b.bottom - k, b.left, b.bottom - s);
-        p.lineTo(b.left, b.top + s);
-        p.cubicTo(b.left, b.top + k, b.left + k, b.top, b.left + s, b.top);
+        if (r < 0.5f) { p.addRect(b, Path.Direction.CW); return p; }
+        float e = Math.min(1.528665f, half / r), t = (e - 1f) / 0.528665f; // t: 1 fully continuous, 0 a plain arc
+        float c1 = r * (0.8868f + (1.08849296f - 0.8868f) * t), c2 = r * (0.7767f + (0.86840694f - 0.7767f) * t),
+                c2y = r * 0.0279f * (1f - t), ex = r * e;
+        float ax = r * 0.66993427f, ay = r * 0.065496f, bx = r * 0.63149399f, by = r * 0.074911f, dx = r * 0.37282392f, dy = r * 0.16905899f;
+        float l = b.left, tp = b.top, rt = b.right, bt = b.bottom;
+        p.moveTo(l + ex, tp);
+        p.lineTo(rt - ex, tp);
+        p.cubicTo(rt - c1, tp, rt - c2, tp + c2y, rt - ax, tp + ay);
+        p.lineTo(rt - bx, tp + by);
+        p.cubicTo(rt - dx, tp + dy, rt - dy, tp + dx, rt - by, tp + bx);
+        p.lineTo(rt - ay, tp + ax);
+        p.cubicTo(rt - c2y, tp + c2, rt, tp + c1, rt, tp + ex);
+        p.lineTo(rt, bt - ex);
+        p.cubicTo(rt, bt - c1, rt - c2y, bt - c2, rt - ay, bt - ax);
+        p.lineTo(rt - by, bt - bx);
+        p.cubicTo(rt - dy, bt - dx, rt - dx, bt - dy, rt - bx, bt - by);
+        p.lineTo(rt - ax, bt - ay);
+        p.cubicTo(rt - c2, bt - c2y, rt - c1, bt, rt - ex, bt);
+        p.lineTo(l + ex, bt);
+        p.cubicTo(l + c1, bt, l + c2, bt - c2y, l + ax, bt - ay);
+        p.lineTo(l + bx, bt - by);
+        p.cubicTo(l + dx, bt - dy, l + dy, bt - dx, l + by, bt - bx);
+        p.lineTo(l + ay, bt - ax);
+        p.cubicTo(l + c2y, bt - c2, l, bt - c1, l, bt - ex);
+        p.lineTo(l, tp + ex);
+        p.cubicTo(l, tp + c1, l + c2y, tp + c2, l + ay, tp + ax);
+        p.lineTo(l + by, tp + bx);
+        p.cubicTo(l + dy, tp + dx, l + dx, tp + dy, l + bx, tp + by);
+        p.lineTo(l + ax, tp + ay);
+        p.cubicTo(l + c2, tp + c2y, l + c1, tp, l + ex, tp);
         p.close();
         return p;
     }
@@ -115,7 +145,7 @@ final class Sq extends Drawable {
         }
         c.drawPath(path, fill);
         if (stroke.getStrokeWidth() > 0 && stroke.getColor() != 0) c.drawPath(path, stroke);
-        if (glassy && fill.getAlpha() > 0) glass(c, box);
+        if (glassy && !flat && fill.getAlpha() > 0) glass(c, box);
     }
 
     /** visionOS glass: set by the Spatial look. Every surface gets a soft top sheen and a light-catching edge. */

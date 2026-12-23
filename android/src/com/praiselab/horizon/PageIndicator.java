@@ -6,7 +6,7 @@ import android.graphics.Paint;
 import android.view.View;
 
 /**
- * The page dots. The current page is a pill that stretches toward the next page as you swipe. Hold the dots and
+ * The page dots. The current page is a bright dot that stretches toward the next page as you swipe. Hold the dots and
  * slide to run through the pages.
  */
 final class PageIndicator extends View {
@@ -37,7 +37,7 @@ final class PageIndicator extends View {
     @Override
     protected void onDraw(Canvas c) {
         if (count <= 1) return;
-        float gap = U.dp(17), r = U.dp(3.2f), x0 = x0(), cy = getPaddingTop() + (getHeight() - getPaddingTop() - getPaddingBottom()) / 2f;
+        float gap = U.dp(17), r = U.dp(3.6f), x0 = x0(), cy = getPaddingTop() + (getHeight() - getPaddingTop() - getPaddingBottom()) / 2f;
         if (heldP > 0.01f) { // held: a dark pill behind the dots shows they follow the finger
             float half = (count - 1) * gap / 2f + U.dp(14) + heldP * U.dp(6), hh = U.dp(13);
             held.setAlpha(Math.round(158 * U.clamp(heldP, 0f, 1f)));
@@ -46,18 +46,13 @@ final class PageIndicator extends View {
         for (int i = 0; i < count; i++) {
             float cx = x0 + i * gap;
             p.setAlpha(Math.round(255 * 0.42f));
-            if (feed && i == 0) {
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(U.dp(1.5f));
-                c.drawCircle(cx, cy, r, p);
-                p.setStyle(Paint.Style.FILL);
-            } else c.drawCircle(cx, cy, r, p);
+            c.drawCircle(cx, cy, r, p);
         }
-        // the current page: a pill that stretches between two pages while they move
+        // the current page: a bright dot that stretches between two pages while they move
         float f = pos - (float) Math.floor(pos), stretch = (float) Math.sin(f * Math.PI) * gap * 0.5f;
-        float cx = x0 + U.clamp(pos, 0f, count - 1) * gap, half = r + U.dp(4) + stretch;
+        float cx = x0 + U.clamp(pos, 0f, count - 1) * gap, half = r + stretch;
         p.setAlpha(Math.round(255 * 0.95f));
-        if (!(feed && pos < 0.5f)) c.drawRoundRect(cx - half, cy - r, cx + half, cy + r, r, r, p);
+        c.drawRoundRect(cx - half, cy - r, cx + half, cy + r, r, r, p);
     }
 
     // ---------- hold and slide ----------

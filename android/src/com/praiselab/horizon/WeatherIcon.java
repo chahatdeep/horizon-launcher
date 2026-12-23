@@ -33,6 +33,8 @@ final class WeatherIcon extends Drawable {
     private final Path path = new Path();
 
     WeatherIcon(int glyph) { kind = glyph; }
+    /** On a light card a white cloud would vanish: it turns a soft blue gray. */
+    boolean onLight;
 
     @Override
     public void draw(Canvas c) {
@@ -119,7 +121,7 @@ final class WeatherIcon extends Drawable {
         c.drawPath(path, p);
         c.restore();
         p.setColor(0xffffffff); // the shadow's 15% alpha would otherwise fade the cloud itself
-        int top = dark ? 0xffaab4c4 : 0xffffffff, bottom = dark ? 0xff6b778a : 0xffd6e2f0;
+        int top = onLight ? 0xffa9b7c9 : dark ? 0xffaab4c4 : 0xffffffff, bottom = onLight ? 0xff7387a0 : dark ? 0xff6b778a : 0xffd6e2f0;
         p.setShader(new LinearGradient(0, y + s * 0.22f, 0, y + s * 0.73f, top, bottom, Shader.TileMode.CLAMP));
         c.drawPath(path, p);
         p.setShader(null);

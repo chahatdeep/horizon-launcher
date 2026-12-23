@@ -263,11 +263,12 @@ final class GlassFx {
         sh.setFloatUniform("inkLum", lum(ink));
         sh.setFloatUniform("ratio", ratio);
         sh.setFloatUniform("dim", Glass.wallDim);
-        float refr = (1f - g) * (1f - g) * U.dp(35);
+        boolean sheet = radius < 1f; // edge to edge (the app drawer): its edges are the screen's, so no rim there
+        float refr = sheet ? 0f : (1f - g) * (1f - g) * U.dp(35);
         sh.setFloatUniform("refr", refr);
         sh.setFloatUniform("band", Math.max(1f, Math.min(U.dp(24), box.height() / 2f)));
         sh.setFloatUniform("edge", 0.62f - g * 0.34f);
-        sh.setFloatUniform("rimW", U.dp(1.4f));
+        sh.setFloatUniform("rimW", sheet ? -2f : U.dp(1.4f));
         sh.setFloatUniform("light", lightX, lightY);
         int save = c.save();
         c.translate(box.left, box.top); // the shader works in the surface's own coordinates

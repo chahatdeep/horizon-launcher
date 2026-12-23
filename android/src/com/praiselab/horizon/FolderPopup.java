@@ -36,7 +36,7 @@ final class FolderPopup extends FrameLayout implements FolderView {
         setOnClickListener(v -> l.closeFolder());
 
         int n = Math.max(1, kids.size());
-        int cols = n <= 4 ? Math.max(3, n) : 4;
+        int cols = n <= 9 ? 3 : 4;
         int rows = (int) Math.ceil(n / (double) cols);
         int screenW = l.getResources().getDisplayMetrics().widthPixels;
         int cardW = screenW - U.dp(24) * 2;
@@ -45,7 +45,7 @@ final class FolderPopup extends FrameLayout implements FolderView {
 
         card = new LinearLayout(l);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(U.round(p.surface, 30).floating(p.fg));
+        card.setBackground(U.round(p.surface, U.R_SHEET).floating(p.fg));
         card.setPadding(U.dp(16), U.dp(14), U.dp(16), U.dp(14));
         card.setElevation(U.dp(10));
         card.setClickable(true);

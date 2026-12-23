@@ -33,8 +33,8 @@ final class IconView extends View {
         super(c);
         this.iconPx = iconPx;
         tp.setTextAlign(Paint.Align.CENTER);
-        tp.setTypeface(U.REGULAR);
-        tp.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 13.5f, c.getResources().getDisplayMetrics()));
+        tp.setTypeface(U.MEDIUM);
+        tp.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12.5f, c.getResources().getDisplayMetrics()));
         btp.setTextAlign(Paint.Align.CENTER);
         btp.setTypeface(U.MEDIUM);
         btp.setColor(0xffffffff);
@@ -115,14 +115,18 @@ final class IconView extends View {
 
     private void drawBadge(Canvas c, float cx, float top) {
         if (badge <= 0 || "off".equals(badgeMode)) return;
-        float bx = cx + iconPx * 0.36f, by = top + iconPx * 0.12f;
-        bp.setColor(0xffea4335);
+        float bx = cx + iconPx / 2f - U.dp(3), by = top + U.dp(3);
+        bp.setColor(0xffff3b30);
         if ("dot".equals(badgeMode)) {
+            bx = Math.min(bx, getWidth() - U.dp(5.5f));
+            by = Math.max(by, U.dp(5.5f));
             c.drawCircle(bx, by, U.dp(5.5f), bp);
             return;
         }
         String t = badge > 99 ? "99+" : String.valueOf(badge);
-        float h = U.dp(19), w = Math.max(h, btp.measureText(t) + U.dp(10));
+        float h = U.dp(21), w = Math.max(h, btp.measureText(t) + U.dp(11));
+        bx = Math.min(bx, getWidth() - w / 2f); // whole, also where the icon fills its view (the drawer's groups)
+        by = Math.max(by, h / 2f);
         badgeBox.set(bx - w / 2f, by - h / 2f, bx + w / 2f, by + h / 2f);
         c.drawRoundRect(badgeBox, h / 2f, h / 2f, bp);
         c.drawText(t, bx, by - (btp.ascent() + btp.descent()) / 2f, btp);

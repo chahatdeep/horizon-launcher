@@ -78,6 +78,7 @@ final class U {
         p.style = style;
         Sq.glassy = "spatial".equals(style);
         Glass.enabled = pr.sp.getBoolean("liquidGlass", true);
+        Glass.copy = pr.sp.getBoolean("liquidGlass", true) && WallpaperView.file(c).exists();
         Glass.look = "spatial".equals(style) || "glass".equals(style);
         GlassFx.g = pr.sp.getFloat("glassG", 0.35f);
         Apps.glassy = Sq.glassy;
@@ -192,7 +193,28 @@ final class U {
     static int margin() { return dp(20); }
     static int gap() { return dp(14); }
     /** Corner radii: cards and widgets, menus and sheets. */
-    static final float R_CARD = 22, R_MENU = 26, R_SHEET = 34;
+    static final float R_CARD = 26, R_MENU = 30, R_SHEET = 38;
+    /** The search bar is a capsule (56 dp high); the panel around it keeps the same center: its corner plus the inset. */
+    /** Inner margin of every Home widget; a picture inset by PAD_ART has the card's corner minus that inset. */
+    static final float PAD = 18, PAD_ART = 12;
+    static final float R_BAR = 28, R_TRAY = R_BAR + 8;
+
+    /** The one material of every Home widget (clock, Now Playing, larger tiles): the bottom panel's glass. */
+    static int glassColor(Pal p, boolean darkText) {
+        if (!Glass.look) return p.tile;
+        boolean copy = Glass.copy;
+        if (darkText) return alpha(0xfff4f5f7, copy ? 0.5f : 0.74f);
+        return "spatial".equals(p.style) && copy ? p.surface : alpha(0xff222429, copy ? 0.5f : 0.66f);
+    }
+
+    /** Text on that material: ink for the main line, ink2 for the quiet ones. */
+    static int cardInk(Pal p, boolean darkText) { return !Glass.look ? p.tileFg : darkText ? 0xff16171a : 0xffffffff; }
+    static int cardInk2(Pal p, boolean darkText) { return alpha(cardInk(p, darkText), 0.8f); }
+
+    static Sq card(Pal p, boolean darkText) {
+        Sq s = round(glassColor(p, darkText), R_CARD);
+        return Glass.look ? s.floatingUnder(cardInk(p, darkText), 7f) : s;
+    }
 
     static TextView text(Context c, float sp, int color, Typeface tf) {
         TextView t = new TextView(c);

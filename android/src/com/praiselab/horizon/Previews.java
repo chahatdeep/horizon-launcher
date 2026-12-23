@@ -40,7 +40,8 @@ import java.util.regex.Pattern;
  * Limits, on purpose (this is not a general fetcher, and Cloud's allowlist is untouched):
  * only Google News article links go in; https only, on every redirect; no cookies, credentials or personal
  * data in any request; short timeouts; byte caps (publisher pages are read only up to the end of head or
- * 256 KB); at most 3 previews at a time, and none for 15 minutes after Google says too many requests; image
+ * 256 KB); at most 3 previews at a time; at most 24 link lookups at once and then one every 12 seconds, however far
+ * the list is scrolled, and none for 15 minutes after Google says too many requests; image
  * addresses must be https. Results are cached in memory and on disk for 3 days. Nothing new starts while
  * Horizon is in the background.
  */
@@ -64,6 +65,13 @@ final class Previews {
     private final Semaphore images = new Semaphore(4);
     /** Google answered 429 (too many requests): no more link decoding until then. */
     private static volatile long googleQuietUntil;
+    /** Link lookups Google can still be asked for (it says 429 after about 60 in a few minutes). */
+    private static double tokens = 24;
+    private static long tokensAt;
+    /** Story ID to the publisher's address: a page that timed out is tried again without asking Google twice. */
+    private final Map<String, String> urls = Collections.synchronizedMap(new LinkedHashMap<String, String>(64, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, String> e) { return size() > 300; }
+    });
     private int running;
     private boolean paused;
     private int writes;
@@ -124,12 +132,33 @@ final class Previews {
     /** The answer for a preview that could not be tried properly (no connection, Google's pause): ask again later. */
     static final String RETRY = "{\"retry\":true}";
 
+    private static synchronized boolean mayAsk() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (tokensAt > 0) tokens = Math.min(24, tokens + (now - tokensAt) / 12_000.0);
+        tokensAt = now;
+        if (tokens < 1) return false;
+        tokens--;
+        return true;
+    }
+
     private String fetch(String id) {
-        if (System.currentTimeMillis() < googleQuietUntil) return RETRY;
         try {
-            String url = publisherUrl(id);
-            if (url == null) return null;
-            Page p = get(url, "GET", null, null, WEB_UA, PAGE_CAP, "</head>", false);
+            String url = urls.get(id);
+            if (url == null) {
+                if (System.currentTimeMillis() < googleQuietUntil || !mayAsk()) return RETRY;
+                url = publisherUrl(id);
+                if (url == null) return null;
+                urls.put(id, url);
+            }
+            Page p;
+            try { p = get(url, "GET", null, null, WEB_UA, PAGE_CAP, "</head>", false); }
+            catch (java.io.IOException e) { throw e; }
+            catch (Exception e) {
+                String m = String.valueOf(e.getMessage());
+                if (!m.startsWith("HTTP 4") || m.equals("HTTP 429")) throw e;
+                // the publisher turns previews away: still its address, and its icon for the text card
+                return new JSONObject().put("url", url).put("icon", https(url, "/favicon.ico")).toString();
+            }
             String head = p.body;
             int end = head.toLowerCase(java.util.Locale.ROOT).indexOf("</head>");
             if (end > 0) head = head.substring(0, end);

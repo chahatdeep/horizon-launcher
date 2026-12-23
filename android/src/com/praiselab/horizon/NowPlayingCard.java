@@ -33,18 +33,18 @@ import android.widget.TextView;
 import java.util.Locale;
 
 /**
- * Now Playing in the One UI style: the artwork fills the card under a dark veil; output device on top,
- * title and artist in the middle, a draggable seek bar with times, and shuffle / previous / play / next / save.
- * Every control talks to the player's own media session; extras (shuffle, save) appear only when the player offers them.
+ * Now Playing on the same glass card as every other Home widget: artwork at the left with corners concentric to the
+ * card's, and at its right the title and artist, a draggable seek bar with times and the output device where there is
+ * room, and shuffle / previous / play / next / save. Every control talks to the player's own media session; extras
+ * (shuffle, save) appear only when the player offers them.
  */
 final class NowPlayingCard extends HoldFrame implements Media.Listener {
     private final Launcher l;
-    private final boolean plain;
     private final ImageView art, shuffle, prev, play, next, save, outputIcon, appIcon;
     private final TextView output, title, tL, tR;
     private final Seek seek;
-    private final LinearLayout top;
-    int solid; // set inside the Control menu: an opaque fallback when there's no artwork
+    private final LinearLayout row, col, top, titleRow, times, controls;
+    private final int ink, ink2;
     private PlaybackState.CustomAction shuffleAction, saveAction;
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
@@ -53,87 +53,86 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         }
     };
 
-    NowPlayingCard(Launcher l) {
+    NowPlayingCard(Launcher l) { this(l, false); }
+
+    /** menu: the copy inside the Control menu, on the menu's own card color instead of glass. */
+    NowPlayingCard(Launcher l, boolean menu) {
         super(l);
         this.l = l;
+        U.Pal p = l.pal;
+        ink = menu ? p.fg : U.cardInk(p, l.darkText);
+        ink2 = menu ? p.fg2 : U.cardInk2(p, l.darkText);
         Sq.clip(this, U.dp(U.R_CARD));
-        U.softShadow(this);
-        setBackgroundColor(0xff1c1c1e);
-        // glass looks: a plain dark card, the artwork kept out of the way of the type (dense enough over a light
-        // wallpaper, which Horizon can only judge from its copy; without one the card stays as it was)
-        plain = Glass.look && WallpaperView.file(l).exists();
-        if (plain) { setBackground(new GlassFx.Material(U.dp(U.R_CARD))); setElevation(0f); }
+        setBackground(menu ? U.round(U.alpha(p.fg, p.dark ? 0.06f : 0.05f), U.R_CARD) : U.card(p, l.darkText));
 
+        row = new LinearLayout(l);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         art = new ImageView(l);
         art.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        addView(art, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        View veil = new View(l);
-        // like One UI: the artwork shows through at the top, the bottom half sinks into a dark translucent band
-        veil.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x8c000000, 0x80000000, 0xb3000000, 0xe0000000}));
-        addView(veil, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-        if (plain) { art.setVisibility(GONE); veil.setVisibility(GONE); }
+        Sq.clip(art, U.dp(U.R_CARD - U.PAD_ART));
+        row.addView(art, new LinearLayout.LayoutParams(U.dp(64), U.dp(64)));
 
-        LinearLayout col = new LinearLayout(l);
+        col = new LinearLayout(l);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_VERTICAL);
-        col.setPadding(U.dp(18), U.dp(2), U.dp(12), U.dp(4));
-        addView(col, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        row.addView(col, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1));
 
         // output device (tap to switch speakers / headphones)
         top = new LinearLayout(l);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        output = U.text(l, 12, 0xccffffff, U.MEDIUM);
+        output = U.text(l, 13, ink2, U.MEDIUM);
         output.setText("This phone");
         top.addView(output, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         outputIcon = new ImageView(l);
-        outputIcon.setImageDrawable(new Icon(Icon.OUTPUT));
+        outputIcon.setImageDrawable(new Icon(Icon.OUTPUT, ink));
         outputIcon.setPadding(U.dp(7), U.dp(7), U.dp(7), U.dp(7));
         outputIcon.setContentDescription("Choose where audio plays");
-        top.addView(outputIcon, new LinearLayout.LayoutParams(U.dp(28), U.dp(28)));
+        top.addView(outputIcon, new LinearLayout.LayoutParams(U.dp(30), U.dp(30)));
         col.addView(top);
         top.setOnClickListener(v -> openOutput());
         outputIcon.setOnClickListener(v -> openOutput());
 
-        // app icon + "Title • Artist"
-        LinearLayout titleRow = new LinearLayout(l);
-        titleRow.setGravity(Gravity.CENTER);
-        appIcon = new ImageView(l);
-        titleRow.addView(appIcon, new LinearLayout.LayoutParams(U.dp(18), U.dp(18)));
-        title = U.text(l, 20, Color.WHITE, U.MEDIUM);
+        // title and artist, with the player's icon at the end of the line
+        titleRow = new LinearLayout(l);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        title = U.text(l, 16, ink, U.MEDIUM);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
-        title.setPadding(U.dp(8), 0, 0, 0);
-        titleRow.addView(title);
+        titleRow.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        appIcon = new ImageView(l);
+        LinearLayout.LayoutParams ail = new LinearLayout.LayoutParams(U.dp(18), U.dp(18));
+        ail.leftMargin = U.dp(8);
+        titleRow.addView(appIcon, ail);
         col.addView(titleRow, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         // seek bar with the times at its ends
         seek = new Seek();
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, U.dp(22));
-        sl.topMargin = U.dp(2);
+        sl.topMargin = U.dp(4);
         col.addView(seek, sl);
-        LinearLayout times = new LinearLayout(l);
-        tL = U.text(l, 11, 0xb3ffffff, U.REGULAR);
-        tR = U.text(l, 11, 0xb3ffffff, U.REGULAR);
+        times = new LinearLayout(l);
+        tL = U.text(l, 12, ink2, U.REGULAR);
+        tR = U.text(l, 12, ink2, U.REGULAR);
         tR.setGravity(Gravity.END);
         times.addView(tL, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         times.addView(tR, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        times.setPadding(U.dp(2), 0, U.dp(2), 0);
         col.addView(times);
 
-        // shuffle · previous · play · next · save
-        LinearLayout controls = new LinearLayout(l);
-        controls.setGravity(Gravity.CENTER);
-        shuffle = button(new Icon(Icon.SHUFFLE), "Shuffle", 40, false);
-        prev = button(new Icon(Icon.PREV), "Previous track", 42, true);
-        play = button(new Glyph(Glyph.PLAY, Color.WHITE), "Play", 42, true);
-        next = button(new Icon(Icon.NEXT), "Next track", 42, true);
-        save = button(new Icon(Icon.ADD), "Save to your library", 40, false);
-        for (View b : new View[]{shuffle, prev, play, next, save}) controls.addView(b);
+        // shuffle, previous, play, next, save: spread evenly, no discs behind them
+        controls = new LinearLayout(l);
+        controls.setGravity(Gravity.CENTER_VERTICAL);
+        shuffle = button(new Icon(Icon.SHUFFLE, ink), "Shuffle", 0.27f);
+        prev = button(new Icon(Icon.PREV, ink), "Previous track", 0.24f);
+        play = button(new Glyph(Glyph.PLAY, ink), "Play", 0.13f);
+        next = button(new Icon(Icon.NEXT, ink), "Next track", 0.24f);
+        save = button(new Icon(Icon.ADD, ink), "Save to your library", 0.27f);
+        for (View b : new View[]{shuffle, prev, play, next, save}) {
+            android.widget.FrameLayout cell = new android.widget.FrameLayout(l);
+            cell.addView(b, new LayoutParams(U.dp(40), U.dp(40), Gravity.CENTER));
+            controls.addView(cell, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        }
         col.addView(controls, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        // equal space above, between and below the rows (output · title · seek+times · buttons)
-        int[] gaps = {5, 4, 2, 1, 0};
-        for (int at : gaps) col.addView(new View(l), at, new LinearLayout.LayoutParams(1, 0, 1f));
 
         play.setOnClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
@@ -144,7 +143,7 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
             if (playingNow) m.getTransportControls().pause(); else m.getTransportControls().play();
             lastWantPlaying = !playingNow;
             lastToggle = android.os.SystemClock.uptimeMillis();
-            play.setImageDrawable(new Glyph(lastWantPlaying ? Glyph.PAUSE : Glyph.PLAY, Color.WHITE));
+            play.setImageDrawable(new Glyph(lastWantPlaying ? Glyph.PAUSE : Glyph.PLAY, ink));
         });
         prev.setOnClickListener(v -> Media.skip(l, v, false));
         next.setOnClickListener(v -> Media.skip(l, v, true));
@@ -176,62 +175,56 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         return true;
     }
 
-    private ImageView button(Drawable icon, String desc, int sizeDp, boolean disc) {
+    /** inset: the empty border around the symbol, as a part of the button (its touch area stays the whole button). */
+    private ImageView button(Drawable icon, String desc, float inset) {
         ImageView b = new ImageView(l);
         b.setImageDrawable(icon);
         b.setContentDescription(desc);
-        int s = U.dp(sizeDp), pad = Math.round(s * 0.32f);
-        b.setPadding(pad, pad, pad, pad);
-        if (disc) {
-            GradientDrawable o = new GradientDrawable();
-            o.setShape(GradientDrawable.OVAL);
-            o.setColor(0x2effffff);
-            b.setBackground(o);
-        }
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(s, s);
-        lp.setMargins(U.dp(9), 0, U.dp(9), 0);
-        b.setLayoutParams(lp);
+        b.setTag(inset);
         return b;
     }
 
     @Override
-    protected void onSizeChanged(int w, int h, int ow, int oh) {
-        super.onSizeChanged(w, h, ow, oh);
-        applySize();
-        // very short cards: smaller buttons, so the song title is never pushed out of the top
-        int b = h < U.dp(78) ? 34 : 42, side = h < U.dp(78) ? 32 : 40;
-        for (View v : new View[]{prev, play, next}) resize(v, b);
-        for (View v : new View[]{shuffle, save}) resize(v, side);
-        post(this::requestLayout); // visibility changed during layout: measure again
+    protected void onMeasure(int ws, int hs) {
+        int w = MeasureSpec.getSize(ws), h = MeasureSpec.getSize(hs);
+        if (w != sizedW || h != sizedH) { sizedW = w; sizedH = h; applySize(); } // before the rows are measured
+        super.onMeasure(ws, hs);
     }
+
+    private int sizedW, sizedH;
 
     private boolean idleNow;
 
     /**
-     * What fits decides what shows: everything at ~170dp; shorter cards drop the output row, then the times,
-     * then the seek bar (title + seek + buttons need ~100dp), so the song title and buttons are never cut.
-     * Nothing playing keeps the space (invisible) only where it fits.
+     * What fits decides what shows: everything at ~170dp; shorter cards drop the output row, then the times and the
+     * seek bar, so the song title and the buttons are never cut.
      */
     private void applySize() {
-        int h = getHeight();
+        int h = sizedH, w = sizedW;
         if (h == 0) return;
-        top.setVisibility(h < U.dp(122) || !l.prefs.sp.getBoolean("npOutput", true) ? GONE : VISIBLE);
-        int shown = idleNow ? INVISIBLE : VISIBLE;
-        seek.setVisibility(h < U.dp(100) ? GONE : shown);
-        tL.setVisibility(h < U.dp(104) ? GONE : shown);
-        tR.setVisibility(h < U.dp(104) ? GONE : shown);
+        int pad = U.dp(U.PAD_ART), side = Math.max(U.dp(40), Math.min(h - pad * 2, Math.round(w * 0.32f)));
+        LinearLayout.LayoutParams al = (LinearLayout.LayoutParams) art.getLayoutParams();
+        al.width = al.height = side;
+        al.leftMargin = pad;
+        if (blank) plate(side);
+        col.setPadding(U.dp(14), h > U.dp(110) ? pad : 0, U.dp(U.PAD), h > U.dp(110) ? pad : 0);
+        top.setVisibility(h < U.dp(150) || !l.prefs.sp.getBoolean("npOutput", true) ? GONE : VISIBLE);
+        int shown = idleNow ? GONE : VISIBLE;
+        controls.setVisibility(shown); // nothing playing: just the two lines; a tap opens the player
+        seek.setVisibility(h < U.dp(104) ? GONE : shown);
+        times.setVisibility(h < U.dp(124) ? GONE : shown);
+        int b = h < U.dp(78) ? U.dp(34) : h < U.dp(150) ? U.dp(40) : U.dp(48);
+        for (View v : new View[]{shuffle, prev, play, next, save}) {
+            v.getLayoutParams().width = v.getLayoutParams().height = b;
+            int in = Math.round(b * (float) v.getTag());
+            v.setPadding(in, in, in, in);
+        }
+        requestLayout();
     }
 
-    private static void resize(View v, int dp) {
-        android.view.ViewGroup.LayoutParams lp = v.getLayoutParams();
-        int s = U.dp(dp);
-        if (lp.width == s) return;
-        lp.width = s;
-        lp.height = s;
-        int pad = Math.round(s * 0.32f);
-        v.setPadding(pad, pad, pad, pad);
-        v.setLayoutParams(lp);
-    }
+    private boolean blank;
+
+    private void plate(int side) { int in = Math.round(side * 0.3f); art.setPadding(in, in, in, in); }
 
     @Override
     protected void onAttachedToWindow() {
@@ -261,18 +254,17 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
             idle("Nothing playing", sp != null ? "Tap to open Spotify" : "Play music in any app");
             return;
         }
-        setAlpha(1f);
         Bitmap a = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
         if (a == null) a = md.getBitmap(MediaMetadata.METADATA_KEY_ART);
-        art.setImageBitmap(l.prefs.sp.getBoolean("npArt", true) ? a : null);
-        if (!plain) setBackgroundColor(solid != 0 && a == null ? solid : 0xff1c1c1e);
+        cover(a);
         String t = md.getString(MediaMetadata.METADATA_KEY_TITLE), ar = md.getString(MediaMetadata.METADATA_KEY_ARTIST);
-        title.setText(ar == null || ar.isEmpty() ? t : t + "  •  " + ar);
+        title.setSingleLine(true);
+        title.setText(two(t, "  ", ar));
         Apps.App app = l.apps.first(m.getPackageName());
         appIcon.setImageBitmap(app != null ? l.apps.icon(app) : null);
         appIcon.setVisibility(app != null ? VISIBLE : GONE);
-        seek.setColor(vivid(a));
-        play.setImageDrawable(new Glyph(Media.playing() ? Glyph.PAUSE : Glyph.PLAY, Color.WHITE));
+        seek.setColor(ink);
+        play.setImageDrawable(new Glyph(Media.playing() ? Glyph.PAUSE : Glyph.PLAY, ink));
         play.setContentDescription(Media.playing() ? "Pause" : "Play");
         // extras the player offers (Spotify: shuffle and add/remove from library)
         shuffleAction = action(m, "shuffle");
@@ -281,7 +273,7 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         shuffle.setVisibility(extras && shuffleAction != null ? VISIBLE : INVISIBLE);
         save.setVisibility(extras && saveAction != null ? VISIBLE : INVISIBLE);
         boolean saved = saveAction != null && String.valueOf(saveAction.getName()).toLowerCase(Locale.ROOT).contains("remove");
-        save.setImageDrawable(new Icon(saved ? Icon.SAVED : Icon.ADD));
+        save.setImageDrawable(new Icon(saved ? Icon.SAVED : Icon.ADD, ink));
         save.setContentDescription(saved ? "Remove from your library" : "Save to your library");
         for (View v : new View[]{prev, next}) v.setVisibility(VISIBLE);
         idleNow = false;
@@ -292,17 +284,42 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         if (Media.playing()) postDelayed(ticker, 1000);
     }
 
+    /** "Title  Artist" on one line: the title in ink, the artist quieter. */
+    private CharSequence two(String main, String gap, String sub) {
+        if (sub == null || sub.isEmpty()) return main;
+        android.text.SpannableString s = new android.text.SpannableString(main + gap + sub);
+        int at = main.length();
+        s.setSpan(new android.text.style.ForegroundColorSpan(ink2), at, s.length(), 0);
+        s.setSpan(new android.text.style.TypefaceSpan(U.REGULAR), at, s.length(), 0);
+        return s;
+    }
+
+    /** The artwork, or a quiet music symbol on a plate of the same shape. */
+    private void cover(Bitmap a) {
+        if (!l.prefs.sp.getBoolean("npArt", true)) a = null;
+        blank = a == null;
+        if (a != null) {
+            art.setPadding(0, 0, 0, 0);
+            art.setBackground(null);
+            art.setImageBitmap(a);
+        } else {
+            art.setBackgroundColor(U.alpha(ink, 0.12f));
+            plate(art.getLayoutParams().width);
+            art.setImageDrawable(new Glyph(Glyph.MUSIC, ink2));
+        }
+    }
+
     private void idle(String head, String sub) {
-        art.setImageBitmap(null);
-        if (!plain) setBackgroundColor(solid != 0 ? solid : 0xff1c1c1e);
-        title.setText(head + "  •  " + sub);
+        cover(null);
+        title.setSingleLine(false);
+        title.setMaxLines(2);
+        title.setText(two(head, "\n", sub));
         appIcon.setVisibility(GONE);
         for (View v : new View[]{prev, next, shuffle, save}) v.setVisibility(INVISIBLE);
         idleNow = true;
         applySize();
-        play.setImageDrawable(new Glyph(Glyph.PLAY, Color.WHITE));
+        play.setImageDrawable(new Glyph(Glyph.PLAY, ink));
         output.setText("This phone");
-        if (solid == 0) setAlpha(0.75f);
     }
 
     private void progress() {
@@ -393,56 +410,33 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         if (a != null) l.launchApp(a, this);
     }
 
-    /** A bright, saturated version of the artwork's colour for the seek bar. */
-    private static int vivid(Bitmap a) {
-        if (a == null) return 0xffffd60a;
-        Bitmap s = Bitmap.createScaledBitmap(a, 6, 6, true);
-        float best = -1; int pick = 0xffffd60a;
-        float[] hsv = new float[3];
-        for (int x = 0; x < 6; x++) for (int y = 0; y < 6; y++) {
-            Color.colorToHSV(s.getPixel(x, y), hsv);
-            float score = hsv[1] * hsv[2];
-            if (score > best) { best = score; pick = s.getPixel(x, y); }
-        }
-        Color.colorToHSV(pick, hsv);
-        if (hsv[1] < 0.25f) return 0xffffffff;
-        hsv[1] = Math.max(0.65f, hsv[1]);
-        hsv[2] = Math.max(0.9f, hsv[2]);
-        return Color.HSVToColor(hsv);
-    }
-
     /** Draggable seek bar: drag the thumb (or tap the track) to jump within the song. */
     private final class Seek extends View {
         float value;
         boolean dragging;
-        private final Paint track = new Paint(Paint.ANTI_ALIAS_FLAG), fill = new Paint(Paint.ANTI_ALIAS_FLAG), knob = new Paint(Paint.ANTI_ALIAS_FLAG),
-                ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint track = new Paint(Paint.ANTI_ALIAS_FLAG), fill = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         Seek() {
             super(l);
-            track.setColor(0x4dffffff);
-            ring.setColor(Color.WHITE);
-            fill.setColor(0xffffd60a);
-            knob.setColor(0xffffd60a);
+            track.setColor(U.alpha(ink, 0.24f));
+            fill.setColor(ink);
             setContentDescription("Song position");
         }
 
-        void setColor(int c) { fill.setColor(c); knob.setColor(c); invalidate(); }
+        void setColor(int c) { fill.setColor(c); invalidate(); }
         void set(float v) { value = U.clamp(v, 0f, 1f); invalidate(); }
 
         @Override
         protected void onDraw(Canvas c) {
-            float r = U.dp(9), h = U.dp(4), cy = getHeight() / 2f, x0 = r, x1 = getWidth() - r, x = x0 + (x1 - x0) * value;
-            c.drawRoundRect(x0, cy - h / 2, x1, cy + h / 2, h / 2, h / 2, track);
-            c.drawRoundRect(x0, cy - h / 2, x, cy + h / 2, h / 2, h / 2, fill);
-            float kr = dragging ? r * 1.15f : r;
-            c.drawCircle(x, cy, kr, ring);
-            c.drawCircle(x, cy, kr - U.dp(2.5f), knob);
+            // no knob: the bar itself thickens under the finger
+            float h = U.dp(dragging ? 9 : 5), cy = getHeight() / 2f, w = getWidth(), x = Math.max(h, w * value);
+            c.drawRoundRect(0, cy - h / 2, w, cy + h / 2, h / 2, h / 2, track);
+            c.drawRoundRect(0, cy - h / 2, x, cy + h / 2, h / 2, h / 2, fill);
         }
 
         @Override
         public boolean onTouchEvent(MotionEvent e) {
-            float r = U.dp(9), v = U.clamp((e.getX() - r) / Math.max(1f, getWidth() - 2 * r), 0f, 1f);
+            float v = U.clamp(e.getX() / Math.max(1f, getWidth()), 0f, 1f);
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     getParent().requestDisallowInterceptTouchEvent(true);
@@ -481,9 +475,12 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
 
-        Icon(int kind) {
+        private final int ink;
+
+        Icon(int kind, int ink) {
             this.kind = kind;
-            p.setColor(Color.WHITE);
+            this.ink = ink;
+            p.setColor(ink);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeCap(Paint.Cap.ROUND);
             p.setStrokeJoin(Paint.Join.ROUND);
@@ -533,10 +530,10 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
                     p.setStyle(Paint.Style.FILL);
                     c.drawCircle(x + s * 0.5f, y + s * 0.5f, s * 0.44f, p);
                     p.setStyle(Paint.Style.STROKE);
-                    p.setColor(0xff111111);
+                    p.setColor(GlassFx.lum(ink) > 0.5f ? 0xff111111 : 0xffffffff);
                     path.moveTo(x + s * 0.3f, y + s * 0.52f); path.lineTo(x + s * 0.44f, y + s * 0.65f); path.lineTo(x + s * 0.71f, y + s * 0.37f);
                     c.drawPath(path, p);
-                    p.setColor(Color.WHITE);
+                    p.setColor(ink);
             }
         }
 

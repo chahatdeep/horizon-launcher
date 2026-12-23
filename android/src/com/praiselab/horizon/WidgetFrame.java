@@ -56,11 +56,12 @@ final class WidgetFrame extends HoldFrame {
     }
 
     void setPlaceholder(String text, U.Pal p) {
-        TextView t = U.text(getContext(), 14, p.fg2, U.REGULAR);
+        boolean dark = ((Launcher) getContext()).darkText;
+        TextView t = U.text(getContext(), 14, U.cardInk2(p, dark), U.REGULAR);
         t.setText(text);
         t.setGravity(Gravity.CENTER);
         t.setPadding(U.dp(12), U.dp(12), U.dp(12), U.dp(12));
-        t.setBackground(U.round(p.surface, U.R_CARD));
+        t.setBackground(U.card(p, dark));
         addView(t, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
     }
 

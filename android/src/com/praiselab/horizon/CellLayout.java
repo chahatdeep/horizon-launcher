@@ -122,7 +122,7 @@ final class CellLayout extends ViewGroup {
             View v = getChildAt(i);
             if (v == panel) continue;
             LP lp = (LP) v.getLayoutParams();
-            v.measure(MeasureSpec.makeMeasureSpec(Math.max(1, lp.sx * cellW - gap), MeasureSpec.EXACTLY),
+            v.measure(MeasureSpec.makeMeasureSpec(Math.max(1, lp.sx * cellW - gap - 2 * edge(v, lp)), MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(Math.max(1, lp.sy * cellH - gap), MeasureSpec.EXACTLY));
         }
         setMeasuredDimension(w, h);
@@ -139,8 +139,16 @@ final class CellLayout extends ViewGroup {
             }
             LP lp = (LP) v.getLayoutParams();
             int x = getPaddingLeft() + lp.x * cellW + gap / 2, y = getPaddingTop() + lp.y * cellH + shift(lp.y) + gap / 2;
-            v.layout(x, y, x + lp.sx * cellW - gap, y + lp.sy * cellH - gap);
+            int e = edge(v, lp);
+            v.layout(x + e, y, x + lp.sx * cellW - gap - e, y + lp.sy * cellH - gap);
         }
+    }
+
+    /** Home: a widget or larger tile is drawn in at both sides, so its edges sit on the same lines as the icons'. */
+    private int edge(View v, LP lp) {
+        if (!tiles || container != Item.DESKTOP || (lp.sx == 1 && lp.sy == 1)) return 0;
+        float w = cellW - gap;
+        return Math.max(0, Math.round((w - TileView.iconSide(w, cellH - gap, true)) / 2f));
     }
 
     private int shift(int row) { return panel != null && row >= panelRow ? panelH : 0; }

@@ -56,7 +56,9 @@ final class Apps {
     int iconPx = 160;
     boolean themed;
     /** circle, squircle or square (rounded), applied to every icon. */
-    static String shape = "circle";
+    static String shape = "squircle";
+    /** Corner of a squircle icon, as a part of its size (icons, folders and drag shadows share it). */
+    static final float ICON_R = 0.25f;
     /** Spatial look: icons get a glossy top sheen and a light rim, like visionOS. */
     static boolean glassy;
     /** Tint icons that have no themed version (only when the user picks "Themed, all apps"). */
@@ -236,10 +238,10 @@ final class Apps {
         Bitmap b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
         Path clip = new Path();
-        if ("squircle".equals(shape)) Sq.path(clip, new android.graphics.RectF(0, 0, size, size), size * 0.224f);
+        if ("squircle".equals(shape)) Sq.path(clip, new android.graphics.RectF(0, 0, size, size), size * ICON_R);
         else if ("square".equals(shape)) clip.addRoundRect(0, 0, size, size, size * 0.2f, size * 0.2f, Path.Direction.CW);
         else clip.addCircle(size / 2f, size / 2f, size / 2f, Path.Direction.CW);
-        c.clipPath(clip);
+        int whole = c.save();
         boolean dyn = Build.VERSION.SDK_INT >= 31;
         int tile = tileOver != 0 ? tileOver : dyn ? ctx.getColor(android.R.color.system_accent1_100) : 0xffd3e3fd;
         int ink = inkOver != 0 ? inkOver : dyn ? ctx.getColor(android.R.color.system_accent1_700) : 0xff0b57d0;
@@ -267,13 +269,21 @@ final class Apps {
         } else {
             legacy(c, d, size, clip, mono && tintAll ? tile : Color.WHITE, mono && tintAll ? themeInk(ink) : null);
         }
+        c.restoreToCount(whole);
+        // cut the outline once, over the finished artwork: clipping every layer left a fringe of the plate's color
+        Path outside = new Path(clip);
+        outside.toggleInverseFillType();
+        Paint cut = new Paint(Paint.ANTI_ALIAS_FLAG);
+        cut.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));
+        c.drawPath(outside, cut);
         if (glassy) {
             Paint g = new Paint(Paint.ANTI_ALIAS_FLAG);
             g.setShader(new android.graphics.LinearGradient(0, 0, 0, size * 0.6f, 0x38ffffff, 0x00ffffff, android.graphics.Shader.TileMode.CLAMP));
             c.drawPath(clip, g);
             Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
             rim.setStyle(Paint.Style.STROKE);
-            rim.setStrokeWidth(Math.max(1f, size * 0.02f));
+            c.clipPath(clip); // the light edge stays inside the outline
+            rim.setStrokeWidth(Math.max(1f, size * 0.022f));
             rim.setShader(new android.graphics.LinearGradient(0, 0, 0, size, 0x80ffffff, 0x1affffff, android.graphics.Shader.TileMode.CLAMP));
             c.drawPath(clip, rim);
         }

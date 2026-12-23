@@ -30,6 +30,9 @@ final class TileView extends View {
     private int wallFg = 0xffffffff;
     private boolean wallShadow = true;
     private U.Pal pal;
+    private Sq card;
+
+    @Override protected boolean verifyDrawable(android.graphics.drawable.Drawable d) { return d == card || super.verifyDrawable(d); }
     private int bg, fg, fg2;
     private int badge;
     private String badgeMode = "count", preview;
@@ -67,6 +70,13 @@ final class TileView extends View {
         bg = tileColor;
         fg = pal.colorTiles ? 0xffffffff : pal.tileFg;
         fg2 = pal.colorTiles ? 0xd9ffffff : pal.tileFg2;
+        boolean auto = "auto".equals(new Prefs(getContext()).tileOpacity());
+        card = Glass.look && auto && !(item.spanX == 1 && item.spanY == 1) ? U.card(pal, !wallShadow) : null;
+        if (card != null) {
+            card.setCallback(this);
+            fg = U.cardInk(pal, !wallShadow);
+            fg2 = U.cardInk2(pal, !wallShadow);
+        }
         setTag(item);
         setContentDescription(this.label);
         invalidate();
@@ -103,11 +113,18 @@ final class TileView extends View {
         }
         tp.clearShadowLayer();
         r.set(0, 0, getWidth(), getHeight());
+        tp.setTypeface(U.REGULAR);
         float rad = Math.min(U.dp(U.R_CARD), Math.min(r.width(), r.height()) * 0.3f);
         Path shape = Sq.path(tileShape, r, rad);
-        fill.setColor(bg);
-        c.drawPath(shape, fill);
-        if (pal.rim != 0) {
+        if (card != null) { // the same glass card as the clock and Now Playing
+            card.setCornerRadius(rad);
+            card.setBounds(0, 0, getWidth(), getHeight());
+            card.draw(c);
+        } else {
+            fill.setColor(bg);
+            c.drawPath(shape, fill);
+        }
+        if (card == null && pal.rim != 0) {
             stroke.setStrokeWidth(U.dp(1));
             stroke.setColor(pal.rim);
             c.drawPath(shape, stroke);
@@ -124,11 +141,21 @@ final class TileView extends View {
         c.restore();
     }
 
+    /** "Icon size" in Settings (1 = medium). */
+    static float scale = 1f;
+
+    /** The icon's side in a cell of this size: the dock and the widget edges use the same number. */
+    static float iconSide(float w, float h, boolean label) {
+        float labelH = label ? U.dp(20) : 0;
+        return Math.min(Math.min(w * 0.86f, U.dp(60)) * scale, Math.min(w, (h - labelH) * 0.97f));
+    }
+
     /** Small tiles look like a modern app icon: the icon (or a folder preview) with its name below. */
     private void drawSmall(Canvas c) {
-        tp.setTextSize(sp(13));
-        float labelH = showLabel ? tp.descent() - tp.ascent() + U.dp(6) : 0;
-        float s = Math.min(Math.min(getWidth() * 0.78f, U.dp(64)), (getHeight() - labelH) * 0.9f);
+        tp.setTextSize(sp(12.5f));
+        tp.setTypeface(U.MEDIUM);
+        float labelH = showLabel ? tp.descent() - tp.ascent() + U.dp(5) : 0;
+        float s = iconSide(getWidth(), getHeight(), showLabel);
         float cx = getWidth() / 2f, top = (getHeight() - s - labelH) / 2f;
         r.set(cx - s / 2, top, cx + s / 2, top + s);
         if (folderHover) {
@@ -137,7 +164,7 @@ final class TileView extends View {
         }
         if (item != null && item.type == Item.FOLDER) {
             boolean round = "circle".equals(Apps.shape);
-            Path shape = round ? circle(r) : Sq.path(folderShape, r, s * 0.224f);
+            Path shape = round ? circle(r) : Sq.path(folderShape, r, s * Apps.ICON_R);
             fill.setColor(pal.colorTiles ? bg : wallFg == 0xffffffff ? 0x40ffffff : 0x66ffffff); // frosted glass folder
             c.drawPath(shape, fill);
             if (pal.rim != 0) {
@@ -165,7 +192,7 @@ final class TileView extends View {
             tp.setColor(wallFg);
             if (wallShadow) tp.setShadowLayer(U.dp(3), 0, U.dp(0.5f), 0x73000000); else tp.clearShadowLayer();
             String t = TextUtils.ellipsize(label, tp, getWidth() - U.dp(4), TextUtils.TruncateAt.END).toString();
-            c.drawText(t, cx - tp.measureText(t) / 2, r.bottom + U.dp(6) - tp.ascent(), tp);
+            c.drawText(t, cx - tp.measureText(t) / 2, r.bottom + U.dp(5) - tp.ascent(), tp);
         }
     }
 
@@ -299,11 +326,11 @@ final class TileView extends View {
 
     private void drawBadge(Canvas c) {
         if (badge <= 0 || "off".equals(badgeMode)) return;
-        fill.setColor(0xffea4335);
-        float bx = r.right - U.dp(small() ? 4 : 16), by = r.top + U.dp(small() ? 4 : 16);
+        fill.setColor(0xffff3b30);
+        float bx = r.right - U.dp(small() ? 3 : 18), by = r.top + U.dp(small() ? 3 : 18);
         if ("dot".equals(badgeMode)) { c.drawCircle(bx, by, U.dp(5), fill); return; }
         String t = badge > 99 ? "99+" : String.valueOf(badge);
-        float h = U.dp(20), w = Math.max(h, btp.measureText(t) + U.dp(10));
+        float h = U.dp(21), w = Math.max(h, btp.measureText(t) + U.dp(11));
         if (!small()) bx -= w / 2 - h / 2;
         d.set(bx - w / 2, by - h / 2, bx + w / 2, by + h / 2);
         c.drawRoundRect(d, h / 2, h / 2, fill);

@@ -31,6 +31,8 @@ final class Glass {
     static boolean enabled;
     /** The floating parts are glass in this look (Spatial and Glass); the other looks keep solid material. */
     static boolean look;
+    /** Horizon has its own copy of the wallpaper to draw glass from; without one, cards get a denser tint. */
+    static boolean copy;
     /** Home's wallpaper dimming (Settings), so glass shows the wallpaper as dimmed as the screen does. */
     static float wallDim;
 

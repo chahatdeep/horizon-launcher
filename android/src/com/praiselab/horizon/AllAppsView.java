@@ -216,9 +216,9 @@ final class AllAppsView extends FrameLayout {
         if (Glass.look) setBackground(new Sq(p.solid | 0xff000000, 0).floatingOrSolid(p.fg));
         else setBackgroundColor(p.solid | 0xff000000);
         int trayColor = U.over(p.solid | 0xff000000, p.dark ? 0x14ffffff : 0x0d000000);
-        if (tray != null) tray.setBackground(U.round(trayColor, U.R_CARD + 8));
+        if (tray != null) tray.setBackground(U.round(trayColor, U.R_TRAY));
         // a clearly lighter (or darker) field than the tray, so the search bar reads at a glance
-        box.setBackground(U.round(U.over(trayColor, p.dark ? 0x29ffffff : 0x14000000), U.R_CARD));
+        box.setBackground(U.round(U.over(trayColor, p.dark ? 0x29ffffff : 0x14000000), U.R_BAR).flat());
         ((ImageView) box.getChildAt(0)).setImageDrawable(new Glyph(Glyph.SEARCH, p.fg));
         search.setTextColor(p.fg);
         search.setHintTextColor(p.fg2);

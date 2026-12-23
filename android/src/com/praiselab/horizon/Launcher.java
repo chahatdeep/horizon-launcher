@@ -81,7 +81,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     AppWidgetHost host;
     U.Pal pal;
     boolean darkText;
-    int insetTop, insetBottom, cols = 6, iconPx;
+    int insetTop, insetBottom, cols = 6, iconPx, dockPx;
 
     DragLayer root;
     WallpaperView wallpaper;
@@ -195,6 +195,8 @@ public class Launcher extends Activity implements Workspace.Listener {
         awm = AppWidgetManager.getInstance(this);
         host = new AppWidgetHost(this, HOST_ID);
         readWallpaperHints();
+        if (!prefs.sp.getBoolean("iphone1", false)) // 2.0: rounded-square icons with a continuous corner (Settings > Look > Icon shape changes it back)
+            prefs.sp.edit().putBoolean("iphone1", true).putString("iconShape", "squircle").apply();
         applyPrefs();
         mark("prefs+store");
         buildViews();
@@ -663,7 +665,11 @@ public class Launcher extends Activity implements Workspace.Listener {
         cols = prefs.cols();
         applyLookValues();
         iconPx = U.dp(56 * prefs.iconScale());
-        apps.iconPx = Math.round(iconPx * 1.16f); // rendered at dock size so nothing is upscaled
+        TileView.scale = prefs.iconScale();
+        // the dock's icons are exactly the size of Home's
+        float cell = (getResources().getDisplayMetrics().widthPixels - 2 * (U.margin() - U.gap() / 2)) / (float) cols - U.gap();
+        dockPx = Math.round(TileView.iconSide(cell, 10000, false));
+        apps.iconPx = Math.max(dockPx, Math.round(iconPx * 1.16f)); // rendered at the largest size so nothing is upscaled
         apps.themed = prefs.themed();
         Apps.tintAll = prefs.themedAll();
         Apps.shape = prefs.iconShape();
@@ -792,15 +798,17 @@ public class Launcher extends Activity implements Workspace.Listener {
         // one glass tray holds the search bar and the dock, its corners concentric with the bar inside it
         tray = new LinearLayout(this);
         tray.setOrientation(LinearLayout.VERTICAL);
-        tray.setPadding(U.dp(8), U.dp(8), U.dp(8), U.dp(4));
+        tray.setPadding(0, U.dp(8), 0, 0);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        tlp.setMargins(U.dp(10), U.dp(2), U.dp(10), U.dp(8));
+        tlp.setMargins(U.dp(10), U.dp(4), U.dp(10), U.dp(10));
         bottom.addView(tray, tlp);
         searchBar = makeSearchBar();
-        tray.addView(searchBar, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, U.dp(56)));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, U.dp(56));
+        slp.setMargins(U.dp(8), 0, U.dp(8), 0);
+        tray.addView(searchBar, slp);
         hotseat = new CellLayout(this, Item.HOTSEAT, 0);
         hotseat.setGrid(4, 1);
-        hotseat.setPadding(U.dp(8), 0, U.dp(8), 0);
+        hotseat.setPadding(U.margin() - U.gap() / 2 - U.dp(10), 0, U.margin() - U.gap() / 2 - U.dp(10), 0); // dock icons under Home's columns
         tray.addView(hotseat, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, U.dp(88)));
         root.addView(bottom, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
@@ -899,14 +907,11 @@ public class Launcher extends Activity implements Workspace.Listener {
     }
 
     private void styleSearchBar() {
-        // frosted glass, like iOS: the Search pill and the dock share one material
-        boolean spatial = "spatial".equals(pal.style);
-        int glass = spatial ? pal.surface : darkText ? U.alpha(0xffffffff, 0.42f) : U.alpha(0xffffffff, 0.16f);
-        int ink = darkText ? 0xff1c1c1e : 0xffffffff;
-        // glass looks: a light glass under dark ink (bright wallpaper), a dark one under white ink
-        if (Glass.look) glass = darkText ? U.alpha(0xfff4f5f7, 0.5f) : spatial ? pal.surface : U.alpha(0xff222429, 0.5f);
-        tray.setBackground(U.round(glass, U.R_CARD + 8).floatingUnder(ink, 7f)); // tray corner = bar corner + the 8dp inset: concentric
-        searchBar.setBackground(U.round(darkText ? U.alpha(0xffffffff, 0.5f) : U.alpha(0xffffffff, 0.10f), U.R_CARD));
+        // one glass for the panel and every widget: light under dark ink (bright wallpaper), dark under white ink
+        int ink = darkText ? 0xff16171a : 0xffffffff;
+        int glass = Glass.look ? U.glassColor(pal, darkText) : darkText ? U.alpha(0xffffffff, 0.42f) : U.alpha(0xffffffff, 0.16f);
+        tray.setBackground(U.round(glass, U.R_TRAY).floatingUnder(ink, 7f)); // its corner = the bar's + the 8 dp inset: one center
+        searchBar.setBackground(U.round(darkText ? U.alpha(0xffffffff, 0.5f) : U.alpha(0xffffffff, 0.13f), U.R_BAR).flat());
         ((ImageView) searchBar.getChildAt(0)).setImageDrawable(new Glyph(Glyph.SEARCH, ink));
         ((TextView) searchBar.getChildAt(1)).setTextColor(U.alpha(ink, Glass.look ? 0.92f : 0.75f)); // 4.5:1 on any glass
         ((ImageView) searchBar.getChildAt(2)).setImageDrawable(claudeIcon());
@@ -1063,7 +1068,7 @@ public class Launcher extends Activity implements Workspace.Listener {
             case Item.FOLDER: {
                 if (i.type == Item.APP && apps.get(i.key()) == null) return null;
                 if (dock) {
-                    IconView iv = new IconView(this, Math.round(iconPx * 1.16f));
+                    IconView iv = new IconView(this, dockPx);
                     iv.showLabel = false;
                     iv.bind(i, iconFor(i), labelFor(i));
                     v = iv;
@@ -1376,29 +1381,40 @@ public class Launcher extends Activity implements Workspace.Listener {
     }
 
     private Bitmap drawFolderBitmap(Item f) {
-        int s = iconPx;
+        int s = Math.max(iconPx, dockPx);
         Bitmap b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         p.setColor(darkText ? 0x66ffffff : 0x40ffffff); // frosted folder, iOS style
-        c.drawCircle(s / 2f, s / 2f, s / 2f, p);
+        boolean round = "circle".equals(Apps.shape);
+        android.graphics.Path plate = new android.graphics.Path();
+        if (round) plate.addCircle(s / 2f, s / 2f, s / 2f, android.graphics.Path.Direction.CW);
+        else Sq.path(plate, new RectF(0, 0, s, s), s * Apps.ICON_R);
+        c.drawPath(plate, p);
         if (Sq.glassy) {
             Paint g = new Paint(Paint.ANTI_ALIAS_FLAG);
             g.setShader(new android.graphics.LinearGradient(0, 0, 0, s * 0.6f, 0x33ffffff, 0x00ffffff, android.graphics.Shader.TileMode.CLAMP));
-            c.drawCircle(s / 2f, s / 2f, s / 2f, g);
+            c.drawPath(plate, g);
             g.setShader(new android.graphics.LinearGradient(0, 0, 0, s, 0x80ffffff, 0x1affffff, android.graphics.Shader.TileMode.CLAMP));
             g.setStyle(Paint.Style.STROKE);
             g.setStrokeWidth(U.dp(1));
-            c.drawCircle(s / 2f, s / 2f, s / 2f - U.dp(0.5f), g);
+            g.setStrokeWidth(U.dp(2)); // half of it falls outside and is cut
+            c.save();
+            c.clipPath(plate);
+            c.drawPath(plate, g);
+            c.restore();
         }
         p.setColor(0xffffffff); // full opacity for the app icons themselves
         List<Item> kids = store.children(f.id);
-        float mini = s * 0.32f, gap = s * 0.07f, x0 = s / 2f - mini - gap / 2f, y0 = s / 2f - mini - gap / 2f;
-        for (int k = 0; k < Math.min(4, kids.size()); k++) {
+        // 2 x 2 inside a circle, 3 x 3 inside a rounded square: the same preview as on Home
+        int per = round ? 2 : 3;
+        float gap = s * 0.06f, mini = round ? s * 0.32f : (s - s * 0.26f - gap * 2) / 3f;
+        float x0 = (s - mini * per - gap * (per - 1)) / 2f, y0 = x0;
+        for (int k = 0; k < Math.min(per * per, kids.size()); k++) {
             Item kid = kids.get(k);
             Bitmap ib = kid.type == Item.FOLDER ? null : iconFor(kid);
             if (ib == null) continue;
-            float x = x0 + (k % 2) * (mini + gap), y = y0 + (k / 2) * (mini + gap);
+            float x = x0 + (k % per) * (mini + gap), y = y0 + (k / per) * (mini + gap);
             c.drawBitmap(ib, null, new RectF(x, y, x + mini, y + mini), p);
         }
         return b;

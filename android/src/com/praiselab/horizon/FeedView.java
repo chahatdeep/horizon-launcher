@@ -33,7 +33,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 
 /**
- * The page left of Home: weather, your calendar, tasks and headlines, with a way into Google Discover.
+ * The page left of Home: stories, with weather, your calendar and tasks in a row above them.
  * It is the bundled web page in feed mode; this class supplies calendar, location,
  * network and Microsoft sign-in to it. The WebView is built by warm(), after Home is up.
  *
@@ -49,6 +49,10 @@ final class FeedView extends FrameLayout {
     private final Previews previews;
     private int insetTop, insetBottom, ime;
     private String look, units = "C";
+    private boolean dark;
+    private int toolbar;
+    /** Corner radius of the page's cards (the page works out the inner corners from it). */
+    private static final int CARD_R = 26;
     private boolean stopped;
 
     // ---------- pull to refresh ----------
@@ -60,6 +64,10 @@ final class FeedView extends FrameLayout {
     private int axis; // 0 undecided, 1 vertical, 2 sideways: decided once per touch
     private boolean pulling, armed, refreshing, sheetOpen, displaced;
     private int activeId;
+    // the page's row of topics scrolls sideways: where it is (page pixels) and which ways it can still go
+    private volatile int sideTop, sideBottom;
+    private volatile boolean sideBack, sideOn;
+    private boolean sideways;
     private final Runnable refreshTimeout = () -> endRefresh("Refreshing took too long. Try again later.");
 
     FeedView(Launcher a) {
@@ -114,6 +122,9 @@ final class FeedView extends FrameLayout {
                 downX = e.getRawX(); downY = e.getRawY(); prevY = downY; axis = 0; pulling = false;
                 displaced = offset > 0.5f;
                 if (displaced) spring.cancel(); // the finger catches the page where it is; a move decides the rest
+                float py = e.getY() - offset + web.getScrollY();
+                sideways = !sheetOpen && (sideBack || sideOn) && py >= sideTop && py < sideBottom;
+                if (sideways && getParent() != null) getParent().requestDisallowInterceptTouchEvent(true); // until the first move says which way
                 return super.dispatchTouchEvent(e); // taps still reach the page
             }
             case MotionEvent.ACTION_POINTER_UP: {
@@ -153,6 +164,11 @@ final class FeedView extends FrameLayout {
                 float dx = rx - downX, dy = ry - downY;
                 if (axis == 0 && (Math.abs(dx) > slop || Math.abs(dy) > slop)) {
                     axis = Math.abs(dy) > Math.abs(dx) ? 1 : 2;
+                    // the topic row keeps a swipe it can follow; at its end, and for any other move, Home pages as usual
+                    if (sideways && getParent() != null && (axis == 1 || !(dx > 0 ? sideBack : sideOn))) {
+                        sideways = false;
+                        getParent().requestDisallowInterceptTouchEvent(false);
+                    }
                     if (axis == 2 && displaced) { displaced = false; settle(0); } // sideways: Home pages as usual
                 }
                 boolean take = axis == 1 && !sheetOpen && ime == 0 && e.getPointerCount() == 1
@@ -234,6 +250,8 @@ final class FeedView extends FrameLayout {
 
     /** Home took the screen (or the page scrolled away from view): no gap or spinner left behind. */
     void pageLeft() {
+        removeCallbacks(refreshPage);
+        js("window.hz&&hz.left&&hz.left()");
         if (pulling) return;
         spring.cancel();
         setOffset(0);
@@ -309,6 +327,7 @@ final class FeedView extends FrameLayout {
             public void onPageFinished(WebView view, String url) {
                 pushInsets();
                 if (look != null) js("window.hz&&hz.setLook&&hz.setLook(" + look + ")");
+                if (act.workspace != null && act.workspace.current == 0) refresh(); // you got here before the page did
             }
 
             /** The page's renderer died (out of memory, or it crashed): Home stays up; the page is built again. */
@@ -341,11 +360,14 @@ final class FeedView extends FrameLayout {
         previews.resume();
         if (web != null) { web.resumeTimers(); web.onResume(); }
         js("window.hz&&hz.previewsResume&&hz.previewsResume()"); // asks again for previews dropped while away
+        js("window.hz&&hz.prepare&&hz.prepare()"); // after half an hour away, new stories are made ready before you swipe here
     }
 
     /** The page is gone for good (turned off in settings, or the Google feed took its place). */
     void destroy() {
         resetPull();
+        removeCallbacks(refreshPage);
+        sideBack = sideOn = false;
         if (web == null) return;
         if (stopped) web.resumeTimers(); // timers are process-wide: don't leave them paused for a later WebView
         removeView(web);
@@ -374,7 +396,19 @@ final class FeedView extends FrameLayout {
                 + "document.documentElement.style.setProperty('--sab','" + (insetBottom / d) + "px')}");
     }
 
-    void refresh() { js("window.hz&&hz.refresh()"); }
+    /** The page is updated once the swipe to it has settled: no layout or drawing of it while it moves. */
+    private final Runnable refreshPage = new Runnable() {
+        @Override public void run() {
+            if (act.workspace == null || act.workspace.current != 0) return;
+            if (!act.workspace.settled()) postDelayed(this, 80);
+            else js("window.hz&&hz.refresh()");
+        }
+    };
+
+    void refresh() {
+        removeCallbacks(refreshPage);
+        postDelayed(refreshPage, 80);
+    }
 
     /** Hands the launcher's active look (palette, corner radius, mode), the ink that reads on the wallpaper
      *  and the weather units to the page. */
@@ -386,17 +420,20 @@ final class FeedView extends FrameLayout {
         int field = U.over(tray, p.dark ? 0x29ffffff : 0x14000000);
         setBackgroundColor(page); // what shows above the page while it is pulled down
         indicator.setColors(tray, p.accent);
+        dark = p.dark;
+        toolbar = page;
+        String before = look;
         try {
             look = new JSONObject().put("dark", p.dark).put("black", p.black).put("style", p.style)
                     .put("ink", darkInk).put("units", this.units)
                     .put("page", css(page)).put("tray", css(tray)).put("field", css(field))
-                    .put("trayR", U.R_CARD + 8).put("fieldR", U.R_CARD)
+                    .put("trayR", CARD_R).put("fieldR", CARD_R - 16)
                     .put("bg", css(p.solid | 0xff000000)).put("surface", css(p.surface)).put("solid", css(p.solid | 0xff000000)).put("sunk", css(p.sunk)) // bg and solid opaque: sheets must not show the page through
                     .put("chip", css(p.chip)).put("fg", css(p.fg)).put("fg2", css(p.fg2)).put("fg3", css(p.fg3))
                     .put("accent", css(p.accent)).put("accentSoft", css(U.alpha(p.accent, 0.16f))).put("onAccent", css(p.onAccent))
                     .put("line", css(p.line)).put("danger", css(p.danger)).put("rim", p.rim == 0 ? "transparent" : css(p.rim))
                     .put("radius", p.radius).toString();
-            js("window.hz&&hz.setLook&&hz.setLook(" + look + ")");
+            if (!look.equals(before)) js("window.hz&&hz.setLook&&hz.setLook(" + look + ")");
         } catch (Exception ignored) { }
     }
 
@@ -537,6 +574,31 @@ final class FeedView extends FrameLayout {
         public void openUrl(String url) {
             Uri u = Uri.parse(url);
             if ("https".equals(u.getScheme()) || "http".equals(u.getScheme())) act.startSafely(new Intent(Intent.ACTION_VIEW, u));
+        }
+
+        /** A story opens as a Custom Tab in your browser, in the page's colors; browsers without them open it as usual. */
+        @JavascriptInterface
+        public void openStory(String url) {
+            Uri u = Uri.parse(url);
+            if (!"https".equals(u.getScheme())) return;
+            android.os.Bundle b = new android.os.Bundle();
+            b.putBinder("android.support.customtabs.extra.SESSION", null); // this is what asks for a Custom Tab
+            b.putInt("android.support.customtabs.extra.TOOLBAR_COLOR", toolbar);
+            b.putInt("androidx.browser.customtabs.extra.COLOR_SCHEME", dark ? 2 : 1);
+            b.putInt("android.support.customtabs.extra.TITLE_VISIBILITY", 1);
+            b.putInt("androidx.browser.customtabs.extra.SHARE_STATE", 1);
+            b.putBoolean("android.support.customtabs.extra.ENABLE_URLBAR_HIDING", true);
+            Intent i = new Intent(Intent.ACTION_VIEW, u).putExtras(b);
+            act.runOnUiThread(() -> act.startSafely(i));
+        }
+
+        /** Where the row of topics is on the page (CSS pixels) and whether it can scroll back or on. */
+        @JavascriptInterface
+        public void sideScroll(int top, int bottom, boolean back, boolean on) {
+            sideTop = Math.round(top * U.density);
+            sideBottom = Math.round(bottom * U.density);
+            sideBack = back;
+            sideOn = on;
         }
 
         @JavascriptInterface
