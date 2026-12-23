@@ -1269,7 +1269,8 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     /** Small (half the width), medium (the full width) and large, for a widget or stack on Home; the ones an app's widget can't take are null. */
     private int[][] widgetSizes(View v, Item i) {
-        if (i.container != Item.DESKTOP) return null;
+        if (i.container != Item.DESKTOP && i.container != Item.PANEL) return null;
+        int cols = i.container == Item.PANEL ? 4 : this.cols;
         boolean right = i.x > 0 && i.x + i.spanX == cols && i.spanX < cols;
         int half = right ? cols / 2 : (cols + 1) / 2;
         int[][] s = {{half, 2}, {cols, 2}, {cols, 4}};
@@ -1279,11 +1280,9 @@ public class Launcher extends Activity implements Workspace.Listener {
             AppWidgetProviderInfo info = ((WidgetFrame) v).info;
             CellLayout cl = layoutOf(i);
             if (cl == null || cl.cellW <= 0 || cl.cellH <= 0) return null;
-            boolean across = (info.resizeMode & AppWidgetProviderInfo.RESIZE_HORIZONTAL) != 0, down = (info.resizeMode & AppWidgetProviderInfo.RESIZE_VERTICAL) != 0;
             int n = 0;
             for (int k = 0; k < s.length; k++) {
-                boolean ok = (across || s[k][0] == i.spanX) && (down || s[k][1] == i.spanY)
-                        && s[k][0] * cl.cellW >= info.minResizeWidth && s[k][1] * cl.cellH >= info.minResizeHeight;
+                boolean ok = s[k][0] * cl.cellW >= info.minResizeWidth && s[k][1] * cl.cellH >= info.minResizeHeight;
                 if (ok) n++; else s[k] = null;
             }
             if (n < 2) return null;
@@ -2180,8 +2179,58 @@ public class Launcher extends Activity implements Workspace.Listener {
         android.transition.TransitionManager.beginDelayedTransition(g, t);
     }
 
+    /** The rows the other widgets on this Widgets page start at. */
+    java.util.Map<Item, Integer> panelRows(Item i) {
+        java.util.Map<Item, Integer> m = new java.util.HashMap<>();
+        for (Item k : store.on(Item.PANEL, i.screen)) if (k != i) m.put(k, k.y);
+        return m;
+    }
+
+    /**
+     * Widgets pages scroll, so a widget that grows moves the ones in its way down, each only as far as needed;
+     * when it shrinks, the ones below follow it up. start: the rows they were in; bottom: the row its lower edge was at.
+     */
+    void pushDown(Item grown, java.util.Map<Item, Integer> start, int bottom) {
+        int up = Math.min(0, grown.y + grown.spanY - bottom);
+        java.util.Map<Item, Integer> from = new java.util.HashMap<>();
+        for (Item k : start.keySet()) from.put(k, start.get(k) >= bottom ? start.get(k) + up : start.get(k));
+        List<Item> rest = new ArrayList<>(from.keySet());
+        rest.sort((a, b) -> { int d = Integer.compare(from.get(a), from.get(b)); return d != 0 ? d : Integer.compare(a.x, b.x); });
+        List<Item> done = new ArrayList<>();
+        done.add(grown);
+        for (Item k : rest) {
+            k.y = from.get(k);
+            for (int n = 0; n < done.size(); n++) {
+                Item o = done.get(n);
+                if (k.x < o.x + o.spanX && o.x < k.x + k.spanX && k.y < o.y + o.spanY && o.y < k.y + k.spanY) { k.y = o.y + o.spanY; n = -1; }
+            }
+            done.add(k);
+        }
+        CellLayout g = layoutOf(grown);
+        glide(g.getParent() instanceof ViewGroup ? (ViewGroup) g.getParent() : g); // what is under the grid moves along
+        for (Item k : done) {
+            View v = views.get(k.id);
+            if (v == null || !(v.getLayoutParams() instanceof CellLayout.LP)) continue;
+            CellLayout.LP lp = (CellLayout.LP) v.getLayoutParams();
+            lp.x = k.x; lp.y = k.y; lp.sx = k.spanX; lp.sy = k.spanY;
+            v.requestLayout();
+            v.invalidate();
+        }
+    }
+
     /** Small / Medium / Wide / Large: keeps the tile in place if it fits, otherwise moves it to the nearest gap. */
     void resizeTile(Item i, int sx, int sy) {
+        if (i.container == Item.PANEL) {
+            CellLayout g = layoutOf(i);
+            java.util.Map<Item, Integer> from = panelRows(i);
+            int bottom = i.y + i.spanY;
+            i.x = Math.max(0, Math.min(i.x, g.cols - sx));
+            i.spanX = sx;
+            i.spanY = sy;
+            pushDown(i, from, bottom);
+            store.save();
+            return;
+        }
         sx = Math.min(sx, cols);
         // the tile's own page (page 2's tiles were checked against Home's, so they could overlap or refuse to grow)
         int rows = rowsFor(homeAt(i.screen), sy);
@@ -3025,21 +3074,14 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (i == null || prefs.locked()) return;
         CellLayout cl = layoutOf(i);
         if (cl == null || cl == hotseat) return;
-        boolean h = true, vert = true;
-        int minX = 1, minY = 1;
+        int minX = 1, minY = 1; // every widget resizes both ways, also one whose app only announces sideways
         if (v instanceof WidgetFrame && ((WidgetFrame) v).info != null) {
             AppWidgetProviderInfo info = ((WidgetFrame) v).info;
-            if (info.resizeMode != 0) {
-                h = (info.resizeMode & AppWidgetProviderInfo.RESIZE_HORIZONTAL) != 0;
-                vert = (info.resizeMode & AppWidgetProviderInfo.RESIZE_VERTICAL) != 0;
-            }
             if (info.minResizeWidth > 0 && cl.cellW > 0) minX = (int) Math.ceil(info.minResizeWidth / (double) cl.cellW);
             if (info.minResizeHeight > 0 && cl.cellH > 0) minY = (int) Math.ceil(info.minResizeHeight / (double) cl.cellH);
         }
         if (i.type == Item.GLANCE) { minX = 2; minY = 1; }
-        ResizeFrame r = new ResizeFrame(this, v, i, cl, h, vert, minX, minY);
-        if (!r.resizable()) { U.toast(this, "This widget can't be resized. Drag it to move it."); return; }
-        root.showResize(r);
+        root.showResize(new ResizeFrame(this, v, i, cl, Math.min(minX, i.spanX), Math.min(minY, i.spanY)));
     }
 
     // ====================================================================== system integration

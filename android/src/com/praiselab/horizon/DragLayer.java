@@ -97,6 +97,7 @@ final class DragLayer extends FrameLayout {
             for (View v : leaving) if (hit(v, gx, gy)) { gesture = 3; return true; }
             if (popup != null && hit(popup, gx, gy)) return false;
             if (resize != null && resize.handleAt(gx, gy) < 0) { closeResize(); closePopup(); gesture = 3; return true; }
+            if (popup != null && resize != null) { closePopup(); return false; } // on a handle: the same touch pulls it
             if (popup != null && !hit(popup, gx, gy)) { closePopup(); gesture = 3; return true; }
             if (l.touchInWidget(gx, gy)) gesture = 4; // scrolling widgets keep vertical swipes
         }

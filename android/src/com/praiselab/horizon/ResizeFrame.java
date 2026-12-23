@@ -9,8 +9,8 @@ import android.view.MotionEvent;
 import android.view.View;
 
 /**
- * Drag handles around a tile, widget or card. Snaps to whole cells, only grows into free space,
- * and shows the size as you drag.
+ * Drag handles around a tile, widget or card. Snaps to whole cells and shows the size as you
+ * drag. On Home it only grows into free space; on a Widgets page the widgets below make room.
  */
 final class ResizeFrame extends View {
     private static final int LEFT = 0, TOP = 1, RIGHT = 2, BOTTOM = 3;
@@ -18,7 +18,6 @@ final class ResizeFrame extends View {
     private final Launcher l;
     private final CellLayout cl;
     private final Item item;
-    private final boolean horiz, vert;
     private final int minX, minY, maxY;
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG), knob = new Paint(Paint.ANTI_ALIAS_FLAG),
             ring = new Paint(Paint.ANTI_ALIAS_FLAG), label = new Paint(Paint.ANTI_ALIAS_FLAG), pill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -26,17 +25,15 @@ final class ResizeFrame extends View {
     private float sx, sy;
     private int ox, oy, osx, osy;
 
-    ResizeFrame(Launcher l, View target, Item item, CellLayout cl, boolean horiz, boolean vert, int minX, int minY) {
+    ResizeFrame(Launcher l, View target, Item item, CellLayout cl, int minX, int minY) {
         super(l);
         this.l = l;
         this.target = target;
         this.item = item;
         this.cl = cl;
-        this.horiz = horiz;
-        this.vert = vert;
         this.minX = Math.max(1, minX);
         this.minY = Math.max(1, minY);
-        this.maxY = 8;
+        this.maxY = cl.container == Item.PANEL ? 12 : 8;
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(U.dp(2));
         stroke.setColor(l.pal.accent);
@@ -49,7 +46,7 @@ final class ResizeFrame extends View {
         label.setTypeface(U.MEDIUM);
     }
 
-    boolean resizable() { return horiz || vert; }
+    private java.util.Map<Item, Integer> from; // Widgets page: the rows the others were in when the drag began
 
     private android.animation.ValueAnimator follow;
 
@@ -73,14 +70,24 @@ final class ResizeFrame extends View {
         return new float[][]{{b.left, b.centerY()}, {b.centerX(), b.top}, {b.right, b.centerY()}, {b.centerX(), b.bottom}};
     }
 
-    private boolean enabled(int h) { return (h == LEFT || h == RIGHT) ? horiz : vert; }
+    private final java.util.List<Rect> kept = new java.util.ArrayList<>();
+
+    /** The side handles of a wide widget sit at the screen's edge: pulling one there is not Android's Back swipe. */
+    private void keepEdges(float[][] k) {
+        java.util.List<Rect> now = new java.util.ArrayList<>();
+        int r = U.dp(34);
+        for (int i : new int[]{LEFT, RIGHT}) now.add(new Rect(Math.round(k[i][0]) - r, Math.round(k[i][1]) - r, Math.round(k[i][0]) + r, Math.round(k[i][1]) + r));
+        if (now.equals(kept)) return;
+        kept.clear();
+        kept.addAll(now);
+        setSystemGestureExclusionRects(now);
+    }
 
     int handleAt(float x, float y) {
         float[][] k = knobs();
         int best = -1;
         double bd = U.dp(34);
         for (int i = 0; i < 4; i++) {
-            if (!enabled(i)) continue;
             double d = Math.hypot(x - k[i][0], y - k[i][1]);
             if (d < bd) { bd = d; best = i; }
         }
@@ -92,8 +99,8 @@ final class ResizeFrame extends View {
         RectF b = box();
         c.drawRoundRect(b, U.dp(18), U.dp(18), stroke);
         float[][] k = knobs();
+        keepEdges(k);
         for (int i = 0; i < 4; i++) {
-            if (!enabled(i)) continue;
             c.drawCircle(k[i][0], k[i][1], U.dp(11), ring);
             c.drawCircle(k[i][0], k[i][1], U.dp(8), knob);
         }
@@ -112,6 +119,7 @@ final class ResizeFrame extends View {
                 if (handle < 0) return false;
                 sx = e.getX(); sy = e.getY();
                 ox = item.x; oy = item.y; osx = item.spanX; osy = item.spanY;
+                from = item.container == Item.PANEL ? l.panelRows(item) : null;
                 return true;
             case MotionEvent.ACTION_MOVE:
                 if (handle < 0) return false;
@@ -125,7 +133,16 @@ final class ResizeFrame extends View {
                 // past it, and two seconds later the overflow fix moved it somewhere else)
                 boolean fixed = cl.container == Item.DESKTOP && cl.fitRows > 0;
                 int rows = fixed ? cl.fitRows : Math.max(cl.rows, ny + nsy + 1);
-                if ((nx != item.x || ny != item.y || nsx != item.spanX || nsy != item.spanY)
+                boolean push = from != null && handle != TOP; // upward it only takes free rows
+                if (push && (nx != item.x || nsx != item.spanX || nsy != item.spanY)) {
+                    item.x = nx; item.spanX = nsx; item.spanY = nsy;
+                    followTarget();
+                    l.pushDown(item, from, oy + osy);
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    post(this::invalidate);
+                    return true;
+                }
+                if (!push && (nx != item.x || ny != item.y || nsx != item.spanX || nsy != item.spanY)
                         && Store.fits(l.store.grid(item.container, item.screen, cl.cols, rows, item), nx, ny, nsx, nsy)) {
                     item.x = nx; item.y = ny; item.spanX = nsx; item.spanY = nsy;
                     Launcher.glide(cl); // the card grows to its new size instead of jumping
