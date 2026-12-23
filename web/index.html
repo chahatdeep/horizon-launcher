@@ -1463,6 +1463,7 @@ async function storiesRefresh(){
   return msg || (F.again ? 'That’s all for now. Showing the latest again.' : '');
 }
 hz.pullRefresh = async () => {
+  if(FEED && !vis){ vis = true; look() } // a page you can pull is a page you can see: its stories count as seen
   $('#greet').textContent = greet();
   $('#nowDate').textContent = new Date().toLocaleDateString([], {weekday:'long', month:'long', day:'numeric'});
   if(cardOn('agenda')){ loadEvents(); renderAgenda() } // the phone's calendar: no network

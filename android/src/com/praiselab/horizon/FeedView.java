@@ -399,7 +399,7 @@ final class FeedView extends FrameLayout {
     /** The page is updated once the swipe to it has settled: no layout or drawing of it while it moves. */
     private final Runnable refreshPage = new Runnable() {
         @Override public void run() {
-            if (act.workspace == null || act.workspace.current != 0) return;
+            if (act.workspace == null || act.workspace.current != act.workspace.feedPage()) return;
             if (!act.workspace.settled()) postDelayed(this, 80);
             else js("window.hz&&hz.refresh()");
         }
