@@ -5,30 +5,66 @@ import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.graphics.drawable.ClipDrawable;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Switch;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** Horizon settings. Every change applies to Home as soon as you go back. */
+/**
+ * Horizon settings, laid out like Settings on an iPhone: a list of topics, one screen for each, and choices as lists with
+ * a checkmark. Every change applies to Home as soon as you go back. All rows are built each time and the ones that
+ * belong to the open screen (or match the search) are shown, so search covers every topic.
+ */
 public class SettingsActivity extends Activity {
-    private static final java.util.List<String> INT_KEYS = java.util.Arrays.asList("cols", "dim", "drawerCols", "dockCount");
+    private static final List<String> INT_KEYS = java.util.Arrays.asList("cols", "dim", "drawerCols", "dockCount");
+    private static final String MAIN = "main", PICK = "pick:";
+    private static final int BAR = 48;
     private Prefs prefs;
     private U.Pal pal;
     private LinearLayout col;
     private ScrollView scroll;
+    private FrameLayout bar;
+    private View barBack;
+    private TextView barTitle, barFrom, large;
+    private ImageView barArrow;
+    private int insetTop, mainScroll;
+
+    /** The open screens under the main list, the last one in front. */
+    private final ArrayList<String> stack = new ArrayList<>();
+    /** Opened at a topic from a card on Home: Back returns there. */
+    private boolean direct;
+
+    // iOS grouped-list colors
+    private boolean dark;
+    private int page, card, ink, ink2, ink3, line, blue;
+
+    /** A rounded group of rows: the screen it belongs to, a small heading above and a note below. */
+    private static final class Group { String page, title; TextView head, foot; Card card; }
+    private final List<Group> groups = new ArrayList<>();
+    private String building = MAIN, pickTitle = "";
 
     @Override
     protected void attachBaseContext(android.content.Context base) { super.attachBaseContext(Prefs.scaled(base)); }
@@ -39,16 +75,65 @@ public class SettingsActivity extends Activity {
         U.init(this);
         prefs = new Prefs(this);
         getWindow().setDecorFitsSystemWindows(false);
+        if (b != null) {
+            stack.addAll(b.getStringArrayList("stack"));
+            direct = b.getBoolean("direct");
+        } else {
+            start(getIntent());
+        }
+        FrameLayout root = new FrameLayout(this);
         scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
         col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(col);
-        setContentView(scroll);
-        scroll.setOnApplyWindowInsetsListener((v, ins) -> {
-            android.graphics.Insets s = ins.getInsets(WindowInsets.Type.systemBars());
-            col.setPadding(U.dp(16), s.top + U.dp(8), U.dp(16), s.bottom + U.dp(24));
+        root.addView(scroll);
+        bar = new FrameLayout(this);
+        root.addView(bar, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        setContentView(root);
+        scroll.setOnScrollChangeListener((v, x, y, ox, oy) -> barFollows());
+        root.setOnApplyWindowInsetsListener((v, ins) -> {
+            android.graphics.Insets s = ins.getInsets(WindowInsets.Type.systemBars()), k = ins.getInsets(WindowInsets.Type.ime());
+            insetTop = s.top;
+            bar.setPadding(0, s.top, 0, 0);
+            col.setPadding(U.dp(16), s.top + U.dp(BAR), U.dp(16), Math.max(s.bottom, k.bottom) + U.dp(28));
             return ins;
         });
+    }
+
+    /** The first screen: the topic list, or the topic a card on Home asked for. */
+    private void start(Intent i) {
+        String s = i.getStringExtra("section");
+        if ("Now Playing card".equalsIgnoreCase(s)) s = "Now Playing";
+        if (i.getBooleanExtra("chooseWallpaper", false)) s = "Wallpaper";
+        stack.clear();
+        direct = s != null;
+        if (direct) stack.add(s);
+    }
+
+    /** Opened again from Home while still running: show what was asked for, not the screen left behind. */
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        start(i);
+        if (search != null) search.setText("");
+        mainScroll = 0;
+        scroll.scrollTo(0, 0);
+        if (i.getBooleanExtra("chooseWallpaper", false)) scroll.post(this::chooseParallax);
+    }
+
+    @Override
+    protected void onPostCreate(Bundle b) {
+        super.onPostCreate(b);
+        if (getIntent().getBooleanExtra("chooseWallpaper", false) && b == null) { pal = U.pal(this); chooseParallax(); } // Home's prompt
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle b) {
+        super.onSaveInstanceState(b);
+        b.putStringArrayList("stack", stack);
+        b.putBoolean("direct", direct);
     }
 
     @Override
@@ -57,135 +142,239 @@ public class SettingsActivity extends Activity {
         render();
     }
 
+    // ---------- moving between screens ----------
+
+    private String here() { return stack.isEmpty() ? MAIN : stack.get(stack.size() - 1); }
+
+    private void open(String name) {
+        if (stack.isEmpty()) mainScroll = scroll.getScrollY();
+        hideKeyboard();
+        stack.add(name);
+        render();
+        scroll.scrollTo(0, 0);
+        slide(1);
+    }
+
+    private void back() {
+        if (stack.isEmpty() || (direct && stack.size() == 1)) { finish(); return; }
+        stack.remove(stack.size() - 1);
+        render();
+        final int y = stack.isEmpty() ? mainScroll : 0;
+        scroll.post(() -> scroll.scrollTo(0, y));
+        slide(-1);
+    }
+
+    /** The new screen comes in from the side it belongs to. */
+    private void slide(int dir) {
+        for (View v : new View[]{col, bar}) {
+            v.animate().cancel();
+            v.setTranslationX(v == col ? dir * scroll.getWidth() * 0.32f : 0);
+            v.setAlpha(v == col ? 0f : 0.3f);
+            v.animate().translationX(0).alpha(1f).setDuration(320).setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0.9f, 0.25f, 1f)).start();
+        }
+    }
+
+    @Override public void onBackPressed() {
+        if (stack.isEmpty() && search != null && search.length() > 0) { search.setText(""); hideKeyboard(); return; }
+        back();
+    }
+
+    private void hideKeyboard() {
+        if (search == null) return;
+        search.clearFocus();
+        getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(scroll.getWindowToken(), 0);
+    }
+
+    /** The small title and the bar's backing appear as the large title scrolls under it. */
+    private void barFollows() {
+        if (large == null || barTitle == null) return;
+        int y = scroll.getScrollY();
+        float k = U.clamp((y - large.getHeight() * 0.45f) / U.dp(18), 0f, 1f), b = U.clamp(y / (float) U.dp(12), 0f, 1f);
+        barTitle.setAlpha(k);
+        bar.setBackgroundColor(U.alpha(page, 0.96f * b));
+    }
+
+    private void buildBar(String title) {
+        bar.removeAllViews();
+        LinearLayout from = new LinearLayout(this);
+        from.setGravity(Gravity.CENTER_VERTICAL);
+        from.setPadding(U.dp(8), 0, U.dp(14), 0);
+        barArrow = new ImageView(this);
+        barArrow.setImageDrawable(new Glyph(Glyph.CHEVRON, blue));
+        barArrow.setRotation(180);
+        from.addView(barArrow, new LinearLayout.LayoutParams(U.dp(26), U.dp(26)));
+        barFrom = U.text(this, 17, blue, U.REGULAR);
+        String up = stack.isEmpty() || (direct && stack.size() == 1) ? "Home" : stack.size() == 1 ? "Settings" : stack.get(stack.size() - 2);
+        barFrom.setText(up);
+        from.addView(barFrom);
+        from.setContentDescription("Back to " + up);
+        from.setOnClickListener(v -> back());
+        bar.addView(from, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, U.dp(BAR), Gravity.START));
+        barTitle = U.text(this, 17, ink, U.MEDIUM);
+        barTitle.setText(title);
+        barTitle.setGravity(Gravity.CENTER);
+        barTitle.setSingleLine(true);
+        barTitle.setEllipsize(TextUtils.TruncateAt.END);
+        FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, U.dp(BAR));
+        tl.leftMargin = tl.rightMargin = U.dp(120);
+        bar.addView(barTitle, tl);
+    }
+
+    // ---------- the screens ----------
+
     private void render() {
         pal = U.pal(this);
-        getWindow().setBackgroundDrawable(new ColorDrawable(pal.solid | 0xff000000));
+        dark = pal.dark;
+        page = dark ? 0xff000000 : 0xfff2f2f7;
+        card = dark ? 0xff1c1c1e : 0xffffffff;
+        ink = dark ? 0xffffffff : 0xff000000;
+        ink2 = dark ? 0x99ebebf5 : 0x993c3c43;
+        ink3 = dark ? 0x4debebf5 : 0x4d3c3c43;
+        line = dark ? 0xff38383a : 0xffd1d1d6;
+        blue = dark ? 0xff0a84ff : 0xff007aff;
+        getWindow().setBackgroundDrawable(new ColorDrawable(page));
         getWindow().setStatusBarColor(0);
         getWindow().setNavigationBarColor(0);
+        int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        if (getWindow().getInsetsController() != null) getWindow().getInsetsController().setSystemBarsAppearance(dark ? 0 : light, light);
         int y = scroll.getScrollY();
         col.removeAllViews();
+        groups.clear();
+        pickTitle = "";
 
-        LinearLayout head = new LinearLayout(this);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView back = new ImageView(this);
-        back.setImageDrawable(new Glyph(Glyph.HOME, pal.fg));
-        back.setPadding(U.dp(10), U.dp(10), U.dp(10), U.dp(10));
-        back.setBackground(U.round(pal.chip, 22));
-        back.setContentDescription("Back to Home");
-        back.setOnClickListener(v -> finish());
-        head.addView(back, new LinearLayout.LayoutParams(U.dp(44), U.dp(44)));
-        TextView t = U.text(this, 28, pal.fg, U.MEDIUM);
-        t.setText("Horizon settings");
-        t.setPadding(U.dp(14), 0, 0, 0);
-        head.addView(t);
-        head.setPadding(0, U.dp(8), 0, U.dp(12));
-        col.addView(head);
-        col.addView(searchBox());
+        large = U.text(this, 34, ink, Typeface.create("sans-serif", Typeface.BOLD));
+        large.setPadding(U.dp(4), U.dp(4), U.dp(4), U.dp(12));
+        col.addView(large);
+        if (stack.isEmpty()) col.addView(searchBox());
 
-        LinearLayout look = section("Look");
-        choice(look, "Style", U.STYLES, U.STYLE_NAMES, "style", prefs.style());
-        choice(look, "Mode", U.MODES, U.MODE_NAMES, "mode", prefs.mode());
-        toggle(look, "Liquid Glass", "Spatial and Glass looks: the wallpaper, blurred, behind the bottom panel, folders, menus and the app drawer. Off: plain panels", "liquidGlass", prefs.sp.getBoolean("liquidGlass", true));
-        if (("spatial".equals(prefs.style()) || "glass".equals(prefs.style())) && prefs.sp.getBoolean("liquidGlass", true)) glassSlider(look);
-        choice(look, "Text size", new String[]{"80", "90", "100", "110", "120"}, new String[]{"Smallest (80%)", "Small (90%)", "Default (100%)", "Large (110%)", "Largest (120%)"}, "textSize", String.valueOf(prefs.textPct()));
-        choice(look, "Content size", new String[]{"85", "92", "100", "108"}, new String[]{"Compact (85%)", "Smaller (92%)", "Default (100%)", "Larger (108%)"}, "uiSize", String.valueOf(prefs.uiPct()));
-        choice(look, "Icon shape", new String[]{"circle", "squircle", "square"}, new String[]{"Circle", "Squircle", "Rounded square"}, "iconShape", prefs.iconShape());
-        choice(look, "Icon style", new String[]{"dark", "color", "themed", "themedAll"},
-                new String[]{"Dark, one color", "Original colors", "Themed (apps that support it)", "Themed (all apps, tint the rest)"},
-                "iconStyle", prefs.sp.getString("iconStyle", "color"));
-        if (prefs.darkIcons()) choice(look, "Dark icon color", new String[]{"gold", "silver", "wallpaper"}, new String[]{"Gold", "Silver", "Match the wallpaper"}, "iconInk", prefs.iconInk());
-        choice(look, "Icon size", new String[]{"0.85", "1.0", "1.15"}, new String[]{"Small", "Medium", "Large"}, "iconScale", String.valueOf(prefs.iconScale()));
-        choice(look, "Tile opacity", new String[]{"auto", "55", "70", "85", "100"}, new String[]{"Match the look", "55% (most see-through)", "70%", "85%", "100% (solid)"}, "tileOpacity", prefs.tileOpacity());
-        toggle(look, "Names on tiles", "Show app names on medium and larger tiles", "tileLabels", prefs.tileLabels());
+        mainList();
 
-        LinearLayout home = section("Home screen");
-        choice(home, "Tile grid", new String[]{"6", "5", "4"}, new String[]{"6 columns (more, smaller tiles)", "5 columns", "4 columns (bigger tiles)"}, "cols", String.valueOf(prefs.cols()));
-        toggle(home, "Live tile previews", "Show each app's latest notification on medium and larger tiles", "previews", prefs.previews());
-        toggle(home, "Weather and clock", "The weather on Home, with a clock card behind it: swipe the card to see it", "glance", prefs.glance());
-        choice(home, "Weather units", new String[]{"C", "F"}, new String[]{"°C", "°F"}, "units", prefs.units());
-        toggle(home, "Search bar", "Search bar above the dock", "searchBar", prefs.searchBar());
-        choice(home, "Dock", new String[]{"5", "4"}, new String[]{"5 apps", "4 apps"}, "dockCount", String.valueOf(prefs.dockCount()));
-        choice(home, "Folders open", new String[]{"inline", "popup"}, new String[]{"In place (tiles below move down)", "As a pop-up"}, "folderStyle", prefs.folderStyle());
-        row(home, "Tidy up Home", "Widgets at the top, icons and folders together just above the dock, no gaps", () -> { prefs.put("tidy", true); U.toast(this, "Home tidied up"); });
-        toggle(home, "Add new apps to Home", "Newly installed apps get a tile automatically", "autoAdd", prefs.autoAdd());
-        toggle(home, "Lock Home layout", "Stops tiles and widgets from being moved, resized or removed by accident", "locked", prefs.locked());
-        toggle(home, "Now page", "Swipe right from Home for weather, your calendar, tasks and headlines", "feed", prefs.feed());
+        building = "Appearance";
+        Card c = group("Look");
+        choice(c, "Style", U.STYLES, U.STYLE_NAMES, "style", prefs.style());
+        choice(c, "Mode", U.MODES, U.MODE_NAMES, "mode", prefs.mode());
+        boolean liquid = prefs.sp.getBoolean("liquidGlass", true);
+        c = group("Glass");
+        toggle(c, "Liquid Glass", null, "liquidGlass", liquid);
+        if (("spatial".equals(prefs.style()) || "glass".equals(prefs.style())) && liquid)
+            slider(c, "Glass", "Clear", "Frosted", Math.round(prefs.glass() * 100), v -> prefs.put("glassG", v / 100f));
+        note("Your wallpaper, blurred, behind the bottom panel, folders, menus and the app drawer, in the Spatial and Glass styles.");
+        c = group("Size");
+        choice(c, "Text size", new String[]{"80", "90", "100", "110", "120"}, new String[]{"Smallest (80%)", "Small (90%)", "Default (100%)", "Large (110%)", "Largest (120%)"}, "textSize", String.valueOf(prefs.textPct()));
+        choice(c, "Content size", new String[]{"85", "92", "100", "108"}, new String[]{"Compact (85%)", "Smaller (92%)", "Default (100%)", "Larger (108%)"}, "uiSize", String.valueOf(prefs.uiPct()));
+        c = group("Tiles");
+        choice(c, "Tile opacity", new String[]{"auto", "55", "70", "85", "100"}, new String[]{"Match the look", "55% (most see-through)", "70%", "85%", "100% (solid)"}, "tileOpacity", prefs.tileOpacity());
+        toggle(c, "Names on tiles", null, "tileLabels", prefs.tileLabels());
 
-        toggle(home, "Focus page", "Do Not Disturb, Sleep, Work and more, one swipe further left", "focusPage", prefs.focusPage());
+        building = "App icons";
+        c = group(null);
+        choice(c, "Icon style", new String[]{"dark", "color", "themed", "themedAll"},
+                new String[]{"Dark, one color", "Original colors", "Themed (apps that support it)", "Themed, all apps"}, "iconStyle", prefs.sp.getString("iconStyle", "color"));
+        if (prefs.darkIcons()) choice(c, "Dark icon color", new String[]{"gold", "silver", "wallpaper"}, new String[]{"Gold", "Silver", "Match the wallpaper"}, "iconInk", prefs.iconInk());
+        c = group(null);
+        choice(c, "Icon shape", new String[]{"circle", "squircle", "square"}, new String[]{"Circle", "Squircle", "Rounded square"}, "iconShape", prefs.iconShape());
+        choice(c, "Icon size", new String[]{"0.85", "1.0", "1.15"}, new String[]{"Small", "Medium", "Large"}, "iconScale", String.valueOf(prefs.iconScale()));
 
-        LinearLayout clk = section("Weather and clock");
-        toggle(clk, "Animated weather", "Off: a still sky scene that uses no battery. On: the sky moves (sun, stars, clouds, rain), costing some battery", "wxAnimated", prefs.sp.getBoolean("wxAnimated", false));
-        choice(clk, "Clock style", new String[]{"bold", "thin"}, new String[]{"Bold", "Thin"}, "clockWeight", prefs.sp.getString("clockWeight", "bold"));
-        toggle(clk, "Long date", "Friday, October 9 instead of Fri, Oct 9", "dateLong", prefs.sp.getBoolean("dateLong", false));
-        toggle(clk, "Upcoming meetings", "Your next meeting on the clock card", "clockEvents", prefs.sp.getBoolean("clockEvents", true));
-        toggle(clk, "Second clock", "Another city's time on the clock card", "clockZone2", prefs.sp.getBoolean("clockZone2", true));
-        choice(clk, "Second clock city", new String[]{"Asia/Kolkata", "Europe/London", "America/New_York", "America/Los_Angeles", "America/Chicago", "America/Denver", "Europe/Paris", "Europe/Berlin", "Asia/Dubai", "Asia/Singapore", "Asia/Hong_Kong", "Asia/Shanghai", "Asia/Tokyo", "Asia/Seoul", "Australia/Sydney", "UTC"},
+        building = "Wallpaper";
+        c = group(null);
+        row(c, "Change wallpaper", null, () -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SET_WALLPAPER), "Set wallpaper")));
+        row(c, "Use on lock screen too", null, this::homeToLock);
+        choice(c, "Dim wallpaper", new String[]{"0", "10", "20", "30", "40"}, new String[]{"Off", "10%", "20%", "30%", "40% (most readable)"}, "dim", String.valueOf(prefs.dim()));
+        boolean has = WallpaperView.file(this).exists();
+        c = group("Motion and glass");
+        toggle(c, "Parallax", null, "parallax", prefs.parallax());
+        if (prefs.parallax()) slider(c, "Parallax strength", "Still", "Far", prefs.sp.getInt("parallaxAmt", 35), v -> prefs.put("parallaxAmt", v));
+        value(c, "Wallpaper for glass and parallax", has ? "Set" : "Not set", this::chooseParallax);
+        if (has) row(c, "Stop using the parallax image", null, () -> { WallpaperView.file(this).delete(); prefs.put("parallaxImage", false); render(); });
+        note("With parallax the wallpaper moves as you tilt the phone and swipe pages. Horizon needs a copy of your wallpaper to move it, and to blur it behind glass.");
+
+        building = "Home screen";
+        c = group("Layout");
+        choice(c, "Tile grid", new String[]{"6", "5", "4"}, new String[]{"6 columns (more, smaller tiles)", "5 columns", "4 columns (bigger tiles)"}, "cols", String.valueOf(prefs.cols()));
+        choice(c, "Dock", new String[]{"5", "4"}, new String[]{"5 apps", "4 apps"}, "dockCount", String.valueOf(prefs.dockCount()));
+        choice(c, "Folders open", new String[]{"inline", "popup"}, new String[]{"In place", "As a pop-up"}, "folderStyle", prefs.folderStyle());
+        toggle(c, "Search bar", null, "searchBar", prefs.searchBar());
+        toggle(c, "Status bar", null, "statusBar", prefs.statusBar());
+        c = group("Pages to the left");
+        toggle(c, "Now page", "Weather, your calendar, tasks and headlines", "feed", prefs.feed());
+        toggle(c, "Focus page", "Do Not Disturb, Sleep, Work and more", "focusPage", prefs.focusPage());
+        c = group("Tiles and widgets");
+        toggle(c, "Weather and clock", "Swipe the weather card to see the clock", "glance", prefs.glance());
+        toggle(c, "Live tile previews", "The latest notification on larger tiles", "previews", prefs.previews());
+        toggle(c, "Add new apps to Home", null, "autoAdd", prefs.autoAdd());
+        c = group("Editing");
+        toggle(c, "Lock Home layout", null, "locked", prefs.locked());
+        row(c, "Tidy up Home", null, () -> { prefs.put("tidy", true); U.toast(this, "Home tidied up"); });
+        note("Locking stops tiles and widgets from being moved, resized or removed by accident. Tidy up puts widgets at the top and icons just above the dock, without gaps.");
+
+        building = "App drawer";
+        c = group(null);
+        choice(c, "Columns", new String[]{"5", "4"}, new String[]{"5", "4"}, "drawerCols", String.valueOf(prefs.drawerCols()));
+        toggle(c, "Open with keyboard", null, "drawerKeyboard", prefs.drawerKeyboard());
+        value(c, "Hidden apps", prefs.hidden().isEmpty() ? "None" : String.valueOf(prefs.hidden().size()), this::hiddenApps);
+        value(c, "Recent apps from everywhere", Usage.systemAllowed(this) ? "On" : "Off",
+                () -> startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).setData(android.net.Uri.parse("package:" + getPackageName()))));
+        note("With Usage access, Recent also counts apps you open outside Horizon.");
+        c = group("Search");
+        toggle(c, "Google suggestions", null, "googleSuggest", prefs.sp.getBoolean("googleSuggest", true));
+        toggle(c, "Search history", null, "searchHistOn", prefs.sp.getBoolean("searchHistOn", true));
+        action(c, "Clear search history", blue, () -> { prefs.sp.edit().remove("searchHist").apply(); U.toast(this, "Search history cleared"); });
+        note("With Google suggestions, what you type is sent to Google. The history stays on this phone; hold a search to remove it.");
+
+        building = "Weather and clock";
+        c = group("Weather");
+        choice(c, "Temperature units", new String[]{"C", "F"}, new String[]{"\u00b0C", "\u00b0F"}, "units", prefs.units());
+        toggle(c, "Town name", null, "wxTown", prefs.sp.getBoolean("wxTown", true));
+        toggle(c, "Conditions and high / low", null, "wxHiLo", prefs.sp.getBoolean("wxHiLo", true));
+        toggle(c, "Animated weather", "Moving sky. Uses some battery", "wxAnimated", prefs.sp.getBoolean("wxAnimated", false));
+        c = group("Clock");
+        choice(c, "Clock style", new String[]{"bold", "thin"}, new String[]{"Bold", "Thin"}, "clockWeight", prefs.sp.getString("clockWeight", "bold"));
+        toggle(c, "Long date", null, "dateLong", prefs.sp.getBoolean("dateLong", false));
+        toggle(c, "Upcoming meetings", null, "clockEvents", prefs.sp.getBoolean("clockEvents", true));
+        toggle(c, "Second clock", null, "clockZone2", prefs.sp.getBoolean("clockZone2", true));
+        choice(c, "Second clock city", new String[]{"Asia/Kolkata", "Europe/London", "America/New_York", "America/Los_Angeles", "America/Chicago", "America/Denver", "Europe/Paris", "Europe/Berlin", "Asia/Dubai", "Asia/Singapore", "Asia/Hong_Kong", "Asia/Shanghai", "Asia/Tokyo", "Asia/Seoul", "Australia/Sydney", "UTC"},
                 new String[]{"India", "London", "New York", "Los Angeles", "Chicago", "Denver", "Paris", "Berlin", "Dubai", "Singapore", "Hong Kong", "Shanghai", "Tokyo", "Seoul", "Sydney", "UTC"},
                 "zone2", prefs.sp.getString("zone2", "Asia/Kolkata"));
-        toggle(clk, "Town name", "Show where the weather is for", "wxTown", prefs.sp.getBoolean("wxTown", true));
-        toggle(clk, "Conditions and high / low", "Sunny  H:30°  L:13°", "wxHiLo", prefs.sp.getBoolean("wxHiLo", true));
-        choice(clk, "Temperature units", new String[]{"C", "F"}, new String[]{"°C", "°F"}, "units", prefs.units());
 
-        LinearLayout np = section("Now Playing card");
-        toggle(np, "Audio output button", "Switch to headphones or speakers from the card", "npOutput", prefs.sp.getBoolean("npOutput", true));
-        toggle(np, "Shuffle and save buttons", "In the Control menu and on tall cards, when the music app offers them (Spotify does)", "npExtras", prefs.sp.getBoolean("npExtras", true));
-        toggle(np, "Album cover", "The cover, and a card in its color; off gives a plain dark card", "npArt", prefs.sp.getBoolean("npArt", true));
+        building = "Now Playing";
+        c = group(null);
+        toggle(c, "Album cover", "The cover, and a card in its color", "npArt", prefs.sp.getBoolean("npArt", true));
+        toggle(c, "Audio output button", "Switch to headphones or speakers", "npOutput", prefs.sp.getBoolean("npOutput", true));
+        toggle(c, "Shuffle and save buttons", "When the music app offers them", "npExtras", prefs.sp.getBoolean("npExtras", true));
 
-        LinearLayout wall = section("Wallpaper");
-        toggle(wall, "Parallax", "The wallpaper moves as you tilt the phone and swipe pages. Icons and widgets stay still.", "parallax", prefs.parallax());
-        boolean has = WallpaperView.file(this).exists();
-        row(wall, "Wallpaper for glass and parallax", has ? "Set. Tap to use a different image." : "Not set yet. Share your wallpaper with Horizon so the Spatial look's glass can blur it, and so it can move with parallax.", this::chooseParallax);
-        if (has) row(wall, "Stop using the parallax image", "Show the phone's wallpaper without motion", () -> { WallpaperView.file(this).delete(); prefs.put("parallaxImage", false); render(); });
-        slider(wall, "Parallax strength", "How far the wallpaper moves as you tilt and swipe", "parallaxAmt", prefs.sp.getInt("parallaxAmt", 35));
-        choice(wall, "Dim wallpaper", new String[]{"0", "10", "20", "30", "40"}, new String[]{"Off", "10%", "20%", "30%", "40% (most readable)"}, "dim", String.valueOf(prefs.dim()));
-        row(wall, "Use on lock screen too", "Puts the wallpaper you see on Home on the lock screen as well", this::homeToLock);
-        row(wall, "Change wallpaper", "Opens your phone's wallpaper picker",
-                () -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SET_WALLPAPER), "Set wallpaper")));
+        building = "Gestures";
+        c = group(null);
+        choice(c, "Swipe down on Home", new String[]{"menu", "shade", "search", "none"}, new String[]{"Control menu", "Notifications", "Search", "Nothing"}, "swipeAction", prefs.swipeAction());
+        choice(c, "Double-tap empty space", new String[]{"none", "lock", "menu", "drawer"}, new String[]{"Nothing", "Lock the phone", "Control menu", "App drawer"}, "doubleTapAction", prefs.doubleTapAction());
+        note("Swipe up from the dock or search bar to open all apps. Swipe right for your stories and Focus, left for Widgets.");
 
-        LinearLayout drawer = section("App drawer");
-        choice(drawer, "Columns", new String[]{"5", "4"}, new String[]{"5", "4"}, "drawerCols", String.valueOf(prefs.drawerCols()));
-        toggle(drawer, "Google suggestions", "Autocomplete from Google as you type (what you type is sent to Google)", "googleSuggest", prefs.sp.getBoolean("googleSuggest", true));
-        toggle(drawer, "Search history", "Remember your web searches on this phone and suggest them. Long-press one to remove it", "searchHistOn", prefs.sp.getBoolean("searchHistOn", true));
-        row(drawer, "Clear search history", "Forget every search you've made from Horizon", () -> { prefs.sp.edit().remove("searchHist").apply(); android.widget.Toast.makeText(this, "Search history cleared", android.widget.Toast.LENGTH_SHORT).show(); });
-        toggle(drawer, "Open with keyboard", "Start typing to search as soon as the drawer opens", "drawerKeyboard", prefs.drawerKeyboard());
-        row(drawer, "Recent apps from everywhere", Usage.systemAllowed(this) ? "On. Recent includes apps opened from anywhere." : "Off. Recent only counts apps opened from Horizon. Tap to allow Usage access.",
-                () -> startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).setData(android.net.Uri.parse("package:" + getPackageName()))));
-        row(drawer, "Hidden apps", prefs.hidden().isEmpty() ? "None hidden" : prefs.hidden().size() + " hidden from the app list", this::hiddenApps);
-
-        LinearLayout gest = section("Gestures");
-        choice(gest, "Swipe down on Home", new String[]{"menu", "shade", "search", "none"}, new String[]{"Control menu", "Notifications", "Search", "Nothing"}, "swipeAction", prefs.swipeAction());
-        choice(gest, "Double-tap empty space", new String[]{"none", "lock", "menu", "drawer"}, new String[]{"Nothing", "Lock the phone", "Control menu", "App drawer"}, "doubleTapAction", prefs.doubleTapAction());
-        TextView gh = U.text(this, 12.5f, pal.fg3, U.REGULAR);
-        gh.setText("Swipe up from the dock or search bar to open all apps. Swipe right for Now, left for Widgets.");
-        gh.setPadding(U.dp(16), U.dp(4), U.dp(16), U.dp(12));
-        gest.addView(gh);
-
-        LinearLayout notif = section("Notifications");
-        choice(notif, "App badges", new String[]{"count", "dot", "off"}, new String[]{"Count", "Dot", "Off"}, "badges", prefs.badges());
-        boolean access = Badges.allowed(this);
-        row(notif, "Notification access", access ? "Allowed. Badges, live tiles and Now Playing are on." : "Needed for badges, live tile previews and Now Playing. Tap to allow.",
+        building = "Notifications";
+        c = group(null);
+        choice(c, "App badges", new String[]{"count", "dot", "off"}, new String[]{"Count", "Dot", "Off"}, "badges", prefs.badges());
+        value(c, "Notification access", Badges.allowed(this) ? "Allowed" : "Off",
                 () -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
                         .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, new ComponentName(this, BadgeService.class).flattenToString())));
+        note("Badges, live tile previews and Now Playing need notification access.");
 
-        LinearLayout bk = section("Backup");
-        row(bk, "Back up now", "Save your Home layout and every Horizon setting to a file (Drive, Downloads, anywhere)", () -> {
+        building = "Backup";
+        c = group(null);
+        row(c, "Back up now", null, () -> {
             String name = "horizon-backup-" + android.text.format.DateFormat.format("yyyy-MM-dd", System.currentTimeMillis()) + ".json";
             startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, name), REQ_BACKUP);
         });
-        row(bk, "Restore from a file", "Bring back a layout and settings you saved", () ->
+        row(c, "Restore from a file", null, () ->
                 startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_RESTORE));
+        note("A backup is one file with your Home layout and every Horizon setting.");
+        c = group(null);
         java.io.File[] snaps = Backup.list(this);
-        row(bk, "Restore an earlier layout", snaps.length == 0 ? "Horizon saves a snapshot each day; none yet" : snaps.length + " automatic snapshots on this phone", this::chooseSnapshot);
+        value(c, "Restore an earlier layout", snaps.length == 0 ? "None yet" : String.valueOf(snaps.length), this::chooseSnapshot);
+        note("Horizon saves a snapshot of Home on this phone each day.");
 
-        LinearLayout sys = section("System");
-        toggle(sys, "Status bar", "Show the clock and icons at the top of Home", "statusBar", prefs.statusBar());
-        row(sys, "Default home app", "Choose Horizon or go back to your previous launcher", () -> startActivity(new Intent(Settings.ACTION_HOME_SETTINGS)));
-        row(sys, "Reset Home layout", "Start over with the suggested tiles, folders and widgets", this::confirmReset);
-
-        LinearLayout upd = section("Updates");
-        LinearLayout ur = rowBase(upd, "Check for updates", "Horizon " + Updater.installedName(this) + " · tap to check");
+        building = "General";
+        c = group(null);
+        LinearLayout ur = rowBase(c, "Check for updates", "Horizon " + Updater.installedName(this));
         TextView us = (TextView) ((LinearLayout) ur.getChildAt(0)).getChildAt(1);
-        ur.setClickable(true);
+        press(ur);
         ur.setOnClickListener(x -> {
             us.setText("Checking…");
             Updater.check(new android.os.Handler(getMainLooper()), (info, err) -> {
@@ -197,15 +386,86 @@ public class SettingsActivity extends Activity {
                 startActivity(new Intent(this, Launcher.class).putExtra("checkUpdate", true));
             });
         });
+        row(c, "Default home app", null, () -> startActivity(new Intent(Settings.ACTION_HOME_SETTINGS)));
+        c = group(null);
+        action(c, "Reset Home layout", dark ? 0xffff453a : 0xffff3b30, this::confirmReset);
+        note("Starts over with the suggested tiles, folders and widgets.");
 
-        TextView about = U.text(this, 13, pal.fg3, U.REGULAR);
-        about.setText("Horizon " + Updater.installedName(this) + " · Everything stays on this phone except weather, stories, search suggestions, Microsoft sign-in and the update check with GitHub.");
-        about.setPadding(U.dp(8), U.dp(16), U.dp(8), 0);
-        about.setLineSpacing(0, 1.2f);
-        about.setTag("about");
-        col.addView(about);
+        String title = stack.isEmpty() ? "Settings" : here().startsWith(PICK) ? pickTitle : here();
+        large.setText(title);
+        buildBar(title);
         applyFilter();
-        scroll.post(() -> scroll.scrollTo(0, y));
+        scroll.post(() -> { scroll.scrollTo(0, y); barFollows(); });
+    }
+
+    private void mainList() {
+        building = MAIN;
+        Card c = group(null);
+        LinearLayout me = new LinearLayout(this);
+        me.setGravity(Gravity.CENTER_VERTICAL);
+        me.setPadding(U.dp(16), U.dp(13), U.dp(12), U.dp(13));
+        ImageView app = new ImageView(this);
+        app.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager()));
+        Sq.clip(app, U.dp(15));
+        me.addView(app, new LinearLayout.LayoutParams(U.dp(58), U.dp(58)));
+        LinearLayout w = new LinearLayout(this);
+        w.setOrientation(LinearLayout.VERTICAL);
+        w.setPadding(U.dp(14), 0, 0, 0);
+        TextView t = U.text(this, 21, ink, U.MEDIUM), s = U.text(this, 14, ink2, U.REGULAR);
+        t.setText("Horizon");
+        s.setText("Version " + Updater.installedName(this) + ", updates and reset");
+        s.setPadding(0, U.dp(4), 0, 0);
+        w.addView(t);
+        w.addView(s);
+        me.addView(w, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        me.addView(chevron());
+        press(me);
+        me.setOnClickListener(v -> open("General"));
+        c.addView(me);
+
+        c = group(null);
+        c.inset = 60;
+        topic(c, "Appearance", Glyph.PALETTE, 0xff0a84ff, name(U.MODES, U.MODE_NAMES, prefs.mode()));
+        topic(c, "App icons", Glyph.APPS, 0xff5e5ce6, prefs.darkIcons() ? name(new String[]{"gold", "silver", "wallpaper"}, new String[]{"Gold", "Silver", "Wallpaper"}, prefs.iconInk()) : null);
+        topic(c, "Wallpaper", Glyph.WALLPAPER, 0xff32ade6, null);
+        c = group(null);
+        c.inset = 60;
+        topic(c, "Home screen", Glyph.HOME, 0xff0a84ff, null);
+        topic(c, "App drawer", Glyph.UP, 0xffff9f0a, null);
+        topic(c, "Weather and clock", Glyph.SUN, 0xff32ade6, null);
+        topic(c, "Now Playing", Glyph.MUSIC, 0xffff375f, null);
+        c = group(null);
+        c.inset = 60;
+        topic(c, "Notifications", Glyph.BELL, 0xffff453a, Badges.allowed(this) ? null : "Off");
+        topic(c, "Gestures", Glyph.RESIZE, 0xff8e8e93, null);
+        topic(c, "Backup", Glyph.CLOUD, 0xff30b050, null);
+        note("Everything stays on this phone except weather, stories, search suggestions, Microsoft sign-in and the update check with GitHub.");
+    }
+
+    private void topic(Card c, String name, int glyph, int color, String value) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(U.dp(16), 0, U.dp(12), 0);
+        r.setMinimumHeight(U.dp(54));
+        ImageView i = new ImageView(this);
+        i.setImageDrawable(new Glyph(glyph, 0xffffffff));
+        i.setBackground(U.round(color, 8).flat());
+        i.setPadding(U.dp(5.5f), U.dp(5.5f), U.dp(5.5f), U.dp(5.5f));
+        r.addView(i, new LinearLayout.LayoutParams(U.dp(31), U.dp(31)));
+        TextView t = U.text(this, 17, ink, U.REGULAR);
+        t.setText(name);
+        t.setPadding(U.dp(13), 0, U.dp(8), 0);
+        r.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        if (value != null) r.addView(gray(value));
+        r.addView(chevron());
+        press(r);
+        r.setOnClickListener(v -> open(name));
+        c.addView(r);
+    }
+
+    private static String name(String[] keys, String[] names, String k) {
+        for (int i = 0; i < keys.length; i++) if (keys[i].equals(k)) return names[i];
+        return names[0];
     }
 
     // ---------- search ----------
@@ -213,6 +473,12 @@ public class SettingsActivity extends Activity {
     private TextView noMatch;
     private static final java.util.Map<String, String> EXTRA = new java.util.HashMap<>();
     static {
+        EXTRA.put("Glass", "clear frosted blur transparent");
+        EXTRA.put("Dark icon color", "gold silver tint");
+        EXTRA.put("Icon style", "dark themed original color gold");
+        EXTRA.put("Reset Home layout", "start over");
+        EXTRA.put("Temperature units", "celsius fahrenheit weather");
+        EXTRA.put("Focus page", "do not disturb sleep work workout creativity");
         EXTRA.put("Text size", "font scale bigger smaller");
         EXTRA.put("Content size", "dpi density display zoom scale compact");
         EXTRA.put("Style", "theme look material glass spatial android tiles");
@@ -236,7 +502,7 @@ public class SettingsActivity extends Activity {
         if (search == null) {
             search = new android.widget.EditText(this);
             search.setSingleLine(true);
-            search.setHint("Search settings");
+            search.setHint("Search");
             search.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
             search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
             search.addTextChangedListener(new android.text.TextWatcher() {
@@ -246,57 +512,52 @@ public class SettingsActivity extends Activity {
             });
         }
         if (search.getParent() != null) ((android.view.ViewGroup) search.getParent()).removeView(search);
-        search.setTextColor(pal.fg);
-        search.setHintTextColor(pal.fg3);
+        search.setTextColor(ink);
+        search.setHintTextColor(ink2);
         search.setTextSize(17);
-        Glyph g = new Glyph(Glyph.SEARCH, pal.fg2);
-        g.setBounds(0, 0, U.dp(20), U.dp(20));
+        Glyph g = new Glyph(Glyph.SEARCH, ink2);
+        g.setBounds(0, 0, U.dp(19), U.dp(19));
         search.setCompoundDrawables(g, null, null, null);
-        search.setCompoundDrawablePadding(U.dp(10));
-        search.setPadding(U.dp(16), 0, U.dp(16), 0);
-        search.setBackground(U.round(U.over(pal.solid | 0xff000000, pal.chip), 24));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, U.dp(50));
-        lp.bottomMargin = U.dp(4);
+        search.setCompoundDrawablePadding(U.dp(8));
+        search.setPadding(U.dp(13), 0, U.dp(13), 0);
+        search.setBackground(U.round(dark ? 0xff1c1c1e : 0xffe3e3e9, 22).flat());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, U.dp(44));
         search.setLayoutParams(lp);
         return search;
     }
 
-    /** Hides rows that don't match the search, and sections left with nothing to show. */
+    /** Shows the groups of the open screen or, while searching, every row that matches under its topic's name. */
     private void applyFilter() {
-        String q = search == null ? "" : search.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
-        boolean filtering = !q.isEmpty();
-        boolean any = false;
-        TextView header = null;
-        for (int i = 0; i < col.getChildCount(); i++) {
-            View v = col.getChildAt(i);
-            Object tag = v.getTag();
-            if ("section".equals(tag)) { header = (TextView) v; continue; }
-            if ("card".equals(tag)) {
-                String sec = header != null ? header.getText().toString().toLowerCase(java.util.Locale.ROOT) : "";
-                int shown = 0;
-                LinearLayout card = (LinearLayout) v;
-                for (int k = 0; k < card.getChildCount(); k++) {
-                    View r = card.getChildAt(k);
-                    Object t = r.getTag();
-                    boolean match = !filtering || (t instanceof String && matches((String) t + " " + sec, q));
-                    r.setVisibility(match ? View.VISIBLE : View.GONE);
-                    if (match) shown++;
-                }
-                v.setVisibility(shown > 0 ? View.VISIBLE : View.GONE);
-                if (header != null) header.setVisibility(shown > 0 ? View.VISIBLE : View.GONE);
-                if (shown > 0 && filtering) any = true;
-                header = null;
-            } else if ("about".equals(tag)) {
-                v.setVisibility(filtering ? View.GONE : View.VISIBLE);
+        String q = search == null || !stack.isEmpty() ? "" : search.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
+        boolean filtering = !q.isEmpty(), any = false;
+        String last = "";
+        for (Group g : groups) {
+            int shown = 0;
+            boolean mine = g.page.equals(here());
+            for (int k = 0; k < g.card.getChildCount(); k++) {
+                View r = g.card.getChildAt(k);
+                Object t = r.getTag();
+                boolean match = filtering ? t instanceof String && matches(t + " " + g.page.toLowerCase(java.util.Locale.ROOT), q) : mine;
+                r.setVisibility(match ? View.VISIBLE : View.GONE);
+                if (match) shown++;
             }
+            boolean see = shown > 0;
+            any |= see;
+            g.card.setVisibility(see ? View.VISIBLE : View.GONE);
+            String h = filtering ? (g.page.equals(last) ? null : g.page) : g.title;
+            if (see) last = g.page;
+            g.head.setText(h == null ? "" : h);
+            g.head.setVisibility(see ? View.VISIBLE : View.GONE);
+            g.head.setTextSize(h == null ? 1 : 14);
+            g.head.setPadding(U.dp(16), U.dp(h == null ? 18 : 22), U.dp(16), h == null ? 0 : U.dp(8));
+            if (g.foot != null) g.foot.setVisibility(see && !filtering ? View.VISIBLE : View.GONE);
         }
-        if (noMatch == null) {
-            noMatch = U.text(this, 15, pal.fg2, U.REGULAR);
-            noMatch.setPadding(U.dp(8), U.dp(24), U.dp(8), 0);
-        }
+        if (noMatch == null) noMatch = U.text(this, 16, ink2, U.REGULAR);
         if (noMatch.getParent() == null) col.addView(noMatch);
-        noMatch.setTextColor(pal.fg2);
-        noMatch.setText("No settings match \u201c" + q + "\u201d");
+        noMatch.setGravity(Gravity.CENTER);
+        noMatch.setPadding(U.dp(8), U.dp(48), U.dp(8), 0);
+        noMatch.setTextColor(ink2);
+        noMatch.setText("No results for \u201c" + q + "\u201d");
         noMatch.setVisibility(filtering && !any ? View.VISIBLE : View.GONE);
     }
 
@@ -305,41 +566,89 @@ public class SettingsActivity extends Activity {
         return true;
     }
 
-    private LinearLayout section(String name) {
-        TextView h = U.text(this, 14.5f, pal.accent, U.MEDIUM);
-        h.setText(name.toUpperCase(java.util.Locale.ROOT));
-        h.setLetterSpacing(0.08f);
-        h.setPadding(U.dp(8), U.dp(18), 0, U.dp(8));
-        h.setTag("section");
-        col.addView(h);
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        Sq bg = U.round(pal.surface | 0xff000000, Math.min(24, pal.radius));
-        int page = pal.solid | 0xff000000;
-        bg.setColor(U.over(page, pal.dark ? U.alpha(0xffffffff, 0.07f) : U.alpha(0xff000000, 0.04f))); // a card just off the page colour
-        if (pal.style.equals("spatial")) bg.setColor(U.alpha(0xffffffff, 0.08f)); // glass card
-        card.setBackground(bg);
-        card.setPadding(0, U.dp(4), 0, U.dp(4));
-        card.setTag("card");
-        col.addView(card);
-        return card;
+    // ---------- groups and rows ----------
+
+    /** A rounded group; hairlines between the rows that are showing. */
+    private final class Card extends LinearLayout {
+        int inset = 16;
+        private final Paint p = new Paint();
+        Card() {
+            super(SettingsActivity.this);
+            setOrientation(VERTICAL);
+            setBackground(U.round(card, 26).flat());
+            Sq.clip(this, U.dp(26));
+        }
+        @Override protected void dispatchDraw(Canvas c) {
+            super.dispatchDraw(c);
+            p.setColor(line);
+            View prev = null;
+            for (int i = 0; i < getChildCount(); i++) {
+                View v = getChildAt(i);
+                if (v.getVisibility() != VISIBLE) continue;
+                if (prev != null) c.drawRect(U.dp(inset), v.getTop(), getWidth() - U.dp(16), v.getTop() + Math.max(1, U.dp(0.5f)), p);
+                prev = v;
+            }
+        }
+    }
+
+    private Card group(String title) {
+        Group g = new Group();
+        g.page = building;
+        g.title = title;
+        g.head = U.text(this, 14, ink2, U.MEDIUM);
+        g.card = new Card();
+        col.addView(g.head);
+        col.addView(g.card, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        groups.add(g);
+        return g.card;
+    }
+
+    /** The gray explanation under the last group. */
+    private void note(String s) {
+        TextView t = U.text(this, 13, ink2, U.REGULAR);
+        t.setText(s);
+        t.setLineSpacing(0, 1.2f);
+        t.setPadding(U.dp(16), U.dp(8), U.dp(16), 0);
+        groups.get(groups.size() - 1).foot = t;
+        col.addView(t);
+    }
+
+    private void press(View v) {
+        v.setBackground(new RippleDrawable(ColorStateList.valueOf(dark ? 0x24ffffff : 0x17000000), null, new ColorDrawable(0xffffffff)));
+        v.setClickable(true);
+    }
+
+    private ImageView chevron() {
+        ImageView v = new ImageView(this);
+        v.setImageDrawable(new Glyph(Glyph.CHEVRON, ink3));
+        v.setLayoutParams(new LinearLayout.LayoutParams(U.dp(20), U.dp(20)));
+        return v;
+    }
+
+    private TextView gray(String s) {
+        TextView v = U.text(this, 17, ink2, U.REGULAR);
+        v.setText(s);
+        v.setSingleLine(true);
+        v.setEllipsize(TextUtils.TruncateAt.END);
+        v.setMaxWidth(U.dp(170));
+        v.setPadding(U.dp(8), 0, U.dp(4), 0);
+        return v;
     }
 
     private LinearLayout rowBase(LinearLayout card, String title, String sub) {
         LinearLayout r = new LinearLayout(this);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(U.dp(16), U.dp(12), U.dp(12), U.dp(12));
-        r.setMinimumHeight(U.dp(60));
+        r.setPadding(U.dp(16), U.dp(10), U.dp(12), U.dp(10));
+        r.setMinimumHeight(U.dp(54));
         LinearLayout tc = new LinearLayout(this);
         tc.setOrientation(LinearLayout.VERTICAL);
-        TextView t = U.text(this, 18, pal.fg, U.MEDIUM);
+        TextView t = U.text(this, 17, ink, U.REGULAR);
         t.setText(title);
         tc.addView(t);
         if (sub != null) {
-            TextView s = U.text(this, 15, pal.fg2, U.REGULAR);
+            TextView s = U.text(this, 13.5f, ink2, U.REGULAR);
             s.setText(sub);
             s.setPadding(0, U.dp(4), 0, 0);
-            s.setLineSpacing(0, 1.15f);
             tc.addView(s);
         }
         r.addView(tc, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
@@ -350,66 +659,139 @@ public class SettingsActivity extends Activity {
     }
 
     private void row(LinearLayout card, String title, String sub, Runnable r) {
-        View v = rowBase(card, title, sub);
-        v.setClickable(true);
+        LinearLayout v = rowBase(card, title, sub);
+        v.addView(chevron());
+        press(v);
         v.setOnClickListener(x -> r.run());
     }
 
+    private void value(LinearLayout card, String title, String value, Runnable r) {
+        LinearLayout v = rowBase(card, title, null);
+        v.addView(gray(value));
+        v.addView(chevron());
+        press(v);
+        v.setOnClickListener(x -> r.run());
+    }
+
+    /** A row that does something at once, in the color of a button. */
+    private void action(LinearLayout card, String title, int color, Runnable r) {
+        LinearLayout v = rowBase(card, title, null);
+        ((TextView) ((LinearLayout) v.getChildAt(0)).getChildAt(0)).setTextColor(color);
+        press(v);
+        v.setOnClickListener(x -> r.run());
+    }
+
+    private final Runnable again = this::render;
+
     private void toggle(LinearLayout card, String title, String sub, String key, boolean on) {
         LinearLayout r = rowBase(card, title, sub);
-        Switch s = new Switch(this);
-        s.setChecked(on);
-        s.setThumbTintList(ColorStateList.valueOf(on ? pal.accent : pal.fg3));
-        s.setTrackTintList(ColorStateList.valueOf(on ? U.alpha(pal.accent, 0.4f) : U.alpha(pal.fg3, 0.35f)));
+        IosSwitch s = new IosSwitch(this, dark);
+        s.set(on);
         s.setContentDescription(title);
         s.setOnCheckedChangeListener((b, v) -> {
             prefs.put(key, v);
-            render();
+            scroll.removeCallbacks(again);
+            scroll.postDelayed(again, 380); // rows that depend on it appear once the knob has landed
         });
-        r.addView(s);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(U.dp(51), U.dp(31));
+        lp.leftMargin = U.dp(12);
+        lp.rightMargin = U.dp(4);
+        r.addView(s, lp);
         r.setOnClickListener(x -> s.toggle());
     }
 
+    /** A choice shows its value and opens a list with a checkmark. */
     private void choice(LinearLayout card, String title, String[] keys, String[] names, String pref, String current) {
-        int idx = 0;
-        for (int i = 0; i < keys.length; i++) if (keys[i].equals(current)) idx = i;
-        final int sel = idx;
-        LinearLayout r = rowBase(card, title, names[idx]);
-        r.setClickable(true);
-        r.setOnClickListener(x -> new AlertDialog.Builder(this, pal.dark ? android.R.style.Theme_DeviceDefault_Dialog_Alert : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
-                .setTitle(title)
-                .setSingleChoiceItems(names, sel, (d, which) -> {
-                    String k = keys[which];
-                    if (INT_KEYS.contains(pref)) prefs.put(pref, Integer.parseInt(k));
-                    else if (pref.equals("iconScale")) prefs.put(pref, Float.parseFloat(k));
-                    else prefs.put(pref, k);
-                    if (pref.equals("textSize") || pref.equals("uiSize")) { d.dismiss(); recreate(); return; }
-                    if (pref.equals("doubleTapAction") && k.equals("lock")) {
-                        U.toast(this, "Turn on Horizon under Accessibility so it can lock the screen");
-                        startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-                    }
-                    d.dismiss();
-                    render();
-                })
-                .setNegativeButton("Cancel", null)
-                .show());
+        value(card, title, name(keys, names, current).replaceAll(" \\(.*\\)$", ""), () -> open(PICK + pref));
+        if (!here().equals(PICK + pref)) return;
+        pickTitle = title;
+        String was = building;
+        building = PICK + pref;
+        Card list = group(null);
+        for (int i = 0; i < keys.length; i++) {
+            final String k = keys[i];
+            LinearLayout r = rowBase(list, names[i], null);
+            r.setTag(null); // not a setting of its own: search leaves it out
+            boolean on = k.equals(current);
+            if (on) {
+                ImageView c = new ImageView(this);
+                c.setImageDrawable(new Glyph(Glyph.CHECK, blue));
+                r.addView(c, new LinearLayout.LayoutParams(U.dp(22), U.dp(22)));
+            }
+            r.setContentDescription(names[i] + (on ? ", selected" : ""));
+            press(r);
+            r.setOnClickListener(x -> { if (!on) choose(pref, k); });
+        }
+        building = was;
+    }
+
+    private void choose(String pref, String k) {
+        if (INT_KEYS.contains(pref)) prefs.put(pref, Integer.parseInt(k));
+        else if (pref.equals("iconScale")) prefs.put(pref, Float.parseFloat(k));
+        else prefs.put(pref, k);
+        if (pref.equals("textSize") || pref.equals("uiSize")) { recreate(); return; }
+        if (pref.equals("doubleTapAction") && k.equals("lock")) {
+            U.toast(this, "Turn on Horizon under Accessibility so it can lock the screen");
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        }
+        render();
+    }
+
+    private interface Percent { void set(int v); }
+
+    /** An iOS slider: a thin track, a white knob, and what each end means. */
+    private void slider(LinearLayout card, String title, String low, String high, int value, Percent done) {
+        LinearLayout r = rowBase(card, title, null);
+        TextView now = gray(value + "%");
+        View words = r.getChildAt(0);
+        r.removeAllViews();
+        r.setOrientation(LinearLayout.VERTICAL);
+        r.setPadding(U.dp(16), U.dp(14), U.dp(16), U.dp(10));
+        LinearLayout top = new LinearLayout(this), under = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(words);
+        top.addView(now);
+        r.addView(top, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        under.setGravity(Gravity.CENTER_VERTICAL);
+        TextView a = U.text(this, 13.5f, ink2, U.REGULAR), b = U.text(this, 13.5f, ink2, U.REGULAR);
+        a.setText(low);
+        b.setText(high);
+        SeekBar s = new SeekBar(this);
+        s.setMax(100);
+        GradientDrawable knob = new GradientDrawable(), back = new GradientDrawable(), fill = new GradientDrawable();
+        knob.setShape(GradientDrawable.OVAL);
+        knob.setColor(0xffffffff);
+        knob.setSize(U.dp(26), U.dp(26));
+        if (!dark) knob.setStroke(Math.max(1, U.dp(0.5f)), 0x26000000);
+        back.setCornerRadius(U.dp(3));
+        back.setColor(dark ? 0xff39393d : 0xffe0e0e5);
+        fill.setCornerRadius(U.dp(3));
+        fill.setColor(blue);
+        LayerDrawable track = new LayerDrawable(new Drawable[]{back, new ClipDrawable(fill, Gravity.START, ClipDrawable.HORIZONTAL)});
+        track.setId(0, android.R.id.background);
+        track.setId(1, android.R.id.progress);
+        s.setProgressDrawable(track);
+        s.setMinHeight(U.dp(5));
+        s.setMaxHeight(U.dp(5));
+        s.setThumb(knob);
+        s.setThumbOffset(U.dp(13));
+        s.setSplitTrack(false);
+        s.setBackground(null);
+        s.setPadding(U.dp(15), 0, U.dp(15), 0);
+        s.setProgress(value);
+        s.setContentDescription(title + ", from " + low + " to " + high);
+        s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar x, int v, boolean user) { now.setText(v + "%"); }
+            @Override public void onStartTrackingTouch(SeekBar x) { }
+            @Override public void onStopTrackingTouch(SeekBar x) { done.set(x.getProgress()); }
+        });
+        under.addView(a);
+        under.addView(s, new LinearLayout.LayoutParams(0, U.dp(44), 1));
+        under.addView(b);
+        r.addView(under, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
     }
 
     private static final int REQ_PICK = 21, REQ_BACKUP = 22, REQ_RESTORE = 23;
-
-    /** Opened from a card's "Edit widget": jump to that card's settings. */
-    private void scrollToSection(String name) {
-        if (name == null) return;
-        scroll.post(() -> {
-            for (int k = 0; k < col.getChildCount(); k++) {
-                View v = col.getChildAt(k);
-                if ("section".equals(v.getTag()) && ((TextView) v).getText().toString().equalsIgnoreCase(name)) {
-                    scroll.smoothScrollTo(0, Math.max(0, v.getTop() - U.dp(8)));
-                    return;
-                }
-            }
-        });
-    }
 
     private void chooseSnapshot() {
         java.io.File[] f = Backup.list(this);
@@ -421,14 +803,6 @@ public class SettingsActivity extends Activity {
                     catch (Exception e) { U.toast(this, "Couldn't restore that snapshot"); }
                 })
                 .show();
-    }
-
-    /** Opened from Home's prompt: jump straight to choosing the wallpaper image. */
-    @Override
-    protected void onPostCreate(Bundle b) {
-        super.onPostCreate(b);
-        if (getIntent().getBooleanExtra("chooseWallpaper", false) && b == null) chooseParallax();
-        if (b == null) scrollToSection(getIntent().getStringExtra("section"));
     }
 
     /** Copies the Home wallpaper (Horizon's parallax image if set, else the phone's) to the lock screen. */
@@ -527,52 +901,6 @@ public class SettingsActivity extends Activity {
         } catch (Exception e) {
             U.toast(this, "Couldn't save the image");
         }
-    }
-
-    /** The same Clear to Frosted slider as the Look sheet on Home (hold an empty spot). */
-    private void glassSlider(LinearLayout card) {
-        int value = Math.round(prefs.glass() * 100);
-        String sub = "From clear to frosted. Also in the Look sheet: hold an empty spot on Home";
-        LinearLayout r = rowBase(card, "Glass", sub + " · " + value + "%");
-        r.setOrientation(LinearLayout.VERTICAL);
-        r.setGravity(Gravity.START);
-        r.getChildAt(0).setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        android.widget.SeekBar sb = new android.widget.SeekBar(this);
-        sb.setMax(100);
-        sb.setProgress(value);
-        sb.setContentDescription("Glass, from clear to frosted");
-        sb.setProgressTintList(android.content.res.ColorStateList.valueOf(pal.accent));
-        sb.setThumbTintList(android.content.res.ColorStateList.valueOf(pal.accent));
-        TextView subView = (TextView) ((LinearLayout) r.getChildAt(0)).getChildAt(1);
-        sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(android.widget.SeekBar s, int v, boolean user) { subView.setText(sub + " · " + v + "%"); }
-            @Override public void onStartTrackingTouch(android.widget.SeekBar s) { }
-            @Override public void onStopTrackingTouch(android.widget.SeekBar s) { prefs.put("glassG", s.getProgress() / 100f); }
-        });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, U.dp(48));
-        lp.topMargin = U.dp(6);
-        r.addView(sb, lp);
-    }
-
-    private void slider(LinearLayout card, String title, String sub, String key, int value) {
-        LinearLayout r = rowBase(card, title, sub + " · " + value + "%");
-        r.setOrientation(LinearLayout.VERTICAL);
-        r.setGravity(Gravity.START);
-        r.getChildAt(0).setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        android.widget.SeekBar sb = new android.widget.SeekBar(this);
-        sb.setMax(100);
-        sb.setProgress(value);
-        sb.setProgressTintList(android.content.res.ColorStateList.valueOf(pal.accent));
-        sb.setThumbTintList(android.content.res.ColorStateList.valueOf(pal.accent));
-        TextView subView = (TextView) ((LinearLayout) r.getChildAt(0)).getChildAt(1);
-        sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(android.widget.SeekBar s, int v, boolean user) { subView.setText(sub + " · " + v + "%"); }
-            @Override public void onStartTrackingTouch(android.widget.SeekBar s) { }
-            @Override public void onStopTrackingTouch(android.widget.SeekBar s) { prefs.put(key, s.getProgress()); }
-        });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, U.dp(40));
-        lp.topMargin = U.dp(6);
-        r.addView(sb, lp);
     }
 
     private void hiddenApps() {

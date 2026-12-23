@@ -7,8 +7,11 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.provider.Settings;
 
+import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.List;
 
 /**
  * Focus modes: one at a time, each with its own length, how quiet the phone gets (Android's Do Not Disturb), whether
@@ -17,13 +20,12 @@ import java.util.Calendar;
 final class Focus {
     static final String[] IDS = {"dnd", "sleep", "work", "sport", "create"};
     static final String[] NAMES = {"Do Not Disturb", "Sleep", "Work", "Workout", "Creativity"};
-    static final String[] LINES = {"Only people you allow get through", "Relax and get some rest", "Get things done", "Move without interruptions", "Make something"};
     static final int[] GLYPHS = {Glyph.MOON, Glyph.BED, Glyph.CASE, Glyph.DUMBBELL, Glyph.BRUSH};
 
     static final String[] LENGTHS = {"0", "30", "60", "120", "240", "morning"};
     static final String[] LENGTH_NAMES = {"Until I turn it off", "30 minutes", "1 hour", "2 hours", "4 hours", "Until 7 in the morning"};
     static final String[] LEVELS = {"priority", "alarms", "none", "off"};
-    static final String[] LEVEL_NAMES = {"Only people you allow", "Alarms only", "Total silence", "Leave sound as it is"};
+    static final String[] LEVEL_NAMES = {"Only people you allow", "Alarms only", "Total silence", "Sound stays on"};
 
     /** Home shows no badges or message previews while a mode asks for that. */
     static volatile boolean quiet;
@@ -38,7 +40,64 @@ final class Focus {
     }
 
     static String length(Context c, String id) { return sp(c).getString("len_" + id, "sleep".equals(id) ? "morning" : "0"); }
-    static String level(Context c, String id) { return sp(c).getString("level_" + id, "sleep".equals(id) ? "alarms" : "priority"); }
+    static String level(Context c, String id) { return sp(c).getString("level_" + id, "sleep".equals(id) || "create".equals(id) ? "alarms" : "sport".equals(id) ? "off" : "priority"); }
+    static boolean dims(Context c, String id) { return sp(c).getBoolean("dim_" + id, "sleep".equals(id)); }
+
+    /** What a mode does, in a few words: read from its options, so it is always true. */
+    static String line(Context c, String id) {
+        String lv = level(c, id), len = length(c, id);
+        String s = "priority".equals(lv) ? "People you allow" : "alarms".equals(lv) ? "Alarms only" : "none".equals(lv) ? "Total silence" : "Sound on";
+        if (dims(c, id) && Settings.System.canWrite(c)) s += ", dim screen";
+        if ("morning".equals(len)) s += ", until 7 AM";
+        else if (!"0".equals(len)) for (int i = 0; i < LENGTHS.length; i++) if (LENGTHS[i].equals(len)) s += ", " + LENGTH_NAMES[i];
+        return s;
+    }
+
+    /** The apps a mode suggests until you choose: the first installed one of each group. */
+    private static final String[][] SLEEP = {{"com.google.android.deskclock", "com.sec.android.app.clockpackage"}, {"com.spotify.music", "com.google.android.apps.youtube.music"},
+            {"com.audible.application", "com.amazon.kindle"}, {"com.calm.android", "com.getsomeheadspace.android"}};
+    private static final String[][] WORK = {{"com.microsoft.office.outlook", "com.google.android.gm"}, {"com.google.android.calendar", "com.samsung.android.calendar"},
+            {"com.Slack", "com.microsoft.teams"}, {"notion.id", "com.google.android.keep", "com.google.android.apps.docs.editors.docs", "com.google.android.apps.docs"}};
+    private static final String[][] SPORT = {{"com.spotify.music", "com.google.android.apps.youtube.music"}, {"com.sec.android.app.shealth", "com.fitbit.FitbitMobile", "com.google.android.apps.fitness", "com.strava"},
+            {"com.google.android.apps.maps"}, {"com.google.android.deskclock", "com.sec.android.app.clockpackage"}};
+    private static final String[][] CREATE = {{"com.sec.android.app.camera", "com.google.android.GoogleCamera", "com.android.camera2"}, {"com.samsung.android.app.notes", "com.google.android.keep"},
+            {"com.google.android.apps.photos", "com.sec.android.gallery3d"}, {"com.adobe.lrmobile", "com.canva.editor", "com.google.android.youtube"}};
+    static final int MAX_APPS = 4;
+
+    static List<Apps.App> apps(Context c, Apps all, String id) {
+        List<Apps.App> out = new ArrayList<>();
+        String own = sp(c).getString("apps_" + id, null);
+        if (own != null) {
+            for (String k : own.split("\n")) { Apps.App a = all.get(k); if (a != null && out.size() < MAX_APPS) out.add(a); }
+            return out;
+        }
+        String[][] g = "sleep".equals(id) ? SLEEP : "work".equals(id) ? WORK : "sport".equals(id) ? SPORT : "create".equals(id) ? CREATE : new String[0][];
+        for (String[] any : g)
+            for (String pkg : any) { Apps.App a = all.first(pkg); if (a != null) { out.add(a); break; } }
+        return out;
+    }
+
+    /** The low light of a mode that dims; the brightness from before comes back when it ends. */
+    private static final int LOW = 6;
+
+    private static void dim(Context c, boolean on) {
+        if (!Settings.System.canWrite(c)) return;
+        android.content.ContentResolver r = c.getContentResolver();
+        try {
+            boolean dimmed = sp(c).contains("lightWas");
+            if (on && !dimmed) {
+                sp(c).edit().putInt("lightWas", Settings.System.getInt(r, Settings.System.SCREEN_BRIGHTNESS, 128))
+                        .putInt("lightAuto", Settings.System.getInt(r, Settings.System.SCREEN_BRIGHTNESS_MODE, 0)).apply();
+                Settings.System.putInt(r, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
+                Settings.System.putInt(r, Settings.System.SCREEN_BRIGHTNESS, LOW);
+            } else if (!on && dimmed) {
+                // a brightness you set yourself in the meantime stays
+                if (Settings.System.getInt(r, Settings.System.SCREEN_BRIGHTNESS, LOW) == LOW) Settings.System.putInt(r, Settings.System.SCREEN_BRIGHTNESS, sp(c).getInt("lightWas", 128));
+                Settings.System.putInt(r, Settings.System.SCREEN_BRIGHTNESS_MODE, sp(c).getInt("lightAuto", 0));
+                sp(c).edit().remove("lightWas").remove("lightAuto").apply();
+            }
+        } catch (Exception ignored) { }
+    }
     static boolean hides(Context c, String id) { return sp(c).getBoolean("hide_" + id, !"dnd".equals(id)); }
     static String app(Context c, String id) { return sp(c).getString("app_" + id, ""); }
     static void set(Context c, String key, Object v) {
@@ -70,6 +129,7 @@ final class Focus {
         } else if (!"0".equals(len)) end = now + Long.parseLong(len) * 60000L;
         sp(c).edit().putString("on", id).putLong("since", now).putLong("until", end).remove("wants").apply();
         filter(c, level(c, id));
+        dim(c, dims(c, id));
         AlarmManager am = c.getSystemService(AlarmManager.class);
         am.cancel(alarm(c));
         if (end > 0) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, end, alarm(c));
@@ -81,6 +141,7 @@ final class Focus {
         String id = on(c);
         if (key.startsWith("len_")) start(c, id);
         else if (key.startsWith("level_")) { sp(c).edit().putLong("since", System.currentTimeMillis()).apply(); filter(c, level(c, id)); }
+        else if (key.startsWith("dim_")) dim(c, dims(c, id));
         load(c);
     }
 
@@ -89,6 +150,7 @@ final class Focus {
         sp(c).edit().putString("on", "").putLong("until", 0).apply();
         c.getSystemService(AlarmManager.class).cancel(alarm(c));
         if (!id.isEmpty() && !"off".equals(level(c, id))) filter(c, "off");
+        dim(c, false);
         load(c);
     }
 
@@ -125,9 +187,15 @@ final class Focus {
             long now = System.currentTimeMillis(), end = until(c);
             if (end > 0 && now >= end) stop(c);
             else if (!"off".equals(level(c, id)) && now - since(c) > 3000 && !silent(c)) stop(c);
+        } else if (!swept && android.os.Build.VERSION.SDK_INT >= 35 && allowed(c)) {
+            // a restart right after a mode ended can bring its Do Not Disturb back. Since Android 15 this ends Horizon's own only
+            try { c.getSystemService(NotificationManager.class).setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL); } catch (Exception ignored) { }
         }
+        swept = true;
         load(c);
     }
+
+    private static boolean swept;
 
     static void load(Context c) { String id = on(c); quiet = !id.isEmpty() && hides(c, id); }
 

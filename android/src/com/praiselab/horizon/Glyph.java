@@ -13,7 +13,7 @@ final class Glyph extends Drawable {
     static final int SEARCH = 0, MIC = 1, CLOSE = 2, INFO = 3, TRASH = 4, REMOVE = 5, WIDGETS = 6,
             WALLPAPER = 7, SETTINGS = 8, PIN = 9, HIDE = 10, APPS = 11, HOME = 12, PLUS = 13, CHECK = 14,
             PLAY = 15, PAUSE = 16, NEXT = 17, PREV = 18, MUSIC = 19, UP = 20, DOWN = 21, RESIZE = 22,
-            WIFI = 23, BLUETOOTH = 24, FLASH = 25, MOON = 26, LOCATION = 27, BELL = 28, SUN = 29, PALETTE = 30, LENS = 31, CLOUD = 32, RAIN = 33, BED = 34, CASE = 35, DUMBBELL = 36, BRUSH = 37, MORE = 38, TIMER = 39;
+            WIFI = 23, BLUETOOTH = 24, FLASH = 25, MOON = 26, LOCATION = 27, BELL = 28, SUN = 29, PALETTE = 30, LENS = 31, CLOUD = 32, RAIN = 33, BED = 34, CASE = 35, DUMBBELL = 36, BRUSH = 37, MORE = 38, TIMER = 39, CHEVRON = 40;
 
     private final int type;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -278,6 +278,9 @@ final class Glyph extends Drawable {
                 c.drawCircle(12, 12, 2.3f, p);
                 c.drawCircle(19.5f, 12, 2.3f, p);
                 p.setStyle(Paint.Style.STROKE);
+                break;
+            case CHEVRON:
+                poly(c, false, 9, 5.5f, 15.5f, 12, 9, 18.5f);
                 break;
             case TIMER:
                 c.drawCircle(12, 13, 7.5f, p);
