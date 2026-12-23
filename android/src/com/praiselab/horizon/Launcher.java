@@ -94,6 +94,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     AllAppsView allApps;
     FeedView feed;
     GlanceView glance;
+    private GlanceView clockCard;
     FolderPopup folder;
     View sheet;
     QuickMenu quick;
@@ -300,6 +301,12 @@ public class Launcher extends Activity implements Workspace.Listener {
             prefs.sp.edit().putBoolean("pair1", true).apply();
             if (pairCards(fresh)) { store.save(); if (!fresh) bind(); }
         }
+        if (!prefs.sp.getBoolean("clock2", false)) { // 2.2: the weather has its card to itself; the clock is one swipe behind it
+            prefs.sp.edit().putBoolean("clock2", true).apply();
+            Item weather = null;
+            for (Item i : store.items) if (i.type == Item.GLANCE) weather = i;
+            if (weather != null && !GlanceView.isClock(weather)) { addClockBehind(weather); if (!fresh) bind(); }
+        }
         if (fresh) { // icons gather at the bottom, widgets at the top
             prefs.sp.edit().putBoolean("anchor1", true).apply();
             home.post(this::anchorHome);
@@ -329,7 +336,7 @@ public class Launcher extends Activity implements Workspace.Listener {
             @Override public void onReceive(Context c, Intent i) {
                 if (android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED.equals(i.getAction())) { GlassFx.readPowerSave(c); return; }
                 if (!started) return; // nothing to see while Home is hidden; onStart/onResume bring it up to date
-                if (glance != null) glance.update();
+                updateCards();
                 Media.refresh();
                 refreshLive();
             }
@@ -484,7 +491,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         GlassFx.readPowerSave(this);
         loadGlass();
         mark("resume:glass");
-        if (glance != null) glance.update();
+        updateCards();
         refreshWeather(false);
         if (feed != null && workspace.current == 0) feed.refresh(); // otherwise it refreshes when you swipe to it
         if (Badges.allowed(this)) Media.start(this);
@@ -578,7 +585,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         boolean ok = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
         if (feed != null) feed.onPermission(code, ok);
-        if (glance != null) glance.update();
+        updateCards();
         if (code == REQ_LOC) refreshWeather(true);
         refreshLive();
     }
@@ -711,7 +718,7 @@ public class Launcher extends Activity implements Workspace.Listener {
             prefStamp = prefs.stamp();
             wallpaper.setStrength(prefs.sp.getInt("parallaxAmt", 35) / 100f);
             applyLook();
-            if (glance != null) glance.update();
+            updateCards();
             if (prefs.sp.getBoolean("tidy", false)) { prefs.sp.edit().remove("tidy").apply(); anchorHome(); }
             wxAt = 0;
             refreshWeather(false); // units may have changed
@@ -996,6 +1003,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         reconcileHome();
         views.clear();
         glance = null;
+        clockCard = null;
         workspace.removeAllViews();
         hotseat.removeAllViews();
         home.removeAllViews();
@@ -1064,6 +1072,18 @@ public class Launcher extends Activity implements Workspace.Listener {
         views.put(i.id, v);
     }
 
+    private void updateCards() {
+        if (glance != null) glance.update();
+        if (clockCard != null) clockCard.update();
+    }
+
+    private View glanceView(Item i) {
+        if (GlanceView.isClock(i)) return clockCard = new GlanceView(this, true);
+        glance = new GlanceView(this, false);
+        handler.post(() -> refreshWeather(false));
+        return glance;
+    }
+
     View createView(Item i) {
         View v;
         boolean dock = i.container == Item.HOTSEAT;
@@ -1096,9 +1116,7 @@ public class Launcher extends Activity implements Workspace.Listener {
                 v = stackView(i);
                 break;
             case Item.GLANCE:
-                glance = new GlanceView(this);
-                v = glance;
-                handler.post(() -> refreshWeather(false));
+                v = glanceView(i);
                 break;
             case Item.MEDIA:
                 v = new NowPlayingCard(this);
@@ -1140,9 +1158,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         for (Item c : store.children(s.id)) {
             View w;
             if (c.type == Item.GLANCE) {
-                glance = new GlanceView(this);
-                handler.post(() -> refreshWeather(false));
-                w = glance;
+                w = glanceView(c);
             } else if (c.type == Item.MEDIA) {
                 w = new NowPlayingCard(this);
             } else w = widgetView(c);
@@ -1212,15 +1228,15 @@ public class Launcher extends Activity implements Workspace.Listener {
         List<Object[]> rows = new ArrayList<>();
         // Horizon's own cards: their settings live in Horizon Settings
         if (i.type == Item.GLANCE || i.type == Item.MEDIA) {
-            String section = i.type == Item.GLANCE ? "Horizon Now" : "Now Playing card";
+            String section = i.type == Item.GLANCE ? "Weather and clock" : "Now Playing card";
             rows.add(new Object[]{Glyph.SETTINGS, "Edit widget", (Runnable) () -> { root.closeResize(); startSafely(new Intent(this, SettingsActivity.class).putExtra("section", section)); }});
             rows.add(new Object[]{Glyph.WIDGETS, "Stack a widget here", (Runnable) () -> { root.closeResize(); openWidgets(null, i.container, i.id); }});
-            rows.add(new Object[]{Glyph.REMOVE, "Remove from Home", (Runnable) () -> { root.closeResize(); if (i.type == Item.GLANCE) prefs.sp.edit().putBoolean("glance", false).apply(); removeItem(i); }});
+            rows.add(new Object[]{Glyph.REMOVE, "Remove from Home", (Runnable) () -> { root.closeResize(); removeItem(i); }});
         }
         Item ed0 = i.type == Item.WIDGET ? i : v instanceof StackView ? ((StackView) v).current() : null;
         if (ed0 != null && (ed0.type == Item.GLANCE || ed0.type == Item.MEDIA)) {
             // a Horizon card at the front of a stack: edit opens its settings
-            String section = ed0.type == Item.GLANCE ? "Horizon Now" : "Now Playing card";
+            String section = ed0.type == Item.GLANCE ? "Weather and clock" : "Now Playing card";
             rows.add(new Object[]{Glyph.SETTINGS, "Edit widget", (Runnable) () -> { root.closeResize(); startSafely(new Intent(this, SettingsActivity.class).putExtra("section", section)); }});
         }
         final Item ed = ed0 != null && ed0.type == Item.WIDGET ? ed0 : null;
@@ -1245,7 +1261,34 @@ public class Launcher extends Activity implements Workspace.Listener {
         }
         if (rows.isEmpty()) return;
         Rect r = U.rectIn(v, root);
-        root.showPopup(new Popup(this, rows.toArray(new Object[0][])), new Rect(r.left, r.bottom - U.dp(4), r.right, r.bottom + U.dp(40)));
+        Popup menu = new Popup(this, rows.toArray(new Object[0][]));
+        int[][] sizes = widgetSizes(v, i);
+        if (sizes != null) menu.widgetSizes(i, sizes);
+        root.showPopup(menu, new Rect(r.left, r.bottom - U.dp(4), r.right, r.bottom + U.dp(40)));
+    }
+
+    /** Small (half the width), medium (the full width) and large, for a widget or stack on Home; the ones an app's widget can't take are null. */
+    private int[][] widgetSizes(View v, Item i) {
+        if (i.container != Item.DESKTOP) return null;
+        boolean right = i.x > 0 && i.x + i.spanX == cols && i.spanX < cols;
+        int half = right ? cols / 2 : (cols + 1) / 2;
+        int[][] s = {{half, 2}, {cols, 2}, {cols, 4}};
+        Item front = v instanceof StackView ? ((StackView) v).current() : i;
+        if (front != null && front.type == Item.GLANCE) s[2] = null; // little to say at that size
+        if (v instanceof WidgetFrame && ((WidgetFrame) v).info != null) {
+            AppWidgetProviderInfo info = ((WidgetFrame) v).info;
+            CellLayout cl = layoutOf(i);
+            if (cl == null || cl.cellW <= 0 || cl.cellH <= 0) return null;
+            boolean across = (info.resizeMode & AppWidgetProviderInfo.RESIZE_HORIZONTAL) != 0, down = (info.resizeMode & AppWidgetProviderInfo.RESIZE_VERTICAL) != 0;
+            int n = 0;
+            for (int k = 0; k < s.length; k++) {
+                boolean ok = (across || s[k][0] == i.spanX) && (down || s[k][1] == i.spanY)
+                        && s[k][0] * cl.cellW >= info.minResizeWidth && s[k][1] * cl.cellH >= info.minResizeHeight;
+                if (ok) n++; else s[k] = null;
+            }
+            if (n < 2) return null;
+        }
+        return s;
     }
 
     private boolean canEditWidget(Item w) {
@@ -2146,7 +2189,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         int x = Math.min(i.x, cols - sx), y = i.y;
         if (!Store.fits(g, x, y, sx, sy)) {
             int[] n = store.nearestFree(Item.DESKTOP, i.screen, cols, rows, sx, sy, i, i.x, i.y);
-            if (n == null) { U.toast(this, "No room for a tile that size here"); return; }
+            if (n == null) { U.toast(this, "No room for that size here"); return; }
             x = n[0];
             y = n[1];
         }
@@ -2824,7 +2867,7 @@ public class Launcher extends Activity implements Workspace.Listener {
      */
     private Object[][] customWidgets() {
         return new Object[][]{
-                {Glyph.SUN, "Horizon Now", (Runnable) this::addClockCard},
+                {Glyph.SUN, "Weather and clock", (Runnable) this::addClockCard},
                 {Glyph.MUSIC, "Now Playing", (Runnable) this::addMediaTile},
         };
     }
@@ -2837,8 +2880,17 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     /** Puts the clock & weather card back at the top of Home (or says where it already is). */
     private void addClockCard() {
-        for (Item i : store.items)
-            if (i.type == Item.GLANCE) { workspace.snapTo(homeIndex()); U.toast(this, "Horizon Now is already on Home"); return; }
+        Item weather = null, clock = null;
+        for (Item i : store.items) if (i.type == Item.GLANCE) { if (GlanceView.isClock(i)) clock = i; else weather = i; }
+        if (weather != null && clock != null) { workspace.snapTo(homeIndex()); U.toast(this, "Weather and clock are already on Home"); return; }
+        if (weather != null) { addClockBehind(weather); bind(); workspace.snapTo(homeIndex()); return; }
+        if (clock != null) { // only the clock is there: it becomes the weather card, with a new clock behind it
+            clock.provider = "";
+            addClockBehind(clock);
+            bind();
+            workspace.snapTo(homeIndex());
+            return;
+        }
         prefs.sp.edit().putBoolean("glance", true).apply();
         ensureGlance();
         anchorHome();
@@ -3122,7 +3174,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         for (Item i : store.items) if (i.type == Item.GLANCE) g = i;
         if (!prefs.glance()) {
             if (g != null) {
-                store.items.remove(g);
+                for (Item i : new ArrayList<>(store.items)) if (i.type == Item.GLANCE) { store.items.remove(i); tidyStack(store.byId(i.container)); }
                 // close the gap the card left at the top
                 int top = Integer.MAX_VALUE;
                 for (Item i : store.items) if (i.container == Item.DESKTOP && i.screen == 0) top = Math.min(top, i.y);
@@ -3139,6 +3191,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         g.spanX = cols;
         g.spanY = h;
         store.add(g);
+        addClockBehind(g);
         store.save();
     }
 
@@ -3307,6 +3360,42 @@ public class Launcher extends Activity implements Workspace.Listener {
      * Home the Pixel / One UI way: cards and widgets stacked from the top, app icons and folders gathered at the
      * bottom right above the dock, where the thumb is. Order is kept in both groups.
      */
+    /** The clock card shares the weather's place: it is the next one when you swipe. */
+    private void addClockBehind(Item weather) {
+        Item c = new Item();
+        c.type = Item.GLANCE;
+        c.provider = "clock";
+        Item s = store.byId(weather.container);
+        if (s == null || s.type != Item.STACK) {
+            s = new Item();
+            s.type = Item.STACK;
+            s.container = weather.container; s.screen = weather.screen;
+            s.x = weather.x; s.y = weather.y; s.spanX = weather.spanX; s.spanY = weather.spanY;
+            store.add(s);
+            weather.container = s.id;
+            weather.x = weather.y = 0;
+        }
+        for (Item k : store.children(s.id)) if (k.x > weather.x) k.x++;
+        c.container = s.id;
+        c.x = weather.x + 1;
+        store.add(c);
+        StackView.remember(this, s.id, store.children(s.id).indexOf(weather));
+        store.save();
+    }
+
+    /** After cards were taken out of a stack: an empty one goes, one with a single card becomes that card. */
+    private void tidyStack(Item s) {
+        if (s == null || s.type != Item.STACK) return;
+        List<Item> left = store.children(s.id);
+        for (int k = 0; k < left.size(); k++) left.get(k).x = k;
+        if (left.size() > 1) return;
+        store.items.remove(s);
+        for (Item r : left) {
+            r.container = s.container; r.screen = s.screen;
+            r.x = s.x; r.y = s.y; r.spanX = s.spanX; r.spanY = s.spanY;
+        }
+    }
+
     private Item cardOf(int type) {
         for (Item i : store.items) {
             if (i.type != type) continue;

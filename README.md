@@ -3,7 +3,7 @@
 An Android home-screen launcher (`com.praiselab.horizon`): clock and agenda, live tiles, folders, widgets, an app drawer with search, and optional Microsoft To Do / calendar sign-in (you enter your own client ID; no secret ships in the app).
 
 <p>
-  <img src="docs/home.jpg" alt="Home screen with a clock, weather, music controls and app folders" width="200">
+  <img src="docs/home.jpg" alt="Home screen with weather, music controls and app folders" width="200">
   <img src="docs/drawer.jpg" alt="App library with apps sorted into groups such as Social, Work, Shopping and Travel" width="200">
   <img src="docs/customize.jpg" alt="Look sheet: a slider from clear to frosted glass, motion, and shortcuts to widgets, wallpaper and settings" width="200">
 </p>
@@ -12,7 +12,7 @@ Home screen, app library, and the Look sheet, on a test phone with sample music.
 
 ## Download
 
-Get **Horizon 2.1** from the [my-apps releases](https://github.com/chahatdeep/my-apps/releases/tag/horizon-v2.1) ([Horizon-2.1.apk](https://github.com/chahatdeep/my-apps/releases/download/horizon-v2.1/Horizon-2.1.apk)). Open it on the phone, allow installs from your browser if Android asks, then press Home and pick Horizon as the default home app. More of my apps: [chahatdeep.github.io/my-apps](https://chahatdeep.github.io/my-apps).
+Get **Horizon 2.2** from the [my-apps releases](https://github.com/chahatdeep/my-apps/releases/tag/horizon-v2.2) ([Horizon-2.2.apk](https://github.com/chahatdeep/my-apps/releases/download/horizon-v2.2/Horizon-2.2.apk)). Open it on the phone, allow installs from your browser if Android asks, then press Home and pick Horizon as the default home app. More of my apps: [chahatdeep.github.io/my-apps](https://chahatdeep.github.io/my-apps).
 
 ## Build
 

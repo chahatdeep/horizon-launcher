@@ -77,6 +77,7 @@ final class StackView extends HoldFrame {
         cur = s != null && s < cards.size() ? s : 0;
         pill.setColor(0x59000000);
         setWillNotDraw(false);
+        Sq.clip(this, U.dp(U.R_CARD)); // cards slide within the stack, never over what is beside it
         layoutCards();
     }
 

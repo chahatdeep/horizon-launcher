@@ -82,6 +82,63 @@ final class Popup extends LinearLayout {
         setClickable(true); // a tap on a label, divider or the padding stays in the menu instead of reaching what is under it
     }
 
+    /** The sizes a widget can take, as little pictures at the foot of its menu. Each: {columns, rows}; null is left out. */
+    void widgetSizes(Item item, int[][] spans) {
+        U.Pal p = l.pal;
+        String[] names = {"Small", "Medium", "Large"};
+        divider();
+        LinearLayout row = new LinearLayout(l);
+        row.setPadding(U.dp(4), U.dp(2), U.dp(4), U.dp(4));
+        for (int k = 0; k < spans.length; k++) {
+            if (spans[k] == null) continue;
+            final int sx = spans[k][0], sy = spans[k][1];
+            boolean on = item.spanX == sx && item.spanY == sy;
+            ImageView b = new ImageView(l);
+            b.setImageDrawable(new SizeMark(k, p.fg));
+            b.setScaleType(ImageView.ScaleType.CENTER);
+            b.setBackground(new RippleDrawable(ColorStateList.valueOf(U.alpha(p.fg, 0.12f)), on ? U.round(U.alpha(p.fg, 0.12f), 14) : null, U.round(0xffffffff, 14)));
+            b.setContentDescription(names[k] + (on ? " size, selected" : " size"));
+            b.setOnClickListener(v -> { l.root.closePopup(); l.root.closeResize(); if (!on) l.resizeTile(item, sx, sy); });
+            LayoutParams lp = new LayoutParams(0, U.dp(48), 1);
+            lp.setMargins(U.dp(2), 0, U.dp(2), 0);
+            row.addView(b, lp);
+        }
+        addView(row);
+    }
+
+    /** A widget in outline: a square, a wide card, a tall card, with a dot of content and lines of text. */
+    private static final class SizeMark extends Drawable {
+        private final int kind;
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+        SizeMark(int kind, int ink) {
+            this.kind = kind;
+            p.setColor(ink);
+            p.setStrokeWidth(U.dp(1.7f));
+            p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+        }
+
+        @Override public int getIntrinsicWidth() { return U.dp(kind == 1 ? 32 : kind == 2 ? 26 : 21); }
+        @Override public int getIntrinsicHeight() { return U.dp(kind == 2 ? 28 : 21); }
+
+        @Override public void draw(android.graphics.Canvas c) {
+            android.graphics.Rect b = getBounds();
+            float h = p.getStrokeWidth() / 2, in = U.dp(5.5f), dot = U.dp(5);
+            p.setStyle(android.graphics.Paint.Style.STROKE);
+            c.drawRoundRect(b.left + h, b.top + h, b.right - h, b.bottom - h, U.dp(5.5f), U.dp(5.5f), p);
+            p.setStyle(android.graphics.Paint.Style.FILL);
+            c.drawRoundRect(b.left + in, b.top + in, b.left + in + dot, b.top + in + dot, U.dp(1.5f), U.dp(1.5f), p);
+            for (int k = 0; k < (kind == 2 ? 3 : 1); k++) {
+                float y = b.bottom - in - k * U.dp(4);
+                c.drawLine(b.left + in + h, y, b.right - in - h, y, p);
+            }
+        }
+
+        @Override public void setAlpha(int a) { p.setAlpha(a); }
+        @Override public void setColorFilter(android.graphics.ColorFilter f) { p.setColorFilter(f); }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
     /** Small / Medium / Wide / Large, like Windows Phone tiles. */
     private void sizes(Item item) {
         U.Pal p = l.pal;

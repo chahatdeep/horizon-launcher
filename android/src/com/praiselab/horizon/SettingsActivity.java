@@ -100,7 +100,7 @@ public class SettingsActivity extends Activity {
         LinearLayout home = section("Home screen");
         choice(home, "Tile grid", new String[]{"6", "5", "4"}, new String[]{"6 columns (more, smaller tiles)", "5 columns", "4 columns (bigger tiles)"}, "cols", String.valueOf(prefs.cols()));
         toggle(home, "Live tile previews", "Show each app's latest notification on medium and larger tiles", "previews", prefs.previews());
-        toggle(home, "Horizon Now", "Time, second clock, weather and your next event at the top of Home", "glance", prefs.glance());
+        toggle(home, "Weather and clock", "The weather on Home, with a clock card behind it: swipe the card to see it", "glance", prefs.glance());
         choice(home, "Weather units", new String[]{"C", "F"}, new String[]{"°C", "°F"}, "units", prefs.units());
         toggle(home, "Search bar", "Search bar above the dock", "searchBar", prefs.searchBar());
         choice(home, "Dock", new String[]{"5", "4"}, new String[]{"5 apps", "4 apps"}, "dockCount", String.valueOf(prefs.dockCount()));
@@ -110,12 +110,12 @@ public class SettingsActivity extends Activity {
         toggle(home, "Lock Home layout", "Stops tiles and widgets from being moved, resized or removed by accident", "locked", prefs.locked());
         toggle(home, "Now page", "Swipe right from Home for weather, your calendar, tasks and headlines", "feed", prefs.feed());
 
-        LinearLayout clk = section("Horizon Now");
+        LinearLayout clk = section("Weather and clock");
         toggle(clk, "Animated weather", "Off: a still sky scene that uses no battery. On: the sky moves (sun, stars, clouds, rain), costing some battery", "wxAnimated", prefs.sp.getBoolean("wxAnimated", false));
         choice(clk, "Clock style", new String[]{"bold", "thin"}, new String[]{"Bold", "Thin"}, "clockWeight", prefs.sp.getString("clockWeight", "bold"));
         toggle(clk, "Long date", "Friday, October 9 instead of Fri, Oct 9", "dateLong", prefs.sp.getBoolean("dateLong", false));
-        toggle(clk, "Upcoming meetings", "Your next meeting under the clock", "clockEvents", prefs.sp.getBoolean("clockEvents", true));
-        toggle(clk, "Second clock", "Another city's time under yours", "clockZone2", prefs.sp.getBoolean("clockZone2", true));
+        toggle(clk, "Upcoming meetings", "Your next meeting on the clock card", "clockEvents", prefs.sp.getBoolean("clockEvents", true));
+        toggle(clk, "Second clock", "Another city's time on the clock card", "clockZone2", prefs.sp.getBoolean("clockZone2", true));
         choice(clk, "Second clock city", new String[]{"Asia/Kolkata", "Europe/London", "America/New_York", "America/Los_Angeles", "America/Chicago", "America/Denver", "Europe/Paris", "Europe/Berlin", "Asia/Dubai", "Asia/Singapore", "Asia/Hong_Kong", "Asia/Shanghai", "Asia/Tokyo", "Asia/Seoul", "Australia/Sydney", "UTC"},
                 new String[]{"India", "London", "New York", "Los Angeles", "Chicago", "Denver", "Paris", "Berlin", "Dubai", "Singapore", "Hong Kong", "Shanghai", "Tokyo", "Seoul", "Sydney", "UTC"},
                 "zone2", prefs.sp.getString("zone2", "Asia/Kolkata"));
@@ -124,9 +124,9 @@ public class SettingsActivity extends Activity {
         choice(clk, "Temperature units", new String[]{"C", "F"}, new String[]{"°C", "°F"}, "units", prefs.units());
 
         LinearLayout np = section("Now Playing card");
-        toggle(np, "Output device row", "On wide, tall cards: \"This phone\" and the button to switch to headphones or speakers", "npOutput", prefs.sp.getBoolean("npOutput", true));
-        toggle(np, "Shuffle and save buttons", "On square and tall cards, when the music app offers them (Spotify does)", "npExtras", prefs.sp.getBoolean("npExtras", true));
-        toggle(np, "Album cover", "The cover, and a card in its colors; off gives a plain dark card", "npArt", prefs.sp.getBoolean("npArt", true));
+        toggle(np, "Audio output button", "Switch to headphones or speakers from the card", "npOutput", prefs.sp.getBoolean("npOutput", true));
+        toggle(np, "Shuffle and save buttons", "In the Control menu and on tall cards, when the music app offers them (Spotify does)", "npExtras", prefs.sp.getBoolean("npExtras", true));
+        toggle(np, "Album cover", "The cover, and a card in its color; off gives a plain dark card", "npArt", prefs.sp.getBoolean("npArt", true));
 
         LinearLayout wall = section("Wallpaper");
         toggle(wall, "Parallax", "The wallpaper moves as you tilt the phone and swipe pages. Icons and widgets stay still.", "parallax", prefs.parallax());
@@ -226,7 +226,7 @@ public class SettingsActivity extends Activity {
         EXTRA.put("Hidden apps", "hide");
         EXTRA.put("Default home app", "launcher");
         EXTRA.put("Check for updates", "update upgrade new version download install");
-        EXTRA.put("Horizon Now", "clock time weather at a glance second clock calendar event");
+        EXTRA.put("Weather and clock", "clock time weather at a glance second clock calendar event");
     }
 
     private View searchBox() {

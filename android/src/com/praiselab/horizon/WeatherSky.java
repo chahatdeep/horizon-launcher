@@ -63,9 +63,10 @@ final class WeatherSky extends View {
         if (base.getShader() == null) base.setShader(new LinearGradient(0, 0, 0, h, colors[0], colors[colors.length - 1], Shader.TileMode.CLAMP));
         c.drawRect(0, 0, w, h, base);
         float t = (SystemClock.uptimeMillis() % 600_000L) / 1000f; // seconds
-        if (glyph == Glyph.SUN) sun(c, w, h, t);
+        if (glyph == Glyph.SUN && animate) sun(c, w, h, t);
         else if (glyph == Glyph.MOON) nightSky(c, w, h, t, true);
-        else if (glyph == Glyph.CLOUD) { if (night) nightSky(c, w, h, t, false); clouds(c, w, h, t, 0x2effffff); }
+        if (!animate && glyph != Glyph.MOON) return; // a still sky is a plain one; clouds and rain belong to the moving one
+        if (glyph == Glyph.CLOUD) { if (night) nightSky(c, w, h, t, false); clouds(c, w, h, t, 0x2effffff); }
         else if (glyph == Glyph.RAIN) { clouds(c, w, h, t, 0x26ffffff); rain(c, w, h, t); }
         else if (glyph == Glyph.FLASH) { clouds(c, w, h, t, 0x1fffffff); rain(c, w, h, t); lightning(c, w, h); }
         // keep moving only while someone can see it
@@ -99,10 +100,9 @@ final class WeatherSky extends View {
         p.setShader(null);
         for (int i = 0; i < stars.length; i += 3) {
             float tw = 0.35f + 0.65f * (0.5f + 0.5f * (float) Math.sin(t * 1.6 + stars[i + 2]));
-            float x = stars[i], y = stars[i + 1];
-            if (w < h * 1.35f ? y > 0.3f || x < 0.7f : x < 0.42f || x > 0.66f) continue; // the sky's open corner: never behind the words
-            p.setColor(((int) (tw * 170) << 24) | 0xffffff);
-            c.drawCircle(stars[i] * w, stars[i + 1] * h, Math.max(1.2f, h * 0.008f), p);
+            if (stars[i + 1] > 0.62f) continue; // they thin out toward the horizon and stay off the small print
+            p.setColor(((int) (tw * (190 - 230 * stars[i + 1])) << 24) | 0xffffff);
+            c.drawCircle(stars[i] * w, stars[i + 1] * h, Math.max(1f, h * (i % 9 == 0 ? 0.0042f : 0.0026f)), p);
         }
         if (moonGlow) {
             float cx = w * 0.86f, cy = h * 0.15f, r = h * 0.7f, pulse = 1f + 0.05f * (float) Math.sin(t * 0.8);

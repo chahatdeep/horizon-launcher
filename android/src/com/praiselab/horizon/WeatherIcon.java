@@ -109,6 +109,7 @@ final class WeatherIcon extends Drawable {
     /** A rounded, layered cloud with a light-to-shade gradient and a soft shadow underneath. */
     private void cloud(Canvas c, float x, float y, float s, boolean dark) {
         path.reset();
+        path.setFillType(Path.FillType.WINDING); // reset() keeps the moon's even-odd fill, which cuts holes where the circles overlap
         path.addCircle(x + s * 0.34f, y + s * 0.56f, s * 0.17f, Path.Direction.CW);
         path.addCircle(x + s * 0.53f, y + s * 0.45f, s * 0.23f, Path.Direction.CW);
         path.addCircle(x + s * 0.72f, y + s * 0.57f, s * 0.15f, Path.Direction.CW);

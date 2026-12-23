@@ -23,14 +23,17 @@ import java.util.Date;
 import java.util.TimeZone;
 
 /**
- * Clock and weather on a card the color of the sky. As a square: the date, the time, the second clock and the next
- * event, with the weather at the bottom. As a wide card: the clock at the left, the weather at the right.
+ * Two cards of one family. Weather: the town, a large thin temperature, and the conditions with the day's high and low
+ * at the foot, on the color of the sky. Clock: the day, the time, the next event and the second clock.
  */
 final class GlanceView extends HoldFrame {
     private static final Typeface THIN = Typeface.create("sans-serif-light", Typeface.NORMAL);
-    private static final int INK = 0xffffffff, INK2 = 0xe0ffffff;
+    private static final int MARGIN = 16; // Apple's standard widget margin, the same on all four sides
+    private final int INK, INK2;
     private final Launcher l;
-    private final TextView date, time, zone, nextLine, place, temp, cond;
+    /** This is the clock card, not the weather. */
+    final boolean clock;
+    private final TextView date, time, zone, nextLine, place, temp, cond, range;
     private final ImageView icon;
     private final WeatherSky sky;
     private final LinearLayout outer;
@@ -38,31 +41,42 @@ final class GlanceView extends HoldFrame {
     private long eventId = -1;
     private int glyph = -1;
     private String detail = "", town = "";
-    private boolean ask, square;
+    private boolean ask;
     private int sizedW, sizedH;
 
-    GlanceView(Launcher l) {
+    static boolean isClock(Item i) { return i.type == Item.GLANCE && "clock".equals(i.provider); }
+
+    GlanceView(Launcher l, boolean clock) {
         super(l);
         this.l = l;
+        this.clock = clock;
+        boolean light = clock && !l.pal.dark; // the sky is always under white type; the clock follows light and dark
+        INK = light ? 0xff000000 : 0xffffffff;
+        INK2 = light ? 0x99000000 : 0xb8ffffff;
         Sq.clip(this, U.dp(U.R_CARD));
         sky = new WeatherSky(l);
         sky.onTick = this::tickIcon;
-        addView(sky, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        if (clock) setBackground(light ? U.round(0xffffffff, U.R_CARD) : NowPlayingCard.plain());
+        else addView(sky, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         outer = new LinearLayout(l);
         addView(outer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         date = label(INK);
         time = number();
         zone = label(INK2);
-        nextLine = label(INK2);
+        nextLine = label(INK);
         icon = new ImageView(l);
         temp = number();
+        temp.setTypeface(THIN);
+        temp.setText("--"); // until the first weather arrives
         place = label(INK);
-        cond = label(INK2);
+        cond = label(INK);
+        range = label(INK);
 
         // the clock opens Alarms, the date and the event the calendar, the weather the weather app
         for (View v : new View[]{time, zone}) v.setOnClickListener(x -> l.startSafely(new Intent(AlarmClock.ACTION_SHOW_ALARMS)));
         for (View v : new View[]{date, nextLine}) v.setOnClickListener(x -> l.openOutlookCalendar());
-        for (View v : new View[]{place, icon, temp, cond}) v.setOnClickListener(x -> l.onWeatherTap());
+        View side = clock ? null : outer;
+        if (side != null) side.setOnClickListener(x -> l.onWeatherTap());
         update();
     }
 
@@ -107,71 +121,68 @@ final class GlanceView extends HoldFrame {
     /** Puts the pieces where this shape of card wants them; type follows the card's size. */
     private void arrange() {
         final int WRAP = LinearLayout.LayoutParams.WRAP_CONTENT, FILL = LinearLayout.LayoutParams.MATCH_PARENT;
-        for (View v : new View[]{date, time, zone, nextLine, icon, temp, place, cond})
+        for (View v : new View[]{date, time, zone, nextLine, icon, temp, place, cond, range})
             if (v.getParent() != null) ((android.view.ViewGroup) v.getParent()).removeView(v);
         outer.removeAllViews();
-        square = sizedW < sizedH * 1.35f;
+        boolean square = sizedW < sizedH * 1.35f;
         float k = square ? U.clamp(Math.min(sizedH / (float) U.dp(186), sizedW / (float) U.dp(172)), 0.7f, 1.7f)
-                : U.clamp(sizedH / (float) U.dp(88), 0.8f, 1.7f);
-        float small = U.dp(13) * Math.min(k, 1.25f);
-        for (TextView t : new TextView[]{date, zone, nextLine, place, cond}) px(t, small);
-        px(time, U.dp(square ? 47 : 35) * k);
-        px(temp, U.dp(square ? 23 : 35) * k);
-        int s = Math.round(U.dp(square ? 27 : 29) * k), line = Math.round(U.dp(3) * k);
-        icon.setTranslationX(square ? -U.dp(2) : 0); // the symbol, not its box, starts at the text's edge
-        temp.setPadding(U.dp(7), 0, 0, 0);
-        place.setPadding(square ? U.dp(7) : 0, 0, 0, 0);
-        LinearLayout now = group(LinearLayout.HORIZONTAL, Gravity.CENTER_VERTICAL);
-        now.addView(icon, lp(s, s, 0, 0));
-        now.addView(temp, lp(WRAP, WRAP, 0, 0));
+                : U.clamp(sizedH / (float) U.dp(88), 0.8f, 1.7f), text = Math.min(k, 1.25f);
+        for (TextView t : new TextView[]{zone, nextLine, cond, range}) px(t, U.dp(13) * text);
+        for (TextView t : new TextView[]{place, date}) px(t, U.dp(square ? 16 : 15) * text);
+        px(time, U.dp(square ? 48 : 38) * k);
+        px(temp, U.dp(square ? 54 : 42) * k);
+        int s = Math.round(U.dp(square ? 23 : 21) * k), line = Math.round(U.dp(2.5f) * k), side = Math.round(U.dp(MARGIN) * Math.min(k, 1.2f));
+        temp.setPadding(0, 0, 0, 0);
+        temp.setTranslationX(-U.dp(2) * k); // large figures carry space at their left: bring them to the edge of the words
+        time.setTranslationX(-U.dp(2) * k);
+        icon.setTranslationX(square ? -U.dp(2) : 0);
+        outer.setPadding(side, square ? side : 0, side, square ? side : 0);
+        outer.setBaselineAligned(false);
         if (square) {
-            int side = Math.round(U.dp(U.PAD) * Math.min(k, 1.2f));
             outer.setOrientation(LinearLayout.VERTICAL);
             outer.setGravity(Gravity.START);
-            outer.setPadding(side, Math.round(side * 0.9f), Math.round(side * 0.7f), Math.round(side * 0.8f));
-            outer.addView(date, lp(WRAP, WRAP, 0, 0));
-            outer.addView(time, lp(WRAP, WRAP, 0, 0));
-            outer.addView(zone, lp(WRAP, WRAP, 0, 0));
-            outer.addView(nextLine, lp(FILL, WRAP, 0, line));
+            outer.addView(clock ? date : place, lp(FILL, WRAP, 0, 0));
+            outer.addView(clock ? time : temp, lp(WRAP, WRAP, 0, clock ? line : 0));
             outer.addView(new View(l), lp(1, 0, 1, 0));
-            now.addView(place, lp(0, WRAP, 1, 0));
-            outer.addView(now, lp(FILL, WRAP, 0, 0));
-            outer.addView(cond, lp(FILL, WRAP, 0, line));
+            if (!clock) outer.addView(icon, lp(s, s, 0, 0));
+            outer.addView(clock ? nextLine : cond, lp(FILL, WRAP, 0, line));
+            outer.addView(clock ? zone : range, lp(FILL, WRAP, 0, line));
         } else {
             outer.setOrientation(LinearLayout.HORIZONTAL);
             outer.setGravity(Gravity.CENTER_VERTICAL);
-            outer.setPadding(U.dp(U.PAD), 0, U.dp(U.PAD), 0);
             LinearLayout left = group(LinearLayout.VERTICAL, Gravity.START), right = group(LinearLayout.VERTICAL, Gravity.END);
-            LinearLayout day = group(LinearLayout.HORIZONTAL, Gravity.CENTER_VERTICAL);
-            zone.setPadding(U.dp(10), 0, 0, 0);
-            day.addView(date, lp(WRAP, WRAP, 0, 0));
-            day.addView(zone, lp(WRAP, WRAP, 0, 0));
-            left.addView(time, lp(WRAP, WRAP, 0, 0));
-            left.addView(day, lp(WRAP, WRAP, 0, line));
-            left.addView(nextLine, lp(WRAP, WRAP, 0, line));
-            right.addView(now, lp(WRAP, WRAP, 0, 0));
-            right.addView(place, lp(WRAP, WRAP, 0, line));
-            right.addView(cond, lp(WRAP, WRAP, 0, line));
-            outer.addView(left, lp(0, WRAP, 1, 0));
-            outer.addView(right, lp(WRAP, WRAP, 0, 0));
+            left.addView(clock ? date : place, lp(WRAP, WRAP, 0, 0));
+            left.addView(clock ? time : temp, lp(WRAP, WRAP, 0, 0));
+            if (!clock) right.addView(icon, lp(s, s, 0, 0));
+            right.addView(clock ? nextLine : cond, lp(WRAP, WRAP, 0, line));
+            right.addView(clock ? zone : range, lp(WRAP, WRAP, 0, line));
+            boolean tall = sizedH > U.dp(130); // two rows: the halves sit in opposite corners instead of floating midway
+            if (tall) {
+                outer.setPadding(side, side, side, side);
+                left.setGravity(Gravity.START | Gravity.TOP);
+                right.setGravity(Gravity.END | Gravity.BOTTOM);
+            }
+            outer.addView(left, lp(0, tall ? FILL : WRAP, 1, 0));
+            outer.addView(right, lp(WRAP, tall ? FILL : WRAP, 0, 0));
+            nextLine.setMaxWidth(Math.round(sizedW * 0.5f));
         }
-        if (square) zone.setPadding(0, 0, 0, 0);
         showWeather();
     }
 
     /** iOS Weather colours: the sky follows the conditions and day / night. */
     void applyColors() {
+        if (clock) return;
         int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
         boolean night = hour < 6 || hour >= 19;
         int[] sky;
         int glyph = WeatherIcon.base(this.glyph); // partly cloudy, snow and fog share a sky with their base condition
         // deep enough that small white type stays easy to read on every one of them
-        if (glyph == Glyph.SUN) sky = new int[]{0xff1b5aa6, 0xff3a80c2};
-        else if (glyph == Glyph.MOON) sky = new int[]{0xff0d1534, 0xff2b3970};
-        else if (glyph == Glyph.RAIN) sky = night ? new int[]{0xff141c2b, 0xff2e3d54} : new int[]{0xff344a63, 0xff56708a};
-        else if (glyph == Glyph.FLASH) sky = new int[]{0xff1b1a2e, 0xff403b66};
-        else if (glyph == Glyph.CLOUD) sky = night ? new int[]{0xff182743, 0xff3d5580} : new int[]{0xff3b6596, 0xff64809f};
-        else sky = night ? new int[]{0xff0d1534, 0xff2b3970} : new int[]{0xff1b5aa6, 0xff3a80c2};
+        if (glyph == Glyph.SUN) sky = new int[]{0xff1a58a8, 0xff4186c8};
+        else if (glyph == Glyph.MOON) sky = new int[]{0xff0b1130, 0xff38437c};
+        else if (glyph == Glyph.RAIN) sky = night ? new int[]{0xff1b2740, 0xff465a7d} : new int[]{0xff35495f, 0xff5a728b};
+        else if (glyph == Glyph.FLASH) sky = new int[]{0xff17172a, 0xff423e68};
+        else if (glyph == Glyph.CLOUD) sky = night ? new int[]{0xff1a2645, 0xff4d6190} : new int[]{0xff3d6491, 0xff6c869f};
+        else sky = night ? new int[]{0xff0b1130, 0xff38437c} : new int[]{0xff1a58a8, 0xff4186c8};
         boolean anim = l.prefs.sp.getBoolean("wxAnimated", false);
         this.sky.set(glyph, night, sky, anim);
         WeatherIcon wi = this.glyph >= 0 ? new WeatherIcon(this.glyph) : null;
@@ -198,12 +209,11 @@ final class GlanceView extends HoldFrame {
         android.content.SharedPreferences sp = l.prefs.sp;
         Typeface face = "thin".equals(sp.getString("clockWeight", "bold")) ? THIN : U.MEDIUM;
         time.setTypeface(face);
-        temp.setTypeface(face);
         time.setText(DateFormat.format(h24 ? "H:mm" : "h:mm", now));
         time.setContentDescription(DateFormat.getTimeFormat(l).format(now));
         String next = nextEvent();
         boolean events = sp.getBoolean("clockEvents", true), longDate = sp.getBoolean("dateLong", false);
-        date.setText(DateFormat.format(longDate ? "EEEE, MMMM d" : "EEE, MMM d", now));
+        date.setText(DateFormat.format(longDate ? "EEEE, MMM d" : "EEE, MMM d", now));
         nextLine.setText(next.startsWith("Today ") ? next.substring(6) : next); // a time alone means today
         nextLine.setVisibility(events && !next.isEmpty() ? VISIBLE : GONE);
         zone.setVisibility(sp.getBoolean("clockZone2", true) ? VISIBLE : GONE);
@@ -224,10 +234,10 @@ final class GlanceView extends HoldFrame {
         return c.equals("Kolkata") ? "India" : c;
     }
 
-    /** text null hides the weather; askPermission shows a prompt to turn weather on. */
+    /** text null: no weather yet; askPermission shows a prompt to turn weather on. */
     void setWeather(String text, int g, boolean askPermission) {
         ask = askPermission;
-        temp.setText(text == null || ask ? "" : text);
+        temp.setText(ask ? "" : text == null ? "--" : text);
         glyph = text == null || ask ? -1 : g;
         temp.setContentDescription(text == null ? null : "Weather " + text);
         showWeather();
@@ -238,16 +248,17 @@ final class GlanceView extends HoldFrame {
 
     void setPlace(String p) { town = p == null ? "" : p; showWeather(); }
 
-    /** The town, and "Sunny  H:30°  L:13°" as "Sunny  30° / 13°". */
+    /** The town, then "Sunny  H:30°  L:13°" on two lines. */
     private void showWeather() {
         android.content.SharedPreferences sp = l.prefs.sp;
-        boolean known = temp.length() > 0;
-        temp.setVisibility(known ? VISIBLE : GONE);
-        place.setPadding(square && known ? U.dp(7) : 0, 0, 0, 0);
-        place.setText(town);
-        place.setVisibility(!ask && !town.isEmpty() && sp.getBoolean("wxTown", true) ? VISIBLE : GONE);
-        cond.setText(ask ? "Tap for weather" : detail.replaceAll("\\s*H:\\s*(\\S+)\\s*L:\\s*(\\S+)", "  $1 / $2").trim());
-        cond.setVisibility(ask || !detail.isEmpty() && sp.getBoolean("wxHiLo", true) ? VISIBLE : GONE);
+        place.setText(ask ? "Weather" : town.isEmpty() || !sp.getBoolean("wxTown", true) ? "My location" : town);
+        place.setVisibility(ask || sp.getBoolean("wxTown", true) ? VISIBLE : GONE);
+        int at = detail.indexOf("H:");
+        cond.setText(ask ? "Tap to turn on" : at < 0 ? detail : detail.substring(0, at).trim());
+        range.setText(ask || at < 0 ? "" : detail.substring(at).replaceAll("\\s+L:", " L:"));
+        boolean more = sp.getBoolean("wxHiLo", true);
+        cond.setVisibility(ask || more && cond.length() > 0 ? VISIBLE : GONE);
+        range.setVisibility(more && range.length() > 0 ? VISIBLE : GONE);
     }
 
     private String nextEvent() {

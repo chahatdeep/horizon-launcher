@@ -35,12 +35,12 @@ import java.util.Locale;
 /**
  * Now Playing on a card the color of the album cover. As a square: the cover, the title over the artist, and previous /
  * play / next. One row tall: the same in a line. Taller and wide: a seek bar with times and the output device too.
- * Shuffle and save sit beside the cover or the buttons when the player offers them. Every control talks to the
+ * Shuffle and save join on the tall card and in the Control menu. Every control talks to the
  * player's own media session.
  */
 final class NowPlayingCard extends HoldFrame implements Media.Listener {
     private final Launcher l;
-    private final ImageView art, shuffle, prev, play, next, save, outputIcon, appIcon;
+    private final ImageView art, shuffle, prev, play, next, save, outputIcon, appIcon, air;
     private final TextView output, title, artist, tL, tR;
     private final Seek seek;
     private final LinearLayout row, col, top, titleRow, times, controls;
@@ -65,7 +65,7 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         U.Pal p = l.pal;
         this.menu = menu;
         ink = menu ? p.fg : 0xffffffff;
-        ink2 = menu ? p.fg2 : 0xd9ffffff;
+        ink2 = menu ? p.fg2 : 0xb8ffffff;
         Sq.clip(this, U.dp(U.R_CARD));
         setBackground(menu ? U.round(U.alpha(p.fg, p.dark ? 0.06f : 0.05f), U.R_CARD) : plain());
 
@@ -113,6 +113,16 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         titleRow.addView(appIcon, ail);
         col.addView(titleRow, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
+        air = new ImageView(l);
+        air.setImageDrawable(new Icon(Icon.AIR, ink));
+        air.setPadding(U.dp(7), U.dp(7), U.dp(7), U.dp(7));
+        GradientDrawable disc = new GradientDrawable();
+        disc.setShape(GradientDrawable.OVAL);
+        disc.setColor(U.alpha(ink, 0.16f));
+        air.setBackground(disc);
+        air.setContentDescription("Choose where audio plays");
+        air.setOnClickListener(v -> openOutput());
+
         // seek bar with the times at its ends
         seek = new Seek();
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, U.dp(22));
@@ -130,9 +140,9 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         controls = new LinearLayout(l);
         controls.setGravity(Gravity.CENTER_VERTICAL);
         shuffle = button(new Icon(Icon.SHUFFLE, ink), "Shuffle", 0.27f);
-        prev = button(new Icon(Icon.PREV, ink), "Previous track", 0.24f);
+        prev = button(new Icon(Icon.PREV, ink), "Previous track", 0.2f);
         play = button(new Glyph(Glyph.PLAY, ink), "Play", 0.13f);
-        next = button(new Icon(Icon.NEXT, ink), "Next track", 0.24f);
+        next = button(new Icon(Icon.NEXT, ink), "Next track", 0.2f);
         save = button(new Icon(Icon.ADD, ink), "Save to your library", 0.27f);
         col.addView(controls, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
@@ -211,7 +221,7 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         if (to == mode) return;
         mode = to;
         final int WRAP = LinearLayout.LayoutParams.WRAP_CONTENT, FILL = LinearLayout.LayoutParams.MATCH_PARENT;
-        for (View v : new View[]{art, col, top, titleRow, title, artist, appIcon, seek, times, controls, shuffle, prev, play, next, save}) free(v);
+        for (View v : new View[]{art, col, top, titleRow, title, artist, appIcon, air, seek, times, controls, shuffle, prev, play, next, save}) free(v);
         row.removeAllViews();
         col.removeAllViews();
         titleRow.removeAllViews();
@@ -221,15 +231,15 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         if (to == SQUARE) {
             row.setOrientation(LinearLayout.VERTICAL);
             row.setGravity(Gravity.START);
-            LinearLayout head = new LinearLayout(l), extras = new LinearLayout(l);
+            LinearLayout head = new LinearLayout(l);
             head.addView(art, al);
-            FrameLayout beside = new FrameLayout(l); // the player's icon in the corner, shuffle and save level with the cover's foot
-            beside.addView(appIcon, new LayoutParams(U.dp(20), U.dp(20), Gravity.END | Gravity.TOP));
-            extras.addView(shuffle, new LinearLayout.LayoutParams(U.dp(32), U.dp(32)));
-            extras.addView(save, new LinearLayout.LayoutParams(U.dp(32), U.dp(32)));
-            extras.setTranslationX(U.dp(8)); // the symbols, not their touch areas, end at the margin
-            beside.setClipChildren(false);
-            beside.addView(extras, new LayoutParams(WRAP, WRAP, Gravity.END | Gravity.BOTTOM));
+            FrameLayout beside = new FrameLayout(l); // where audio plays, in the corner; the player's icon if that is off
+            if (l.prefs.sp.getBoolean("npOutput", true)) {
+                FrameLayout reach = new FrameLayout(l); // 44 across to hit, 30 to see
+                reach.addView(air, new LayoutParams(U.dp(30), U.dp(30), Gravity.END | Gravity.TOP));
+                reach.setOnClickListener(v -> openOutput());
+                beside.addView(reach, new LayoutParams(U.dp(44), U.dp(44), Gravity.END | Gravity.TOP));
+            } else beside.addView(appIcon, new LayoutParams(U.dp(20), U.dp(20), Gravity.END | Gravity.TOP));
             head.addView(beside, new LinearLayout.LayoutParams(0, FILL, 1));
             row.addView(head, new LinearLayout.LayoutParams(FILL, WRAP));
             row.addView(title, new LinearLayout.LayoutParams(FILL, WRAP));
@@ -273,18 +283,20 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         controls.setVisibility(shown); // nothing playing: just the two lines; a tap opens the player
         if (mode == SQUARE) {
             float k = U.clamp(Math.min(h / (float) U.dp(186), w / (float) U.dp(172)), 0.7f, 1.7f);
-            pad = U.dp(14);
-            side = Math.round(U.dp(74) * k);
-            b = Math.round(U.dp(42) * Math.min(k, 1.3f));
+            pad = U.dp(16);
+            Sq.clip(art, U.dp(U.R_CARD - 16)); // concentric with the card's corner
+            side = Math.round(U.dp(62) * k);
+            b = Math.round(U.dp(44) * Math.min(k, 1.3f));
             al.leftMargin = 0;
-            row.setPadding(pad, pad, pad, U.dp(5));
+            row.setPadding(pad, pad, pad, U.dp(7));
             title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, U.dp(15) * Math.min(k, 1.25f));
             artist.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, U.dp(13) * Math.min(k, 1.25f));
-            title.setPadding(U.dp(2), Math.round(U.dp(10) * k), 0, 0);
-            artist.setPadding(U.dp(2), U.dp(2), 0, 0);
+            title.setPadding(0, Math.round(U.dp(11) * k), 0, 0);
+            artist.setPadding(0, U.dp(2), 0, 0);
         } else {
             side = Math.max(U.dp(40), Math.min(h - pad * 2, Math.round(w * 0.32f)));
             al.leftMargin = pad;
+            Sq.clip(art, U.dp(U.R_CARD - U.PAD_ART));
             title.setPadding(0, 0, 0, 0);
             artist.setPadding(0, U.dp(3), 0, 0);
             title.setTextSize(16);
@@ -300,7 +312,8 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         al.width = al.height = side;
         if (blank) plate(side);
         for (View v : new View[]{shuffle, prev, play, next, save}) {
-            int s = mode == SQUARE && (v == shuffle || v == save) ? U.dp(32) : b;
+            if (v.getLayoutParams() == null) continue; // not on this shape of card
+            int s = b;
             v.getLayoutParams().width = v.getLayoutParams().height = s;
             int in = Math.round(s * (float) v.getTag());
             v.setPadding(in, in, in, in);
@@ -320,13 +333,13 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         artist.setVisibility(one || second == null || second.isEmpty() ? GONE : VISIBLE);
     }
 
-    private static Drawable plain() { return shade(0xff2c2c2f, 0xff1c1c1e); }
+    static Drawable plain() { return shade(0xff2c2c2f, 0xff1c1c1e); }
 
-    private static Drawable shade(int from, int to) { return new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{from, to}); }
+    private static Drawable shade(int from, int to) { return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{from, to}); }
 
     private int tintOf = -1;
 
-    /** The card takes its color from the cover: its upper left and lower right parts, dark enough for white type. */
+    /** The card takes its color from the cover: its strongest one, as a single deep tone. */
     private void tint(Bitmap a) {
         if (menu) return;
         int id = a == null ? 0 : a.getGenerationId();
@@ -337,35 +350,26 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
             Bitmap soft = a.getConfig() == Bitmap.Config.HARDWARE ? a.copy(Bitmap.Config.ARGB_8888, false) : a;
             final int N = 24, BINS = 12;
             Bitmap s = Bitmap.createScaledBitmap(soft, N, N, true);
-            float[][] bin = new float[BINS + 1][5]; // by hue, the last one for grays: red, green, blue, weight, place
+            float[][] bin = new float[BINS + 1][4]; // by hue, the last one for grays: red, green, blue, weight
             float[] hsv = new float[3];
             for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
                 int c = s.getPixel(x, y);
                 Color.colorToHSV(c, hsv);
                 float vivid = hsv[1] * hsv[1] * hsv[2], weight = vivid < 0.08f ? 0.03f : vivid;
-                float[] t = bin[vivid < 0.08f ? BINS : Math.min(BINS - 1, (int) (hsv[0] / 360f * BINS))];
-                t[0] += Color.red(c) * weight; t[1] += Color.green(c) * weight; t[2] += Color.blue(c) * weight; t[3] += weight; t[4] += (x + y) * weight;
+                float[] q = bin[vivid < 0.08f ? BINS : Math.min(BINS - 1, (int) (hsv[0] / 360f * BINS))];
+                q[0] += Color.red(c) * weight; q[1] += Color.green(c) * weight; q[2] += Color.blue(c) * weight; q[3] += weight;
             }
-            int first = 0, second = -1; // the two strongest colors that aren't neighbors (mixing them only makes mud)
+            int first = 0;
             for (int k = 1; k <= BINS; k++) if (bin[k][3] > bin[first][3]) first = k;
-            for (int k = 0; k < BINS; k++) {
-                int apart = Math.abs(k - first);
-                if (first < BINS && Math.min(apart, BINS - apart) < 2) continue;
-                if (k != first && bin[k][3] > bin[first][3] * 0.06f && (second < 0 || bin[k][3] > bin[second][3])) second = k;
-            }
-            int[] out = new int[2];
-            for (int k = 0; k < 2; k++) {
-                float[] t = bin[k == 1 && second >= 0 ? second : first];
-                Color.colorToHSV(Color.rgb(Math.round(t[0] / t[3]), Math.round(t[1] / t[3]), Math.round(t[2] / t[3])), hsv);
-                hsv[1] = Math.min(0.68f, hsv[1] * 1.15f);
-                if (hsv[0] > 34 && hsv[0] < 72) hsv[0] = 34; // a dark yellow is olive: amber keeps the cover's warmth
-                hsv[2] = Math.max(0.24f, hsv[2]);
-                while (Color.luminance(Color.HSVToColor(hsv)) > 0.12f) hsv[2] *= 0.95f;
-                if (k == 1 && second < 0) hsv[2] *= 0.68f; // one color: it deepens across the card
-                out[k] = Color.HSVToColor(hsv);
-            }
-            if (second >= 0 && bin[second][4] / bin[second][3] < bin[first][4] / bin[first][3]) { int o = out[0]; out[0] = out[1]; out[1] = o; }
-            setBackground(shade(out[0], out[1]));
+            float[] t = bin[first];
+            Color.colorToHSV(Color.rgb(Math.round(t[0] / t[3]), Math.round(t[1] / t[3]), Math.round(t[2] / t[3])), hsv);
+            boolean olive = hsv[0] > 38 && hsv[0] < 105; // dark yellow and yellow-green look muddy: quieter and deeper
+            hsv[1] = Math.min(olive ? 0.34f : 0.62f, hsv[1]);
+            hsv[2] = Math.max(0.3f, hsv[2]);
+            while (Color.luminance(Color.HSVToColor(hsv)) > (olive ? 0.06f : 0.11f)) hsv[2] *= 0.95f;
+            int light = Color.HSVToColor(hsv);
+            hsv[2] *= 0.62f;
+            setBackground(shade(light, Color.HSVToColor(hsv)));
         } catch (RuntimeException e) { setBackground(plain()); }
     }
 
@@ -617,7 +621,7 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
 
     /** Line icons the stock glyph set doesn't have: shuffle, output device, add and saved. */
     private static final class Icon extends Drawable {
-        static final int SHUFFLE = 0, OUTPUT = 1, ADD = 2, SAVED = 3, PREV = 4, NEXT = 5;
+        static final int SHUFFLE = 0, OUTPUT = 1, ADD = 2, SAVED = 3, PREV = 4, NEXT = 5, AIR = 6;
         private final int kind;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
@@ -649,14 +653,17 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
                     break;
                 case PREV:
                 case NEXT: {
-                    // a filled triangle against a bar: skip to start / skip to end
+                    // two filled arrows, nose to tail, with softened corners
                     boolean fwd = kind == NEXT;
-                    p.setStyle(Paint.Style.FILL);
-                    float bx = fwd ? x + s * 0.74f : x + s * 0.18f;
-                    c.drawRoundRect(bx, y + s * 0.2f, bx + s * 0.09f, y + s * 0.8f, s * 0.04f, s * 0.04f, p);
-                    if (fwd) { path.moveTo(x + s * 0.2f, y + s * 0.2f); path.lineTo(x + s * 0.68f, y + s * 0.5f); path.lineTo(x + s * 0.2f, y + s * 0.8f); }
-                    else { path.moveTo(x + s * 0.8f, y + s * 0.2f); path.lineTo(x + s * 0.32f, y + s * 0.5f); path.lineTo(x + s * 0.8f, y + s * 0.8f); }
-                    path.close();
+                    p.setStyle(Paint.Style.FILL_AND_STROKE);
+                    p.setStrokeWidth(s * 0.07f);
+                    for (int k = 0; k < 2; k++) {
+                        float a = 0.08f + k * 0.42f, tail = fwd ? a : 1f - a, nose = fwd ? a + 0.36f : 1f - a - 0.36f;
+                        path.moveTo(x + s * tail, y + s * 0.25f);
+                        path.lineTo(x + s * nose, y + s * 0.5f);
+                        path.lineTo(x + s * tail, y + s * 0.75f);
+                        path.close();
+                    }
                     c.drawPath(path, p);
                     p.setStyle(Paint.Style.STROKE);
                     break;
@@ -665,6 +672,13 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
                     c.drawCircle(x + s * 0.5f, y + s * 0.5f, s * 0.4f, p);
                     p.setStyle(Paint.Style.FILL);
                     path.moveTo(x + s * 0.42f, y + s * 0.34f); path.lineTo(x + s * 0.66f, y + s * 0.5f); path.lineTo(x + s * 0.42f, y + s * 0.66f); path.close();
+                    c.drawPath(path, p);
+                    p.setStyle(Paint.Style.STROKE);
+                    break;
+                case AIR: // rings with an arrowhead: send the sound somewhere
+                    for (float r : new float[]{0.44f, 0.25f}) c.drawArc(x + s * (0.5f - r), y + s * (0.46f - r), x + s * (0.5f + r), y + s * (0.46f + r), 140, 260, false, p);
+                    p.setStyle(Paint.Style.FILL_AND_STROKE);
+                    path.moveTo(x + s * 0.5f, y + s * 0.6f); path.lineTo(x + s * 0.72f, y + s * 0.88f); path.lineTo(x + s * 0.28f, y + s * 0.88f); path.close();
                     c.drawPath(path, p);
                     p.setStyle(Paint.Style.STROKE);
                     break;
