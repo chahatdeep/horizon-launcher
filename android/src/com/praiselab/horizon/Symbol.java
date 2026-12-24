@@ -12,7 +12,7 @@ import android.graphics.drawable.Drawable;
 final class Symbol extends Drawable {
     static final int AIRPLANE = 0, WIFI = 1, BLUETOOTH = 2, CELLULAR = 3, HOTSPOT = 4, LOCATION = 5, MOON = 6, SUN = 7, SPEAKER = 8,
             FLASHLIGHT = 9, TIMER = 10, CALCULATOR = 11, CAMERA = 12, LOCK = 13, MIRROR = 14, BELL = 15, DARK = 16, PHOTO = 17,
-            GRID = 18, GEAR = 19, ALARM = 20, SILENT = 21, BATTERY = 22, PLUS = 23, MINUS = 24, AUTO = 25;
+            GRID = 18, GEAR = 19, ALARM = 20, SILENT = 21, BATTERY = 22, PLUS = 23, MINUS = 24, AUTO = 25, VPN = 26, SAVER = 27, NOTE = 28, CLOSE = 29, PALETTE = 30, STACK = 31, HOUSE = 32, CLOUD = 33, SUNCLOUD = 34, TOUCH = 35, APPS = 36;
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path solid = new Path(), open = new Path(); // built once: these icons move with every frame of the panel
@@ -34,6 +34,13 @@ final class Symbol extends Drawable {
     private void add(Path p) { solid.op(p, Path.Op.UNION); }
     private void stroke(float... xy) { open.moveTo(xy[0], xy[1]); for (int i = 2; i < xy.length; i += 2) open.lineTo(xy[i], xy[i + 1]); }
     private void arc(float x, float y, float r, float from, float sweep) { open.addArc(new RectF(x - r, y - r, x + r, y + r), from, sweep); }
+
+    private static Path cloud(float x, float y, float s) {
+        Path p = box(x, y + 5.6f * s, x + 17 * s, y + 13 * s, 3.7f * s);
+        p.op(disc(x + 7 * s, y + 5.4f * s, 5.2f * s), Path.Op.UNION);
+        p.op(disc(x + 12.4f * s, y + 7.2f * s, 3.7f * s), Path.Op.UNION);
+        return p;
+    }
 
     /** Rounds the corners of a sharp shape. */
     private void soft(float w) { fill.setStyle(Paint.Style.FILL_AND_STROKE); fill.setStrokeWidth(w); fill.setStrokeJoin(Paint.Join.ROUND); }
@@ -156,9 +163,10 @@ final class Symbol extends Drawable {
                 break;
             case LOCK: // the screen's rotation
                 line.setStrokeWidth(1.8f);
-                arc(12, 12, 9.2f, -62, 316);
-                stroke(12.6f, 0.9f, 9.4f, 3.1f, 12.2f, 5.6f);
+                arc(12, 12, 9.2f, -28, 290);
                 solid.set(box(8.3f, 11.2f, 15.7f, 16.6f, 1.4f));
+                add(poly(11.2f, -0.6f, 16.6f, 2.8f, 11.2f, 6.2f)); // the arrow at the ring's end
+
                 Path hoop = box(9.4f, 6.8f, 14.6f, 14, 2.6f);
                 hoop.op(box(10.9f, 8.3f, 13.1f, 14, 1.1f), Path.Op.DIFFERENCE);
                 add(hoop);
@@ -226,6 +234,67 @@ final class Symbol extends Drawable {
             case MINUS:
                 line.setStrokeWidth(3f);
                 stroke(6, 12, 18, 12);
+                break;
+            case VPN: // a key
+                solid.set(disc(7.4f, 12, 5.4f));
+                add(box(10, 10.4f, 22, 13.6f, 1));
+                add(box(18.6f, 11, 21.4f, 17.2f, 0.9f));
+                add(box(14.4f, 11, 17, 16.2f, 0.9f));
+                cut(disc(7.4f, 12, 2.1f));
+                break;
+            case SAVER:
+                line.setStrokeWidth(2.4f);
+                arc(12, 12, 8.8f, -60, 300);
+                stroke(12, 8.4f, 12, 15.6f); stroke(8.4f, 12, 15.6f, 12);
+                break;
+            case NOTE:
+                line.setStrokeWidth(2.2f);
+                solid.set(disc(7, 17.8f, 3)); add(disc(17.4f, 15.6f, 3));
+                stroke(8.9f, 17.6f, 8.9f, 6.2f, 19.3f, 4, 19.3f, 15.4f);
+                break;
+            case CLOSE:
+                line.setStrokeWidth(2.4f);
+                stroke(6.4f, 6.4f, 17.6f, 17.6f); stroke(17.6f, 6.4f, 6.4f, 17.6f);
+                break;
+            case PALETTE:
+                solid.set(disc(12, 12, 9.6f));
+                cut(disc(16.6f, 17.6f, 3.4f));
+                cut(box(16.6f, 14.2f, 24, 21, 1));
+                cut(disc(6.9f, 12.6f, 1.6f)); cut(disc(9.2f, 7.6f, 1.6f)); cut(disc(14.4f, 6.8f, 1.6f)); cut(disc(17.8f, 10.8f, 1.5f));
+                break;
+            case STACK:
+                solid.set(box(3, 9.6f, 21, 21.4f, 3.2f));
+                line.setStrokeWidth(1.9f);
+                stroke(5.2f, 6.6f, 18.8f, 6.6f); stroke(7.4f, 3.2f, 16.6f, 3.2f);
+                break;
+            case HOUSE:
+                solid.set(poly(12, 3.4f, 21, 11.4f, 18.6f, 11.4f, 18.6f, 20, 5.4f, 20, 5.4f, 11.4f, 3, 11.4f));
+                cut(box(9.9f, 14, 14.1f, 22, 1));
+                soft(1.1f);
+                break;
+            case CLOUD:
+                solid.set(cloud(2, 4.4f, 1.18f));
+                cut(poly(12, 8.6f, 15.4f, 12.4f, 13, 12.4f, 13, 16.6f, 11, 16.6f, 11, 12.4f, 8.6f, 12.4f));
+                break;
+            case SUNCLOUD:
+                line.setStrokeWidth(1.8f);
+                solid.set(disc(15, 9, 4.2f));
+                for (int k = 0; k < 5; k++) {
+                    double t = Math.PI * (-1 + k * 0.29);
+                    stroke(15 + 6.4f * (float) Math.cos(t), 9 + 6.4f * (float) Math.sin(t), 15 + 7.6f * (float) Math.cos(t), 9 + 7.6f * (float) Math.sin(t));
+                }
+                cut(cloud(0.9f, 7.9f, 1.02f));
+                add(cloud(2, 9, 0.9f));
+                break;
+            case TOUCH: // a fingertip and the ring it makes
+                line.setStrokeWidth(1.8f);
+                arc(10.6f, 7.4f, 5.4f, 150, 240);
+                solid.set(box(8.9f, 5.8f, 12.3f, 17, 1.7f));
+                add(box(8.9f, 11.6f, 19, 21.8f, 4));
+                add(poly(9.4f, 21, 5, 15.4f, 6.8f, 13.8f, 10, 16.4f));
+                break;
+            case APPS:
+                for (int k = 0; k < 4; k++) add(disc(k % 2 == 0 ? 7.2f : 16.8f, k < 2 ? 7.2f : 16.8f, 3.9f));
                 break;
             case AUTO:
                 solid.set(disc(12, 12, 4.7f));

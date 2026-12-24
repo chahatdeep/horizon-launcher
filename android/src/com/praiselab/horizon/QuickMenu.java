@@ -21,6 +21,9 @@ import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.location.LocationManager;
 import android.media.AudioManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
@@ -61,7 +64,6 @@ import java.util.concurrent.Executors;
 final class QuickMenu extends FrameLayout {
     private static final int GLASS = 0x33ffffff, OFF = 0x2effffff, ON = 0xf5ffffff, INK = 0xffffffff, INK2 = 0xb3ffffff,
             BLUE = 0xff0a84ff, GREEN = 0xff30d158, ORANGE = 0xffff9f0a, INDIGO = 0xff5e5ce6, RED = 0xffff453a, YELLOW = 0xffffcc00;
-    static final String PREF = "ccControls", USUAL = "flash,timer,calc,camera,bell,dark,wallpaper,widgets";
 
     private static boolean torchOn;
     private static String torchId;
@@ -75,7 +77,8 @@ final class QuickMenu extends FrameLayout {
     private final CameraManager cams;
     private final AudioManager audio;
     private final int slop;
-    private final List<Runnable> states = new ArrayList<>(); // each control reads its state again
+    private List<Runnable> states = new ArrayList<>(); // each control reads its state again; a slot being filled puts its own list here
+    private final List<Slot> slots = new ArrayList<>();
     private final CameraManager.TorchCallback torchCb = new CameraManager.TorchCallback() {
         @Override public void onTorchModeChanged(String id, boolean on) {
             if (id.equals(torchId)) { torchOn = on; post(QuickMenu.this::sync); }
@@ -110,6 +113,8 @@ final class QuickMenu extends FrameLayout {
         grid = new FrameLayout(l);
         grid.setClipChildren(false);
         grid.setOnClickListener(v -> tapOutside()); // the space between the modules
+        hold(grid, () -> edit(true));
+        hold(this, () -> edit(true));
         scroll.addView(grid);
         addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         build();
@@ -242,7 +247,20 @@ final class QuickMenu extends FrameLayout {
         return super.onTouchEvent(e);
     }
 
-    private void tapOutside() { if (!dragged && !back()) // a drag that ends on empty space is not a tap
+    /** While you edit: the control whose minus (or corner) a tap beside it was meant for. */
+    private boolean nearSlot() {
+        int[] g = new int[2];
+        grid.getLocationOnScreen(g);
+        for (Slot x : slots) {
+            LayoutParams p = (LayoutParams) x.getLayoutParams();
+            float px = rawX - g[0] - p.leftMargin, py = rawY - g[1] - p.topMargin;
+            if (Math.hypot(px - cell * 0.13f, py - cell * 0.13f) < cell * 0.34f) { remove(x); return true; }
+            if (Math.hypot(px - p.width + cell * 0.15f, py - p.height + cell * 0.15f) < cell * 0.34f) return true;
+        }
+        return false;
+    }
+
+    private void tapOutside() { if (!dragged && !(editing && over == null && nearSlot()) && !back()) // a drag that ends on empty space is not a tap
              l.closeQuickMenu(); }
 
     /** Back closes what is open inside the panel first. */
@@ -317,15 +335,17 @@ final class QuickMenu extends FrameLayout {
         return lp;
     }
 
-    private void place(View v, int col, int row, int w, int h) { grid.addView(v, spot(col, row, w, h)); }
-
     private interface State { boolean on(); }
 
+    private boolean stale;
+
     void build() {
-        shrinkNow();
+        if (over != null) { stale = true; sync(); return; } // Dark Mode tapped under the large slider: that stays open, the rest follows after it
+        stale = false;
         endWiggle();
         grid.removeAllViews();
         states.clear();
+        slots.clear();
         android.util.DisplayMetrics dm = l.getResources().getDisplayMetrics();
         // the whole width of a phone, whatever its display size setting; on a wide screen, what its height has room for
         int width = Math.round(Math.min(dm.widthPixels * 0.87f, dm.heightPixels * 0.5f));
@@ -342,29 +362,17 @@ final class QuickMenu extends FrameLayout {
         ImageView gear = corner(Symbol.GEAR, "Horizon settings", () -> open(new Intent(l, SettingsActivity.class)));
         grid.addView(gear, new LayoutParams(dp(44), dp(44), Gravity.END | Gravity.TOP));
 
-        place(connections(), 0, 0, 2, 2);
-
-        NowPlayingCard media = new NowPlayingCard(l, true);
-        media.setBackground(new Module(GLASS, radius()));
-        Sq.clip(media, Math.round(radius()));
-        media.setOnLongClickListener(v -> {
-            NowPlayingCard big = new NowPlayingCard(l, true);
-            big.setBackground(new Module(GLASS, radius()));
-            Sq.clip(big, Math.round(radius()));
-            expand(media, big, span(4), dp(196));
-            return true;
-        });
-        place(media, 2, 0, 2, 2);
-
-        place(button(Symbol.LOCK, "Rotation lock", RED, this::locked, this::lock), 0, 2, 1, 1);
-        place(button(Symbol.MIRROR, "Screen mirroring", 0, null, this::mirror), 1, 2, 1, 1);
-        place(focus(), 0, 3, 2, 1);
-        Tall light = new Tall(Tall.LIGHT, false), sound = new Tall(Tall.SOUND, false);
-        place(light, 2, 2, 1, 2);
-        place(sound, 3, 2, 1, 2);
-
-        controls();
-        base = states.size();
+        for (String one : l.prefs.sp.getString(PREF, before()).split(";")) {
+            String[] p = one.split(",");
+            if (p.length != 3 || !can(p[0]) || slot(p[0]) != null) continue;
+            int[] size = sizes(p[0])[0];
+            try { for (int[] z : sizes(p[0])) if (z[0] == Integer.parseInt(p[1]) && z[1] == Integer.parseInt(p[2])) size = z; } catch (NumberFormatException ignored) { }
+            slots.add(new Slot(p[0], size[0], size[1]));
+        }
+        pack();
+        for (Slot x : slots) grid.addView(x);
+        pills();
+        if (editing) wiggle();
         sync();
         apply(at);
     }
@@ -377,7 +385,10 @@ final class QuickMenu extends FrameLayout {
     }
 
     /** Every control shows what the phone says now. */
-    private void sync() { for (Runnable r : new ArrayList<>(states)) r.run(); }
+    private void sync() {
+        for (Slot x : slots) for (Runnable r : x.own) r.run();
+        for (Runnable r : new ArrayList<>(states)) r.run();
+    }
 
     private ImageView icon(int symbol, int color, int pad) {
         ImageView v = new ImageView(l);
@@ -400,24 +411,29 @@ final class QuickMenu extends FrameLayout {
     }
 
     /** Airplane mode, Bluetooth and Wi-Fi, and a group of the smaller ones. Holding it lists them all by name. */
-    private View connections() {
+    private View connections(int w) {
         FrameLayout net = new FrameLayout(l);
         net.setBackground(new Module(GLASS, radius()));
         int in = dp(13), between = dp(11), side = (span(2) - in * 2 - between) / 2;
-        for (int i = 0; i < 3; i++) {
+        int apart = w == 4 ? (span(4) - in * 2 - side) / 3 : side + between, across = w == 4 ? 4 : 2;
+        for (int i = 0; i < (w == 4 ? LINKS : 3); i++) { // wide: all of them, large
             Link n = link(i);
             ImageView v = icon(n.symbol, INK, Math.round(side * 0.25f));
             state(v, n);
             press(v, n.tap);
             hold(v, () -> openLinks(net));
             LayoutParams lp = new LayoutParams(side, side);
-            lp.leftMargin = in + (i % 2) * (side + between);
-            lp.topMargin = in + (i / 2) * (side + between);
+            lp.leftMargin = in + (i % across) * apart;
+            lp.topMargin = in + (i / across) * (side + between);
             net.addView(v, lp);
         }
+        net.setContentDescription("Connections");
+        press(net, () -> openLinks(net));
+        hold(net, () -> openLinks(net));
+        if (w == 4) return net;
         FrameLayout few = new FrameLayout(l);
         int small = Math.round(side * 0.44f), rest = side - small * 2;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 4; i++) {
             Link n = link(3 + i);
             ImageView v = icon(n.symbol, INK, Math.round(small * 0.22f));
             state(v, n);
@@ -431,15 +447,24 @@ final class QuickMenu extends FrameLayout {
         LayoutParams lp = new LayoutParams(side, side);
         lp.leftMargin = lp.topMargin = in + side + between;
         net.addView(few, lp);
-        net.setContentDescription("Connections");
-        press(net, () -> openLinks(net));
-        hold(net, () -> openLinks(net));
+        hold(few, () -> openLinks(net));
         return net;
     }
 
     private static final class Link {
         final int symbol, color; final String name; final State state; final Runnable tap;
         Link(int symbol, String name, int color, State state, Runnable tap) { this.symbol = symbol; this.name = name; this.color = color; this.state = state; this.tap = tap; }
+    }
+
+    private static final int LINKS = 8;
+
+    private boolean vpn() {
+        ConnectivityManager m = l.getSystemService(ConnectivityManager.class);
+        for (Network n : m.getAllNetworks()) {
+            NetworkCapabilities c = m.getNetworkCapabilities(n);
+            if (c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
+        }
+        return false;
     }
 
     private Link link(int i) {
@@ -450,6 +475,8 @@ final class QuickMenu extends FrameLayout {
             case 2: return new Link(Symbol.WIFI, "Wi-Fi", BLUE, () -> { WifiManager w = l.getApplicationContext().getSystemService(WifiManager.class); return w != null && w.isWifiEnabled(); }, () -> open(new Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)));
             case 3: return new Link(Symbol.CELLULAR, "Cellular Data", GREEN, () -> { TelephonyManager t = l.getSystemService(TelephonyManager.class); return t != null && t.isDataEnabled(); }, () -> open(new Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)));
             case 4: return new Link(Symbol.LOCATION, "Location", BLUE, () -> { LocationManager m = l.getSystemService(LocationManager.class); return m != null && m.isLocationEnabled(); }, () -> open(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)));
+            case 6: return new Link(Symbol.VPN, "VPN", BLUE, this::vpn, () -> open(new Intent(Settings.ACTION_VPN_SETTINGS)));
+            case 7: return new Link(Symbol.SAVER, "Data Saver", ORANGE, () -> l.getSystemService(ConnectivityManager.class).getRestrictBackgroundStatus() != ConnectivityManager.RESTRICT_BACKGROUND_STATUS_DISABLED, () -> { Intent i1 = new Intent("android.settings.DATA_SAVER_SETTINGS"); open(i1.resolveActivity(l.getPackageManager()) != null ? i1 : new Intent(Settings.ACTION_WIRELESS_SETTINGS)); });
             default: return new Link(Symbol.HOTSPOT, "Hotspot", GREEN, null, () -> open(new Intent("android.settings.TETHER_SETTINGS")));
         }
     }
@@ -468,8 +495,8 @@ final class QuickMenu extends FrameLayout {
         FrameLayout f = new FrameLayout(l);
         f.setBackground(new Module(GLASS, radius()));
         f.setClickable(true);
-        int in = dp(24), side = dp(62), w = span(4), colW = (w - in * 2) / 2, rowH = dp(124);
-        for (int i = 0; i < 6; i++) {
+        int in = dp(24), side = dp(62), w = span(4), colW = (w - in * 2) / 2, rowH = dp(118);
+        for (int i = 0; i < LINKS; i++) {
             Link n = link(i);
             LinearLayout c = new LinearLayout(l);
             c.setOrientation(LinearLayout.VERTICAL);
@@ -489,27 +516,73 @@ final class QuickMenu extends FrameLayout {
             lp.topMargin = in + (i / 2) * rowH;
             f.addView(c, lp);
         }
-        expand(from, f, w, in * 2 + rowH * 3 - dp(10));
+        expand(from, f, w, in * 2 + rowH * (LINKS / 2) - dp(10));
         sync();
     }
 
-    /** A round button of one cell; a switch turns white with a colored symbol while on. */
-    private View button(int symbol, String name, int color, State state, Runnable tap) {
-        ImageView v = icon(symbol, INK, Math.round(cell * 0.28f));
-        v.setBackground(new Module(GLASS, cell / 2f));
-        v.setContentDescription(name);
-        if (state != null) states.add(new Runnable() {
+    private interface Art { Drawable in(int color); }
+
+    /** One control's face: only its symbol on one cell; with its name, and what it is set to, where there is room. */
+    private final class Face extends FrameLayout {
+        final ImageView i = new ImageView(l);
+        final int w;
+        TextView name, line;
+
+        Face(int w, int h) {
+            super(l);
+            this.w = w;
+            int pad = dp(11), side = w == 1 ? cell : cell - pad * 2, in = Math.round(side * (w == 1 ? 0.28f : 0.25f));
+            i.setPadding(in, in, in, in);
+            LayoutParams il = new LayoutParams(side, side);
+            if (w > 1) il.leftMargin = il.topMargin = h > 1 ? dp(14) : pad;
+            addView(i, il);
+            if (w == 1) return;
+            LinearLayout words = new LinearLayout(l);
+            words.setOrientation(LinearLayout.VERTICAL);
+            name = text(h > 1 ? 16 : 14.5f, INK, U.MEDIUM);
+            name.setMaxLines(2);
+            line = text(13, INK2, U.REGULAR);
+            line.setSingleLine(true);
+            words.addView(name);
+            words.addView(line);
+            LayoutParams wl = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, h > 1 ? Gravity.BOTTOM : Gravity.CENTER_VERTICAL);
+            wl.leftMargin = h > 1 ? dp(20) : pad + side + dp(10);
+            wl.rightMargin = dp(12);
+            if (h > 1) wl.bottomMargin = dp(18);
+            addView(words, wl);
+        }
+
+        /** set: "On", "Off", or empty for a control that only opens something. */
+        void show(Art art, String title, String set, boolean on, int color) {
+            setBackground(new Module(on ? ON : GLASS, cell / 2f));
+            setContentDescription(title + (set.isEmpty() ? "" : ", " + set.toLowerCase(java.util.Locale.US)));
+            i.setImageDrawable(art.in(w == 1 && on ? color : INK));
+            if (w == 1) return;
+            i.setBackground(disc(on ? color : OFF));
+            name.setText(title);
+            name.setTextColor(on ? 0xff1c1c1e : INK);
+            line.setText(set);
+            line.setTextColor(on ? 0x991c1c1e : INK2);
+            line.setVisibility(set.isEmpty() ? GONE : VISIBLE);
+        }
+    }
+
+    /** A switch turns white with a colored symbol while on. */
+    private View button(Slot at, int symbol, String name, int color, State state, Runnable tap) {
+        Face v = at == null ? new Face(1, 1) : new Face(at.w, at.h); // null: under a large slider
+        Art art = c -> new Symbol(symbol, c);
+        if (state == null) v.show(art, name, "", false, 0);
+        else states.add(new Runnable() {
             int was = -1;
             @Override public void run() {
                 boolean on = ask(state);
                 if (was == (on ? 1 : 0)) return;
                 was = on ? 1 : 0;
-                v.setImageDrawable(new Symbol(symbol, on ? color : INK));
-                v.setBackground(new Module(on ? ON : GLASS, cell / 2f));
-                v.setContentDescription(name + (on ? ", on" : ", off"));
+                v.show(art, name, on ? "On" : "Off", on, color);
             }
         });
         press(v, tap);
+        hold(v, () -> edit(true)); // nothing larger to open: arrange the controls, as when you hold an app on Home
         return v;
     }
 
@@ -526,8 +599,8 @@ final class QuickMenu extends FrameLayout {
     }
 
     private void mirror() {
-        Intent smart = new Intent("com.samsung.wfd.LAUNCH_WFD_PICKER_DLG"); // a Samsung's Smart View; others have Android's cast page
-        open(smart.resolveActivity(l.getPackageManager()) != null ? smart : new Intent(Settings.ACTION_CAST_SETTINGS));
+        Intent smart = new Intent(Intent.ACTION_VIEW, Uri.parse("applink://com.samsung.android.smartmirroring/launchActivity")).setPackage("com.samsung.android.smartmirroring");
+        open(smart.resolveActivity(l.getPackageManager()) != null ? smart : new Intent(Settings.ACTION_CAST_SETTINGS)); // Samsung's Smart View, or Android's cast page
     }
 
     private void askWrite(String what) {
@@ -542,38 +615,24 @@ final class QuickMenu extends FrameLayout {
     private Drawable focusIcon(int i, int color) { return i <= 0 ? new Symbol(Symbol.MOON, color) : new Glyph(symbolOf(i), color); }
 
     /** The symbol turns the last mode on and off, the name opens the list. */
-    private View focus() {
-        LinearLayout v = new LinearLayout(l);
-        v.setGravity(Gravity.CENTER_VERTICAL);
-        int pad = dp(11), side = cell - pad * 2;
-        ImageView i = new ImageView(l);
-        int in = Math.round(side * 0.24f);
-        i.setPadding(in, in, in, in);
-        v.setPadding(pad, 0, pad, 0);
-        v.addView(i, new LinearLayout.LayoutParams(side, side));
-        TextView t = text(15, INK, U.MEDIUM);
-        t.setMaxLines(2);
-        t.setPadding(dp(10), 0, 0, 0);
-        v.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+    private View focus(Slot at) {
+        Face v = new Face(at.w, at.h);
         states.add(() -> {
             String id = Focus.on(l);
             boolean on = !id.isEmpty() || Focus.silent(l);
             int n = Math.max(0, Focus.index(id));
-            i.setImageDrawable(focusIcon(n, INK));
-            i.setBackground(disc(on ? INDIGO : OFF));
-            t.setText(on ? Focus.NAMES[n] : "Focus");
-            t.setTextColor(on ? 0xff1c1c1e : INK);
-            v.setBackground(new Module(on ? ON : GLASS, cell / 2f));
-            v.setContentDescription(on ? Focus.NAMES[n] + ", on" : "Focus, off");
+            v.show(c -> focusIcon(n, c), on ? Focus.NAMES[n] : "Focus", at.h > 1 ? on ? "On" : "Off" : "", on, INDIGO);
         });
-        press(i, () -> {
+        Runnable flip = () -> {
             String id = Focus.on(l);
             if (!id.isEmpty() || Focus.silent(l)) endFocus(); else startFocus(l.prefs.sp.getString("ccFocus", "dnd"));
-        });
-        i.setContentDescription("Turn Focus on or off");
-        press(v, () -> openFocus(v));
+        };
+        press(v, at.w == 1 ? flip : () -> openFocus(v));
         hold(v, () -> openFocus(v));
-        hold(i, () -> openFocus(v));
+        if (at.w == 1) return v;
+        v.i.setContentDescription("Turn Focus on or off");
+        press(v.i, flip);
+        hold(v.i, () -> openFocus(v));
         return v;
     }
 
@@ -650,22 +709,272 @@ final class QuickMenu extends FrameLayout {
 
     // ---------- your own controls ----------
 
-    private static final String[] KEYS = {"flash", "timer", "calc", "camera", "bell", "dark", "wallpaper", "widgets", "alarm", "silent", "battery", "light"};
-    private final List<View> own = new ArrayList<>();
+    static final String PREF = "ccGrid"; // "key,width,height;..." in the order they fill the grid
+    private static final String[] KEYS = {"net", "media", "lock", "mirror", "bright", "sound", "focus", "flash", "timer", "calc", "camera", "bell", "dark", "wallpaper", "widgets", "alarm", "silent", "battery", "light"};
+    private static final String FIXED = "net,2,2;media,2,2;lock,1,1;mirror,1,1;bright,1,2;sound,1,2;focus,2,1",
+            USUAL = "flash,timer,calc,camera,bell,dark,wallpaper,widgets";
     private boolean editing;
-    private View adder;
+    private View adder, reset;
 
-    private List<String> chosen() {
-        List<String> out = new ArrayList<>();
-        for (String s : l.prefs.sp.getString(PREF, USUAL).split(","))
-            if (Arrays.asList(KEYS).contains(s) && !out.contains(s) && !("flash".equals(s) && torchId == null)) out.add(s);
-        return out;
+    /** The grid of someone who has not arranged it: the usual one, with the controls chosen in Horizon 2.6. */
+    private String before() {
+        StringBuilder b = new StringBuilder(FIXED);
+        for (String s : l.prefs.sp.getString("ccControls", USUAL).split(",")) b.append(';').append(s).append(",1,1");
+        return b.toString();
     }
 
-    private void choose(List<String> keys) { l.prefs.sp.edit().putString(PREF, String.join(",", keys)).apply(); }
+    private static boolean can(String key) { return Arrays.asList(KEYS).contains(key) && !("flash".equals(key) && torchId == null); }
+
+    private Slot slot(String key) { for (Slot x : slots) if (x.key.equals(key)) return x; return null; }
+
+    /** Width and height in cells; the first is the one it starts with. */
+    private static int[][] sizes(String key) {
+        switch (key) {
+            case "net": return new int[][]{{2, 2}, {4, 2}};
+            case "media": return new int[][]{{2, 2}, {4, 2}, {4, 1}};
+            case "bright": case "sound": return new int[][]{{1, 2}, {1, 3}, {2, 2}};
+            case "focus": return new int[][]{{2, 1}, {1, 1}, {2, 2}};
+            default: return new int[][]{{1, 1}, {2, 1}, {2, 2}};
+        }
+    }
+
+    private void save() {
+        StringBuilder b = new StringBuilder();
+        for (Slot x : slots) b.append(b.length() == 0 ? "" : ";").append(x.key).append(',').append(x.w).append(',').append(x.h);
+        l.prefs.sp.edit().putString(PREF, b.toString()).apply();
+    }
+
+    private int rows;
+
+    /** Each control takes the first free place it fits, in order. */
+    private void pack() {
+        List<boolean[]> used = new ArrayList<>();
+        rows = 0;
+        for (Slot x : slots) {
+            place:
+            for (int r = 0; ; r++) {
+                while (used.size() < r + x.h) used.add(new boolean[4]);
+                for (int c = 0; c + x.w <= 4; c++) {
+                    boolean free = true;
+                    for (int i = r; i < r + x.h; i++) for (int j = c; j < c + x.w; j++) free &= !used.get(i)[j];
+                    if (!free) continue;
+                    for (int i = r; i < r + x.h; i++) for (int j = c; j < c + x.w; j++) used.get(i)[j] = true;
+                    rows = Math.max(rows, r + x.h);
+                    x.setLayoutParams(spot(c, r, x.w, x.h));
+                    break place;
+                }
+            }
+        }
+    }
+
+    private static final android.view.animation.Interpolator SOFT = new android.view.animation.PathInterpolator(0.25f, 1.15f, 0.35f, 1f);
+
+    /** Packs again; what moved glides from where it was. The one under your finger stays there. */
+    private void repack(Slot held) {
+        float[][] was = new float[slots.size()][];
+        for (int i = 0; i < was.length; i++) {
+            LayoutParams p = (LayoutParams) slots.get(i).getLayoutParams();
+            was[i] = p == null ? null : new float[]{p.leftMargin + slots.get(i).getTranslationX(), p.topMargin + slots.get(i).getTranslationY()};
+        }
+        pack();
+        for (int i = 0; i < was.length; i++) {
+            Slot x = slots.get(i);
+            LayoutParams p = (LayoutParams) x.getLayoutParams();
+            if (was[i] == null) continue;
+            float dx = was[i][0] - p.leftMargin, dy = was[i][1] - p.topMargin;
+            if (x == held) { x.setTranslationX(dx); x.setTranslationY(dy); continue; }
+            if (dx == 0 && dy == 0) continue;
+            x.animate().cancel();
+            x.setTranslationX(dx);
+            x.setTranslationY(dy);
+            x.animate().translationX(0).translationY(0).setDuration(340).setInterpolator(SOFT).start();
+        }
+        if (adder != null) ((LayoutParams) adder.getLayoutParams()).topMargin = ((LayoutParams) reset.getLayoutParams()).topMargin = pillTop();
+        grid.requestLayout();
+    }
+
+    /** The place of one control. While you edit, it takes the touches: drag to move, the corner to resize, the minus to remove. */
+    private final class Slot extends FrameLayout {
+        final String key;
+        final List<Runnable> own = new ArrayList<>();
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), arc = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Symbol minus = new Symbol(Symbol.MINUS, 0xff1c1c1e);
+        int w, h, mode; // what the finger does: 0 nothing yet, 1 the minus, 2 move, 3 resize
+        float x0, y0, left0, top0;
+        Slot under;
+
+        Slot(String key, int w, int h) {
+            super(l);
+            this.key = key;
+            this.w = w;
+            this.h = h;
+            setClipChildren(false);
+            fill();
+        }
+
+        void fill() {
+            removeAllViews();
+            own.clear();
+            List<Runnable> kept = states;
+            states = own;
+            addView(control(this), new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+            states = kept;
+            for (Runnable r : own) r.run();
+            setContentDescription(editing ? nameOf(key) : null);
+        }
+
+        private float corner() { return cell * 0.46f; }
+
+        @Override public boolean onInterceptTouchEvent(MotionEvent e) { return editing; }
+
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            if (!editing) return super.onTouchEvent(e);
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN || mode == 0 && a == MotionEvent.ACTION_MOVE) { // MOVE: the hold that began editing goes on as a drag
+                getParent().requestDisallowInterceptTouchEvent(true);
+                x0 = e.getRawX();
+                y0 = e.getRawY();
+                LayoutParams lp = (LayoutParams) getLayoutParams();
+                left0 = lp.leftMargin;
+                top0 = lp.topMargin;
+                under = null;
+                boolean down = a == MotionEvent.ACTION_DOWN;
+                mode = down && e.getX() < corner() && e.getY() < corner() ? 1
+                        : down && e.getX() > getWidth() - corner() && e.getY() > getHeight() - corner() ? 3 : 2;
+                if (mode != 1) lift(true);
+                return true;
+            }
+            float dx = e.getRawX() - x0, dy = e.getRawY() - y0;
+            if (a == MotionEvent.ACTION_MOVE) {
+                if (mode == 2) move(dx, dy); else if (mode == 3) size(dx, dy);
+                return true;
+            }
+            if (a != MotionEvent.ACTION_UP && a != MotionEvent.ACTION_CANCEL) return true;
+            if (mode == 1 && a == MotionEvent.ACTION_UP && !dragged) remove(this);
+            else if (mode > 1) {
+                lift(false);
+                animate().translationX(0).translationY(0).scaleX(1f).scaleY(1f).setDuration(340).setInterpolator(SOFT).start();
+                save();
+            }
+            mode = 0;
+            return true;
+        }
+
+        private void lift(boolean up) {
+            animate().cancel();
+            setTranslationZ(up ? 10 : 0);
+            if (up && mode == 2) animate().scaleX(1.06f).scaleY(1.06f).setDuration(140).start();
+            if (up) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+        }
+
+        private void move(float dx, float dy) {
+            LayoutParams lp = (LayoutParams) getLayoutParams();
+            setTranslationX(left0 + dx - lp.leftMargin);
+            setTranslationY(top0 + dy - lp.topMargin);
+            float cx = left0 + dx + getWidth() / 2f, cy = top0 + dy + getHeight() / 2f;
+            Slot hit = null;
+            for (Slot x : slots) {
+                if (x == this) continue;
+                LayoutParams p = (LayoutParams) x.getLayoutParams();
+                if (cx >= p.leftMargin && cx < p.leftMargin + p.width && cy >= p.topMargin && cy < p.topMargin + p.height) hit = x;
+            }
+            boolean last = hit == null && cy > head + rows * (cell + gap) && slots.get(slots.size() - 1) != this;
+            if (hit == under && !last) return; // each place it enters moves it once, so it can't flip back and forth
+            under = hit;
+            if (hit == null && !last) return;
+            int to = last ? slots.size() - 1 : slots.indexOf(hit);
+            slots.remove(this);
+            slots.add(to, this);
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            repack(this);
+        }
+
+        /** The size nearest to where the corner is dragged. */
+        private void size(float dx, float dy) {
+            int[] best = null;
+            float near = Float.MAX_VALUE;
+            if (fromW == 0) { fromW = span(w); fromH = span(h); }
+            for (int[] z : sizes(key)) {
+                float d = (float) Math.hypot(fromW + dx - span(z[0]), fromH + dy - span(z[1]));
+                if (d < near) { near = d; best = z; }
+            }
+            if (best[0] != w || best[1] != h) resize(best[0], best[1]);
+        }
+
+        float fromW, fromH;
+
+        void resize(int nw, int nh) {
+            float ow = span(w), oh = span(h);
+            w = nw;
+            h = nh;
+            fill();
+            repack(null);
+            setPivotX(0);
+            setPivotY(0);
+            setScaleX(ow / span(w));
+            setScaleY(oh / span(h));
+            animate().scaleX(1f).scaleY(1f).translationX(0).translationY(0).setDuration(340).setInterpolator(SOFT).withEndAction(this::resetPivot).start();
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        }
+
+        @Override public boolean dispatchTouchEvent(MotionEvent e) {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) fromW = 0;
+            return super.dispatchTouchEvent(e);
+        }
+
+        @Override protected void dispatchDraw(Canvas c) {
+            super.dispatchDraw(c);
+            if (!editing) return;
+            float r = cell * 0.15f, at = cell * 0.13f, R = cell / 2f - dp(1), x = getWidth() - cell / 2f, y = getHeight() - cell / 2f;
+            p.setColor(0xffd1d1d6);
+            p.setShadowLayer(cell * 0.04f, 0, 0, 0x66000000);
+            c.drawCircle(at, at, r, p);
+            minus.setBounds(Math.round(at - r * 0.62f), Math.round(at - r * 0.62f), Math.round(at + r * 0.62f), Math.round(at + r * 0.62f));
+            minus.draw(c);
+            arc.setStyle(Paint.Style.STROKE);
+            arc.setStrokeCap(Paint.Cap.ROUND);
+            arc.setColor(0xffffffff);
+            arc.setStrokeWidth(dp(5));
+            arc.setShadowLayer(cell * 0.04f, 0, 0, 0x80000000);
+            c.drawArc(x - R, y - R, x + R, y + R, 22, 46, false, arc);
+        }
+
+        @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo i) {
+            super.onInitializeAccessibilityNodeInfo(i);
+            if (!editing) return;
+            i.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, "Change size"));
+            i.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_DISMISS, "Remove"));
+        }
+
+        @Override public boolean performAccessibilityAction(int a, Bundle args) {
+            if (editing && a == AccessibilityNodeInfo.ACTION_DISMISS) { remove(this); return true; }
+            if (editing && a == AccessibilityNodeInfo.ACTION_CLICK) {
+                int[][] all = sizes(key);
+                for (int i = 0; i < all.length; i++) if (all[i][0] == w && all[i][1] == h) { int[] z = all[(i + 1) % all.length]; resize(z[0], z[1]); save(); break; }
+                return true;
+            }
+            return super.performAccessibilityAction(a, args);
+        }
+    }
+
+    private void remove(Slot x) {
+        if (!slots.remove(x)) return;
+        x.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+        x.animate().cancel();
+        x.animate().scaleX(0.4f).scaleY(0.4f).alpha(0f).setDuration(180).withEndAction(() -> grid.removeView(x)).start();
+        repack(null);
+        save();
+    }
 
     private static String nameOf(String key) {
         switch (key) {
+            case "net": return "Connections";
+            case "media": return "Now Playing";
+            case "lock": return "Rotation Lock";
+            case "mirror": return "Screen Mirroring";
+            case "bright": return "Brightness";
+            case "sound": return "Volume";
+            case "focus": return "Focus";
             case "flash": return "Flashlight";
             case "timer": return "Timer";
             case "calc": return "Calculator";
@@ -683,6 +992,13 @@ final class QuickMenu extends FrameLayout {
 
     private static int symbolOf(String key) {
         switch (key) {
+            case "net": return Symbol.WIFI;
+            case "media": return Symbol.NOTE;
+            case "lock": return Symbol.LOCK;
+            case "mirror": return Symbol.MIRROR;
+            case "bright": return Symbol.SUN;
+            case "sound": return Symbol.SPEAKER;
+            case "focus": return Symbol.MOON;
             case "flash": return Symbol.FLASHLIGHT;
             case "timer": return Symbol.TIMER;
             case "calc": return Symbol.CALCULATOR;
@@ -698,26 +1014,45 @@ final class QuickMenu extends FrameLayout {
         }
     }
 
-    private View control(String key) {
-        int s = symbolOf(key);
-        String n = nameOf(key);
-        switch (key) {
+    private View player() {
+        NowPlayingCard c = new NowPlayingCard(l, true);
+        c.corner = radius();
+        c.setBackground(new Module(GLASS, radius()));
+        Sq.clip(c, radius());
+        return c;
+    }
+
+    private View control(Slot at) {
+        int s = symbolOf(at.key);
+        String n = nameOf(at.key);
+        switch (at.key) {
+            case "net": return connections(at.w);
+            case "media": {
+                View v = player();
+                hold(v, () -> expand(v, player(), span(4), dp(196)));
+                return v;
+            }
+            case "bright": return new Tall(Tall.LIGHT, false);
+            case "sound": return new Tall(Tall.SOUND, false);
+            case "focus": return focus(at);
+            case "lock": return button(at, s, n, RED, this::locked, this::lock);
+            case "mirror": return button(at, s, n, 0, null, this::mirror);
             case "flash": {
-                View v = button(s, n, BLUE, () -> torchOn, this::toggleTorch);
+                View v = button(at, s, n, BLUE, () -> torchOn, this::toggleTorch);
                 hold(v, () -> openSlider(v, Tall.TORCH));
                 return v;
             }
-            case "timer": return button(s, n, 0, null, () -> open(new Intent(AlarmClock.ACTION_SHOW_TIMERS)));
-            case "alarm": return button(s, n, 0, null, () -> open(new Intent(AlarmClock.ACTION_SHOW_ALARMS)));
-            case "calc": return button(s, n, 0, null, () -> open(calculator()));
-            case "camera": return button(s, n, 0, null, () -> open(new Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)));
-            case "bell": return button(s, n, 0, null, () -> { l.closeQuickMenu(); l.expandShade(); });
-            case "dark": return button(s, n, 0xff1c1c1e, () -> l.pal.dark, () -> l.setLook(null, l.pal.dark ? "light" : "dark"));
-            case "wallpaper": return button(s, n, 0, null, () -> open(Intent.createChooser(new Intent(Intent.ACTION_SET_WALLPAPER), "Set wallpaper")));
-            case "widgets": return button(s, n, 0, null, () -> { l.closeQuickMenu(); l.openWidgets(null, Item.PANEL); });
-            case "battery": return button(s, n, YELLOW, () -> l.getSystemService(PowerManager.class).isPowerSaveMode(), () -> open(new Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)));
-            case "silent": return button(s, n, RED, () -> audio.getRingerMode() != AudioManager.RINGER_MODE_NORMAL, this::silent);
-            default: return button(s, n, ORANGE, this::autoLight, this::flipAuto);
+            case "timer": return button(at, s, n, 0, null, () -> open(l.direct(new Intent(AlarmClock.ACTION_SHOW_TIMERS))));
+            case "alarm": return button(at, s, n, 0, null, () -> open(l.direct(new Intent(AlarmClock.ACTION_SHOW_ALARMS))));
+            case "calc": return button(at, s, n, 0, null, () -> open(calculator()));
+            case "camera": return button(at, s, n, 0, null, () -> open(l.direct(new Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))));
+            case "bell": return button(at, s, n, 0, null, () -> { l.closeQuickMenu(); l.expandShade(); });
+            case "dark": return button(at, s, n, 0xff1c1c1e, () -> l.pal.dark, () -> l.setLook(null, l.pal.dark ? "light" : "dark"));
+            case "wallpaper": return button(at, s, n, 0, null, () -> open(Intent.createChooser(new Intent(Intent.ACTION_SET_WALLPAPER), "Set wallpaper")));
+            case "widgets": return button(at, s, n, 0, null, () -> { l.closeQuickMenu(); l.openWidgets(null, Item.PANEL); });
+            case "battery": return button(at, s, n, YELLOW, () -> l.getSystemService(PowerManager.class).isPowerSaveMode(), () -> open(new Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)));
+            case "silent": return button(at, s, n, RED, () -> audio.getRingerMode() != AudioManager.RINGER_MODE_NORMAL, this::silent);
+            default: return button(at, s, n, ORANGE, this::autoLight, this::flipAuto);
         }
     }
 
@@ -745,81 +1080,59 @@ final class QuickMenu extends FrameLayout {
         later();
     }
 
-    private void controls() {
-        own.clear();
-        List<String> keys = chosen();
-        for (int i = 0; i < keys.size(); i++) {
-            View v = control(keys.get(i));
-            v.setTag(keys.get(i));
-            if (editing) removable(v, keys.get(i));
-            own.add(v);
-            place(v, i % 4, 4 + i / 4, 1, 1);
-        }
-        adder = null;
+    private int pillTop() { return head + rows * (cell + gap) + dp(6); }
+
+    /** Under the controls while you edit: add one, or go back to how it was. */
+    private void pills() {
+        adder = reset = null;
         if (!editing) return;
+        adder = pill("Add a Control", Symbol.PLUS);
+        reset = pill("Reset", 0);
+        press(adder, () -> gallery(adder));
+        press(reset, () -> {
+            String was = l.prefs.sp.getString(PREF, null);
+            l.prefs.sp.edit().remove(PREF).remove("ccControls").apply();
+            build();
+            if (was != null) U.toast(l, "Controls are back to how they were");
+        });
+        int a = dp(184), b = dp(92), top = pillTop(), left = (span(4) - a - b - dp(12)) / 2;
+        LayoutParams al = new LayoutParams(a, dp(48)), bl = new LayoutParams(b, dp(48));
+        al.topMargin = bl.topMargin = top;
+        al.leftMargin = left;
+        bl.leftMargin = left + a + dp(12);
+        grid.addView(adder, al);
+        grid.addView(reset, bl);
+    }
+
+    private View pill(String name, int symbol) {
         LinearLayout a = new LinearLayout(l);
         a.setGravity(Gravity.CENTER);
         a.setBackground(new Module(GLASS, dp(24)));
-        ImageView plus = icon(Symbol.PLUS, INK, dp(2));
-        a.addView(plus, new LinearLayout.LayoutParams(dp(18), dp(18)));
+        if (symbol != 0) a.addView(icon(symbol, INK, dp(2)), new LinearLayout.LayoutParams(dp(18), dp(18)));
         TextView t = text(15, INK, U.MEDIUM);
-        t.setText("Add a Control");
-        t.setPadding(dp(8), 0, 0, 0);
+        t.setText(name);
+        t.setPadding(symbol != 0 ? dp(8) : 0, 0, 0, 0);
         a.addView(t);
-        press(a, () -> gallery(a));
-        LayoutParams lp = new LayoutParams(dp(190), dp(48));
-        lp.leftMargin = (span(4) - lp.width) / 2;
-        lp.topMargin = head + (4 + (keys.size() + 3) / 4) * (cell + gap) + dp(6);
-        grid.addView(a, lp);
-        adder = a;
+        return a;
     }
 
     private void edit(boolean on) {
+        if (editing == on || on && over != null) return;
         editing = on;
-        build();
-        if (on) {
-            wiggle();
-            scroll.post(() -> scroll.smoothScrollTo(0, grid.getHeight()));
-        }
-    }
-
-    private void removable(View v, String key) {
-        Drawable d = new LayerBadge(cell);
-        v.setForeground(d);
-        v.setContentDescription("Remove " + nameOf(key));
-        v.setLongClickable(false);
-        v.setOnClickListener(x -> {
-            List<String> keys = chosen();
-            keys.remove(key);
-            choose(keys);
-            x.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-            edit(true);
-        });
-    }
-
-    /** The minus at a control's upper left while you edit. */
-    private static final class LayerBadge extends Drawable {
-        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        final float r, at;
-        final Symbol minus = new Symbol(Symbol.MINUS, 0xff1c1c1e);
-        LayerBadge(int cell) { r = cell * 0.15f; at = cell * 0.13f; p.setColor(0xffd1d1d6); p.setShadowLayer(cell * 0.04f, 0, 0, 0x66000000); }
-        @Override public void draw(Canvas c) {
-            c.drawCircle(at, at, r, p);
-            minus.setBounds(Math.round(at - r * 0.62f), Math.round(at - r * 0.62f), Math.round(at + r * 0.62f), Math.round(at + r * 0.62f));
-            minus.draw(c);
-        }
-        @Override public void setAlpha(int a) { }
-        @Override public void setColorFilter(ColorFilter f) { }
-        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+        if (adder != null) { grid.removeView(adder); grid.removeView(reset); }
+        pills();
+        for (Slot x : slots) { x.mode = 0; x.setContentDescription(on ? nameOf(x.key) : null); x.invalidate(); }
+        if (on) wiggle(); else endWiggle();
     }
 
     private final List<ObjectAnimator> wiggles = new ArrayList<>();
 
     private void wiggle() {
         if (Spring.feel == Spring.CALM) return;
-        for (int i = 0; i < own.size(); i++) {
-            float d = i % 2 == 0 ? 1.7f : -1.7f;
-            ObjectAnimator a = ObjectAnimator.ofFloat(own.get(i), View.ROTATION, -d, d);
+        for (int i = 0; i < slots.size(); i++) {
+            Slot x = slots.get(i);
+            float d = (i % 2 == 0 ? 1.6f : -1.6f) / Math.max(x.w, x.h); // the large ones turn less, so all edges move alike
+            ObjectAnimator a = ObjectAnimator.ofFloat(x, View.ROTATION, -d, d);
             a.setDuration(125 + (i % 3) * 9);
             a.setRepeatMode(ValueAnimator.REVERSE);
             a.setRepeatCount(ValueAnimator.INFINITE);
@@ -831,13 +1144,13 @@ final class QuickMenu extends FrameLayout {
     private void endWiggle() {
         for (ObjectAnimator a : wiggles) a.cancel();
         wiggles.clear();
-        for (View v : own) v.setRotation(0);
+        for (Slot x : slots) x.setRotation(0);
     }
 
     /** What you can still add. */
     private void gallery(View from) {
-        List<String> have = chosen(), left = new ArrayList<>();
-        for (String s : KEYS) if (!have.contains(s) && !("flash".equals(s) && torchId == null)) left.add(s);
+        List<String> left = new ArrayList<>();
+        for (String s : KEYS) if (can(s) && slot(s) == null) left.add(s);
         if (left.isEmpty()) { U.toast(l, "Every control is already here"); return; }
         FrameLayout f = new FrameLayout(l);
         f.setBackground(new Module(GLASS, radius()));
@@ -857,7 +1170,18 @@ final class QuickMenu extends FrameLayout {
             t.setMaxLines(2);
             t.setPadding(0, dp(7), 0, 0);
             c.addView(t);
-            press(c, () -> { List<String> keys = chosen(); keys.add(key); choose(keys); edit(true); });
+            press(c, () -> {
+                if (slot(key) != null) return; // a second tap while it closes
+                Slot x = new Slot(key, sizes(key)[0][0], sizes(key)[0][1]);
+                slots.add(x);
+                repack(null);
+                grid.addView(x);
+                save();
+                endWiggle();
+                wiggle();
+                shrink();
+                post(() -> scroll.smoothScrollTo(0, grid.getHeight()));
+            });
             LayoutParams lp = new LayoutParams(colW, rowH);
             lp.leftMargin = in + (i % 3) * colW;
             lp.topMargin = in + (i / 3) * rowH;
@@ -876,7 +1200,6 @@ final class QuickMenu extends FrameLayout {
     private float grown;
     private Tall handedTo;
     private boolean shrinking;
-    private int base; // the states of the panel itself come first in the list
 
     private void hold(View v, Runnable r) {
         v.setOnLongClickListener(x -> {
@@ -949,7 +1272,8 @@ final class QuickMenu extends FrameLayout {
         scroll.setAlpha(1f);
         scroll.setScaleX(1f);
         scroll.setScaleY(1f);
-        while (states.size() > base) states.remove(states.size() - 1); // what the opened module had added
+        if (stale) post(this::build);
+        states.clear(); // what the opened module had added
         sync();
     }
 
@@ -975,12 +1299,11 @@ final class QuickMenu extends FrameLayout {
         lp.topMargin = bigY - dp(48);
         over.addView(name, lp);
         if (kind == Tall.LIGHT) { // as under an iPhone's brightness: how it looks, and who sets it
-            int side = dp(64);
-            View dark = button(Symbol.DARK, "Dark Mode", 0xff1c1c1e, () -> l.pal.dark, () -> l.setLook(null, l.pal.dark ? "light" : "dark"));
-            View auto = button(Symbol.AUTO, "Auto Brightness", ORANGE, this::autoLight, this::flipAuto);
+            int side = cell;
+            View dark = button(null, Symbol.DARK, "Dark Mode", 0xff1c1c1e, () -> l.pal.dark, () -> l.setLook(null, l.pal.dark ? "light" : "dark"));
+            View auto = button(null, Symbol.AUTO, "Auto Brightness", ORANGE, this::autoLight, this::flipAuto);
             int at = 0;
             for (View v : new View[]{dark, auto}) {
-                ((ImageView) v).setPadding(dp(18), dp(18), dp(18), dp(18));
                 LayoutParams b = new LayoutParams(side, side);
                 b.leftMargin = getWidth() / 2 + (at == 0 ? -side - dp(22) : dp(22));
                 b.topMargin = bigY + bigH + dp(34);
@@ -1063,7 +1386,7 @@ final class QuickMenu extends FrameLayout {
         }
 
         /** Large: less round than a capsule, as the space inside is what counts. */
-        @Override protected void onSizeChanged(int w, int h, int ow, int oh) { b.set(0.5f, 0.5f, w - 0.5f, h - 0.5f); Sq.path(path, b, large ? w * 0.36f : w / 2f); if (!large) setPivotX(w / 2f); }
+        @Override protected void onSizeChanged(int w, int h, int ow, int oh) { b.set(0.5f, 0.5f, w - 0.5f, h - 0.5f); Sq.path(path, b, large ? w * 0.36f : radius()); if (!large) setPivotX(w / 2f); }
 
         void begin(float y) {
             animate().cancel();
@@ -1120,7 +1443,6 @@ final class QuickMenu extends FrameLayout {
             if (handed(e)) return true;
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    if (editing) return true;
                     getParent().requestDisallowInterceptTouchEvent(true);
                     begin(e.getRawY());
                     if (!large) postDelayed(open, ViewConfiguration.getLongPressTimeout());
@@ -1153,7 +1475,7 @@ final class QuickMenu extends FrameLayout {
         }
 
         @Override protected void onDraw(Canvas c) {
-            int w = getWidth(), h = getHeight(), s = Math.round(w * (large ? 0.34f : 0.4f)), x = (w - s) / 2, y = h - Math.round(w * 0.3f) - s;
+            int w = getWidth(), h = getHeight(), one = large ? w : cell, s = Math.round(one * (large ? 0.34f : 0.4f)), x = (w - s) / 2, y = h - Math.round(one * 0.3f) - s;
             float top = h - h * v;
             int save = c.save();
             c.clipPath(path);

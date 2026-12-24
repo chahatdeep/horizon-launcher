@@ -45,6 +45,7 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
     private final Seek seek;
     private final LinearLayout row, col, top, titleRow, times, controls;
     private final boolean menu;
+    float corner; // the Control Center's module corner: the artwork keeps clear of it
     private static final int FULL = 0, LINE = 1, SQUARE = 2;
     private int mode = -1;
     private final int ink, ink2;
@@ -291,6 +292,7 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
             pad = U.dp(16);
             Sq.clip(art, U.dp(U.R_CARD - 16)); // concentric with the card's corner
             side = Math.round(U.dp(62) * k);
+            if (corner > 0) { pad = Math.round(w * 0.105f); side = Math.round(w * 0.32f); Sq.clip(art, w * 0.09f); }
             b = Math.round(U.dp(44) * Math.min(k, 1.3f));
             al.leftMargin = 0;
             row.setPadding(pad, pad, pad, U.dp(7));
@@ -302,10 +304,21 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
             side = Math.max(U.dp(40), Math.min(h - pad * 2, Math.round(w * 0.32f)));
             al.leftMargin = pad;
             Sq.clip(art, U.dp(U.R_CARD - U.PAD_ART));
+            if (corner > 0) {
+                int in = Math.round(h * (mode == LINE ? 0.15f : 0.13f));
+                side = Math.min(h - in * 2, Math.round(w * 0.36f));
+                al.leftMargin = in;
+                Sq.clip(art, mode == LINE ? side * 0.4f : side * 0.14f);
+            }
             title.setPadding(0, 0, 0, 0);
             artist.setPadding(0, U.dp(3), 0, 0);
             title.setTextSize(16);
             artist.setTextSize(13);
+            if (corner > 0) { // the Control Center's text grows with its modules, not with the phone's text size
+                title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, w * 0.049f);
+                artist.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, w * 0.04f);
+                output.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, w * 0.037f);
+            }
             int air = h > U.dp(110) ? pad : 0;
             col.setPadding(U.dp(14), air, mode == LINE && !idleNow ? U.dp(4) : U.dp(U.PAD), air);
             top.setVisibility(h < U.dp(150) || !l.prefs.sp.getBoolean("npOutput", true) ? GONE : VISIBLE);

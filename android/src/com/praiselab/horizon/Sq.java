@@ -76,6 +76,7 @@ final class Sq extends Drawable {
         float c1 = r * (0.8868f + (1.08849296f - 0.8868f) * t), c2 = r * (0.7767f + (0.86840694f - 0.7767f) * t),
                 c2y = r * 0.0279f * (1f - t), ex = r * e;
         float ax = r * 0.66993427f, ay = r * 0.065496f, bx = r * 0.63149399f, by = r * 0.074911f, dx = r * 0.37282392f, dy = r * 0.16905899f;
+        if (e <= 1.001f) { p.addRoundRect(b, r, r, Path.Direction.CW); return p; } // a circle or a capsule: true arcs (the curves below left flat spots on them)
         float l = b.left, tp = b.top, rt = b.right, bt = b.bottom;
         p.moveTo(l + ex, tp);
         p.lineTo(rt - ex, tp);

@@ -54,6 +54,7 @@
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
+        <package android:name="com.samsung.android.smartmirroring" />
     </queries>
 
     <application

@@ -78,7 +78,7 @@ final class GlanceView extends HoldFrame {
         range = label(INK);
 
         // the clock opens Alarms, the date and the event the calendar, the weather the weather app
-        for (View v : new View[]{time, zone}) v.setOnClickListener(x -> l.startSafely(new Intent(AlarmClock.ACTION_SHOW_ALARMS)));
+        for (View v : new View[]{time, zone}) v.setOnClickListener(x -> l.startSafely(l.direct(new Intent(AlarmClock.ACTION_SHOW_ALARMS))));
         for (View v : new View[]{date, nextLine}) v.setOnClickListener(x -> l.openOutlookCalendar());
         View side = clock ? null : outer;
         if (side != null) side.setOnClickListener(x -> l.onWeatherTap());

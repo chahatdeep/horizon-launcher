@@ -411,7 +411,7 @@ public class SettingsActivity extends Activity {
         me.setPadding(U.dp(16), U.dp(13), U.dp(12), U.dp(13));
         ImageView app = new ImageView(this);
         app.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager()));
-        Sq.clip(app, U.dp(15));
+        Sq.clip(app, U.dp(29));
         me.addView(app, new LinearLayout.LayoutParams(U.dp(58), U.dp(58)));
         LinearLayout w = new LinearLayout(this);
         w.setOrientation(LinearLayout.VERTICAL);
@@ -429,21 +429,21 @@ public class SettingsActivity extends Activity {
         c.addView(me);
 
         c = group(null);
-        c.inset = 60;
-        topic(c, "Appearance", Glyph.PALETTE, 0xff0a84ff, name(U.MODES, U.MODE_NAMES, prefs.mode()));
-        topic(c, "App icons", Glyph.APPS, 0xff5e5ce6, prefs.darkIcons() ? name(new String[]{"gold", "silver", "wallpaper"}, new String[]{"Gold", "Silver", "Wallpaper"}, prefs.iconInk()) : null);
-        topic(c, "Wallpaper", Glyph.WALLPAPER, 0xff32ade6, null);
+        c.inset = 65;
+        topic(c, "Appearance", Symbol.PALETTE, 0xff0a84ff, name(U.MODES, U.MODE_NAMES, prefs.mode()));
+        topic(c, "App icons", Symbol.APPS, 0xff5e5ce6, prefs.darkIcons() ? name(new String[]{"gold", "silver", "wallpaper"}, new String[]{"Gold", "Silver", "Wallpaper"}, prefs.iconInk()) : null);
+        topic(c, "Wallpaper", Symbol.PHOTO, 0xff32ade6, null);
         c = group(null);
-        c.inset = 60;
-        topic(c, "Home screen", Glyph.HOME, 0xff0a84ff, null);
-        topic(c, "App drawer", Glyph.UP, 0xffff9f0a, null);
-        topic(c, "Weather and clock", Glyph.SUN, 0xff32ade6, null);
-        topic(c, "Now Playing", Glyph.MUSIC, 0xffff375f, null);
+        c.inset = 65;
+        topic(c, "Home screen", Symbol.HOUSE, 0xff0a84ff, null);
+        topic(c, "App drawer", Symbol.STACK, 0xffff9f0a, null);
+        topic(c, "Weather and clock", Symbol.SUNCLOUD, 0xff32ade6, null);
+        topic(c, "Now Playing", Symbol.NOTE, 0xffff375f, null);
         c = group(null);
-        c.inset = 60;
-        topic(c, "Notifications", Glyph.BELL, 0xffff453a, Badges.allowed(this) ? null : "Off");
-        topic(c, "Gestures", Glyph.RESIZE, 0xff8e8e93, null);
-        topic(c, "Backup", Glyph.CLOUD, 0xff30b050, null);
+        c.inset = 65;
+        topic(c, "Notifications", Symbol.BELL, 0xffff453a, Badges.allowed(this) ? null : "Off");
+        topic(c, "Gestures", Symbol.TOUCH, 0xff8e8e93, null);
+        topic(c, "Backup", Symbol.CLOUD, 0xff30b050, null);
         note("Everything stays on this phone except weather, stories, search suggestions, Microsoft sign-in and the update check with GitHub.");
     }
 
@@ -453,10 +453,13 @@ public class SettingsActivity extends Activity {
         r.setPadding(U.dp(16), 0, U.dp(12), 0);
         r.setMinimumHeight(U.dp(54));
         ImageView i = new ImageView(this);
-        i.setImageDrawable(new Glyph(glyph, 0xffffffff));
-        i.setBackground(U.round(color, 8).flat());
-        i.setPadding(U.dp(5.5f), U.dp(5.5f), U.dp(5.5f), U.dp(5.5f));
-        r.addView(i, new LinearLayout.LayoutParams(U.dp(31), U.dp(31)));
+        i.setImageDrawable(new Symbol(glyph, 0xffffffff));
+        android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{lighter(color, 0.2f), color}); // lit from above, like Apple's
+        d.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        i.setBackground(d);
+        i.setPadding(U.dp(7.5f), U.dp(7.5f), U.dp(7.5f), U.dp(7.5f));
+        r.addView(i, new LinearLayout.LayoutParams(U.dp(36), U.dp(36)));
         TextView t = U.text(this, 17, ink, U.REGULAR);
         t.setText(name);
         t.setPadding(U.dp(13), 0, U.dp(8), 0);
@@ -466,6 +469,12 @@ public class SettingsActivity extends Activity {
         press(r);
         r.setOnClickListener(v -> open(name));
         c.addView(r);
+    }
+
+    private static int lighter(int c, float k) {
+        int r = 0xff;
+        for (int s = 16; s >= 0; s -= 8) r = r << 8 | Math.round((c >> s & 255) + (255 - (c >> s & 255)) * k);
+        return r;
     }
 
     private static String name(String[] keys, String[] names, String k) {

@@ -1693,6 +1693,21 @@ public class Launcher extends Activity implements Workspace.Listener {
         catch (Exception e) { U.toast(this, "That shortcut isn't available. Long-press to remove it."); }
     }
 
+    /** Two apps that can do it (Samsung's and Google's clock) used to bring up a chooser: the usual one, or the phone's own. */
+    Intent direct(Intent i) {
+        android.content.pm.PackageManager pm = getPackageManager();
+        android.content.pm.ResolveInfo usual = pm.resolveActivity(i, 0);
+        if (usual == null || !"android".equals(usual.activityInfo.packageName)) return i;
+        String pick = null;
+        for (android.content.pm.ResolveInfo r : pm.queryIntentActivities(i, 0)) {
+            String p = r.activityInfo.packageName;
+            boolean system = (r.activityInfo.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0;
+            if (p.startsWith("com.sec.") || p.startsWith("com.samsung.")) { pick = p; break; }
+            if (pick == null && system) pick = p;
+        }
+        return pick == null ? i : i.setPackage(pick);
+    }
+
     void startSafely(Intent i) {
         try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
         catch (Exception e) { U.toast(this, "No app can open this"); }
@@ -2716,70 +2731,80 @@ public class Launcher extends Activity implements Workspace.Listener {
         Sq bg = U.round(pal.solid, U.R_SHEET + 2).floating(pal.fg);
         if (pal.rim != 0) bg.setStroke(U.dp(1), pal.rim);
         card.setBackground(bg);
-        card.setPadding(U.dp(20), 0, U.dp(20), U.dp(18));
+        card.setPadding(U.dp(16), 0, U.dp(16), U.dp(6));
         card.setClickable(true);
         View grab = new View(this);
         grab.setBackground(U.round(U.alpha(pal.fg, 0.42f), 3));
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(U.dp(38), U.dp(5));
         glp.gravity = Gravity.CENTER_HORIZONTAL;
-        glp.setMargins(0, U.dp(12), 0, U.dp(10));
+        glp.setMargins(0, U.dp(8), 0, U.dp(2));
         card.addView(grab, glp);
-        TextView h = U.text(this, 20, pal.fg, U.MEDIUM);
-        h.setText("Look");
-        h.setPadding(U.dp(2), 0, 0, U.dp(4));
-        card.addView(h);
+        FrameLayout head = new FrameLayout(this);
+        TextView h = U.text(this, 17, pal.fg, U.MEDIUM);
+        h.setText("Customize");
+        head.addView(h, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        head.addView(orb(Symbol.GEAR, "Horizon settings", 38, () -> { closeSheet(); startSafely(new Intent(this, SettingsActivity.class)); }), new FrameLayout.LayoutParams(U.dp(38), U.dp(38), Gravity.START | Gravity.CENTER_VERTICAL));
+        head.addView(orb(Symbol.CLOSE, "Close", 38, this::closeSheet), new FrameLayout.LayoutParams(U.dp(38), U.dp(38), Gravity.END | Gravity.CENTER_VERTICAL));
+        card.addView(head, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, U.dp(48)));
+
+        LinearLayout r1 = new LinearLayout(this);
+        r1.setPadding(0, U.dp(14), 0, U.dp(18));
+        r1.addView(tile(Symbol.GRID, "Widgets", () -> openWidgets(null, Item.DESKTOP)));
+        r1.addView(tile(Symbol.STACK, "My widgets", this::showCustomWidgets));
+        r1.addView(tile(Symbol.NOTE, "Now Playing", this::addMediaTile));
+        r1.addView(tile(Symbol.PHOTO, "Wallpaper", () -> startSafely(Intent.createChooser(new Intent(Intent.ACTION_SET_WALLPAPER), "Set wallpaper"))));
+        r1.addView(tile(Symbol.PALETTE, "Style", () -> startSafely(new Intent(this, SettingsActivity.class).putExtra("section", "Look"))));
+        card.addView(r1);
+
         if (Glass.look) {
+            LinearLayout g = group(card);
+            String say = null;
             if (Glass.enabled) {
                 LinearLayout ends = new LinearLayout(this);
-                TextView a = U.text(this, 14, pal.fg2, U.REGULAR), b = U.text(this, 14, pal.fg2, U.REGULAR);
+                ends.setGravity(Gravity.CENTER_VERTICAL);
+                TextView a = U.text(this, 15, pal.fg2, U.REGULAR), b = U.text(this, 15, pal.fg2, U.REGULAR);
                 a.setText("Clear");
                 b.setText("Frosted");
-                ends.addView(a, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+                ends.addView(a);
+                ends.addView(glassSlider(), new LinearLayout.LayoutParams(0, U.dp(54), 1));
                 ends.addView(b);
-                ends.setPadding(U.dp(2), U.dp(10), U.dp(2), 0);
-                card.addView(ends);
-                card.addView(glassSlider(), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, U.dp(48)));
-                if (!GlassFx.active()) {
-                    TextView n = U.text(this, 13, pal.fg2, U.REGULAR);
-                    n.setText(!GlassFx.supported() ? "Clear to frosted glass needs Android 13 or later."
-                            : !WallpaperView.file(this).exists() ? "Glass shows your wallpaper once Horizon has a copy of it: Wallpaper, below."
-                            : "Battery saver is on, so the glass is simpler for now.");
-                    n.setPadding(U.dp(2), 0, U.dp(2), U.dp(4));
-                    card.addView(n);
-                }
-            } else {
+                g.addView(ends);
+                if (!GlassFx.active()) say = !GlassFx.supported() ? "Clear to frosted glass needs Android 13 or later."
+                        : !WallpaperView.file(this).exists() ? "Glass shows your wallpaper once Horizon has a copy of it: Wallpaper, above."
+                        : "Battery saver is on, so the glass is simpler for now.";
+            } else say = "Liquid Glass is off in Horizon settings, so panels are plain.";
+            if (say != null) {
                 TextView n = U.text(this, 13, pal.fg2, U.REGULAR);
-                n.setText("Liquid Glass is off in Horizon settings, so panels are plain.");
-                n.setPadding(U.dp(2), U.dp(8), U.dp(2), U.dp(4));
-                card.addView(n);
+                n.setText(say);
+                n.setPadding(0, Glass.enabled ? 0 : U.dp(14), 0, U.dp(14));
+                g.addView(n);
             }
         }
+        LinearLayout g = group(card);
         String mo = motionAllowed() ? prefs.motion() : "calm";
-        card.addView(lookRow("Motion", new String[]{"Calm", "Fluid", "Lively"}, "calm".equals(mo) ? 0 : "lively".equals(mo) ? 2 : 1, i -> {
+        g.addView(lookRow("Motion", new String[]{"Calm", "Fluid", "Lively"}, "calm".equals(mo) ? 0 : "lively".equals(mo) ? 2 : 1, i -> {
             prefs.sp.edit().putString("motion", new String[]{"calm", "fluid", "lively"}[i]).apply();
             applyLook();
             if (!motionAllowed()) U.toast(this, "Animations are off on this phone, so motion stays calm");
         }));
-        if (Glass.look) card.addView(lookRow("Light follows tilt", new String[]{"On", "Off"}, prefs.tiltLight() ? 0 : 1, i -> {
-            prefs.sp.edit().putBoolean("tiltLight", i == 0).apply();
-            applyLook();
-        }));
-        View line = new View(this);
-        line.setBackgroundColor(pal.line);
-        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, U.dp(1)));
-        llp.setMargins(U.dp(2), U.dp(16), U.dp(2), U.dp(14));
-        card.addView(line, llp);
-        LinearLayout r1 = new LinearLayout(this), r2 = new LinearLayout(this);
-        r1.addView(tile(Glyph.WIDGETS, "Widget on Home", () -> openWidgets(null, Item.DESKTOP)));
-        r1.addView(tile(Glyph.MUSIC, "Now Playing", this::addMediaTile));
-        r1.addView(tile(Glyph.PALETTE, "Style", () -> startSafely(new Intent(this, SettingsActivity.class).putExtra("section", "Look"))));
-        r2.addView(tile(Glyph.WALLPAPER, "Wallpaper", () -> startSafely(Intent.createChooser(new Intent(Intent.ACTION_SET_WALLPAPER), "Set wallpaper"))));
-        r2.addView(tile(Glyph.SUN, "Custom widgets", this::showCustomWidgets));
-        r2.addView(tile(Glyph.SETTINGS, "Settings", () -> startSafely(new Intent(this, SettingsActivity.class))));
-        card.addView(r1);
-        LinearLayout.LayoutParams r2lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        r2lp.topMargin = U.dp(10);
-        card.addView(r2, r2lp);
+        if (Glass.look) {
+            View line = new View(this);
+            line.setBackgroundColor(U.alpha(pal.fg, 0.12f));
+            g.addView(line, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, U.dp(0.7f))));
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(U.dp(54));
+            TextView t = U.text(this, 16, pal.fg, U.REGULAR);
+            t.setText("Light follows tilt");
+            row.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            IosSwitch sw = new IosSwitch(this, pal.dark);
+            sw.set(prefs.tiltLight());
+            sw.setContentDescription("Light follows tilt");
+            sw.setOnCheckedChangeListener((b, on) -> { prefs.sp.edit().putBoolean("tiltLight", on).apply(); applyLook(); });
+            row.setOnClickListener(v -> sw.toggle());
+            row.addView(sw);
+            g.addView(row);
+        }
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         lp.setMargins(U.dp(10), 0, U.dp(10), insetBottom + U.dp(10));
         scrim.addView(card, lp);
@@ -2793,10 +2818,17 @@ public class Launcher extends Activity implements Workspace.Listener {
         s.setProgress(Math.round(GlassFx.g * 100));
         s.setContentDescription("Glass, from clear to frosted");
         android.graphics.drawable.GradientDrawable track = new android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, new int[]{U.alpha(pal.fg, 0.16f), U.alpha(pal.fg, 0.75f)});
-        track.setCornerRadius(U.dp(4));
-        track.setSize(U.dp(10), U.dp(8));
-        s.setProgressDrawable(new android.graphics.drawable.InsetDrawable(track, 0, U.dp(20), 0, U.dp(20)));
+                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, new int[]{U.alpha(pal.fg, 0.2f), U.alpha(pal.fg, 0.2f)}),
+                full = new android.graphics.drawable.GradientDrawable();
+        track.setCornerRadius(U.dp(3));
+        full.setCornerRadius(U.dp(3));
+        full.setColor(pal.dark ? 0xff0a84ff : 0xff007aff);
+        android.graphics.drawable.LayerDrawable bar = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{track,
+                new android.graphics.drawable.ClipDrawable(full, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL)});
+        for (int i = 0; i < 2; i++) { bar.setLayerHeight(i, U.dp(6)); bar.setLayerGravity(i, Gravity.CENTER_VERTICAL | Gravity.FILL_HORIZONTAL); }
+        bar.setId(0, android.R.id.background);
+        bar.setId(1, android.R.id.progress); // iOS: blue up to the thumb
+        s.setProgressDrawable(bar);
         android.graphics.drawable.GradientDrawable thumb = new android.graphics.drawable.GradientDrawable();
         thumb.setColor(0xffffffff);
         thumb.setCornerRadius(U.dp(13));
@@ -2822,7 +2854,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     private View lookRow(String label, String[] options, int selected, java.util.function.IntConsumer pick) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(U.dp(2), U.dp(10), 0, 0);
+        row.setMinimumHeight(U.dp(58));
         TextView t = U.text(this, 16, pal.fg, U.REGULAR);
         t.setText(label);
         row.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
@@ -2856,26 +2888,54 @@ public class Launcher extends Activity implements Workspace.Listener {
         b.setContentDescription(group + ": " + b.getText() + (on ? ", selected" : ""));
     }
 
-    private View tile(int glyph, String label, Runnable r) {
+    /** An inset group on the sheet, like a section of iOS settings. */
+    private LinearLayout group(LinearLayout card) {
+        LinearLayout g = new LinearLayout(this);
+        g.setOrientation(LinearLayout.VERTICAL);
+        g.setPadding(U.dp(16), 0, U.dp(12), 0);
+        // on glass, a darker well under the white type (a lighter one lowered its contrast below 4.5:1)
+        g.setBackground(U.round(Glass.look ? 0x2e000000 : pal.sunk, 26).flat());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = U.dp(12);
+        card.addView(g, lp);
+        return g;
+    }
+
+    /** A round button with a filled symbol, as in the Control Center. */
+    private ImageView orb(int symbol, String name, int size, Runnable r) {
+        ImageView v = new ImageView(this);
+        int in = Math.round(U.dp(size) * (size < 50 ? 0.29f : 0.27f));
+        v.setImageDrawable(new Symbol(symbol, pal.fg));
+        v.setPadding(in, in, in, in);
+        android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
+        d.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        d.setColor(U.alpha(pal.fg, 0.14f));
+        v.setBackground(d);
+        v.setContentDescription(name);
+        if (r != null) v.setOnClickListener(x -> r.run());
+        return v;
+    }
+
+    private View tile(int symbol, String label, Runnable r) {
         LinearLayout t = new LinearLayout(this);
         t.setOrientation(LinearLayout.VERTICAL);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(U.dp(4), U.dp(14), U.dp(4), U.dp(14));
-        // on glass, a darker well under the white type (a lighter one lowered its contrast below 4.5:1)
-        t.setBackground(U.round(Glass.look ? 0x24000000 : pal.sunk, Math.min(20, pal.radius)));
-        t.setClickable(true);
-        ImageView iv = new ImageView(this);
-        iv.setImageDrawable(new Glyph(glyph, pal.accent));
-        t.addView(iv, new LinearLayout.LayoutParams(U.dp(26), U.dp(26)));
-        TextView tv = U.text(this, 13, pal.fg, U.MEDIUM);
+        t.setGravity(Gravity.CENTER_HORIZONTAL);
+        ImageView o = orb(symbol, null, 58, null);
+        t.addView(o, new LinearLayout.LayoutParams(U.dp(58), U.dp(58)));
+        TextView tv = U.text(this, 12, pal.fg, U.REGULAR);
         tv.setText(label);
         tv.setGravity(Gravity.CENTER);
-        tv.setPadding(0, U.dp(8), 0, 0);
+        tv.setPadding(0, U.dp(7), 0, 0);
         t.addView(tv);
         t.setOnClickListener(v -> { if (sheet != null) closeSheet(); r.run(); });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
-        lp.setMargins(U.dp(5), 0, U.dp(5), 0);
-        t.setLayoutParams(lp);
+        t.setOnTouchListener((v, e) -> { // gives under the finger and springs back
+            int a = e.getActionMasked();
+            if (a == android.view.MotionEvent.ACTION_DOWN) o.animate().scaleX(0.9f).scaleY(0.9f).setDuration(110).start();
+            else if (a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL)
+                o.animate().scaleX(1f).scaleY(1f).setDuration(340).setInterpolator(new android.view.animation.PathInterpolator(0.2f, 1.7f, 0.4f, 1f)).start();
+            return false;
+        });
+        t.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         return t;
     }
 
