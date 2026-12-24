@@ -8,7 +8,7 @@ An Android home-screen launcher (`com.praiselab.horizon`): clock and agenda, liv
   <img src="docs/customize.jpg" alt="Look sheet: a slider from clear to frosted glass, motion, and shortcuts to widgets, wallpaper and settings" width="200">
 </p>
 
-Home screen, app library, and the Look sheet, on a test phone with sample music.
+Home screen, app library, and the Look sheet. Some apps, the city and the song are hidden or replaced with samples.
 
 ## Download
 
