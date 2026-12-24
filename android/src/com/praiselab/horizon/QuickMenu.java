@@ -247,7 +247,7 @@ final class QuickMenu extends FrameLayout {
 
     /** Back closes what is open inside the panel first. */
     boolean back() {
-        if (over != null) { shrink(); return true; }
+        if (over != null && !shrinking) { shrink(); return true; }
         if (editing) { edit(false); return true; }
         return false;
     }
@@ -875,6 +875,7 @@ final class QuickMenu extends FrameLayout {
     private int bigW, bigH, bigX, bigY;
     private float grown;
     private Tall handedTo;
+    private boolean shrinking;
     private int base; // the states of the panel itself come first in the list
 
     private void hold(View v, Runnable r) {
@@ -932,11 +933,13 @@ final class QuickMenu extends FrameLayout {
     private void shrink() {
         if (over == null) return;
         handedTo = null;
+        shrinking = true;
         grow.start(grown, 0f, 0f, this::grown, this::shrinkNow);
     }
 
     private void shrinkNow() {
         grow.cancel();
+        shrinking = false;
         handedTo = null;
         if (over == null) return;
         removeView(over);

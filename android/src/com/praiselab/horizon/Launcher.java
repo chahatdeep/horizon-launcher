@@ -572,6 +572,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (root.state != DragLayer.IDLE) return;
         if (root.popup != null || root.resize != null) { closeOverlays(true); return; } // the menu first, then the category under it
         if (sheet == null && quick == null && folder == null && allApps.progress() > 0f && allApps.back()) return;
+        if (quick != null && quick.back()) return; // what is open inside the Control Center goes first; Home closes it all
         if (closeOverlays(true)) return;
         if (inlineFolder != null) { closeInlineFolder(); return; }
         if (feed != null && workspace.current == workspace.feedPage()) {
@@ -594,7 +595,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     private boolean closeOverlays(boolean animate) {
         if (root.popup != null) { root.closePopup(animate); return true; }
         if (root.resize != null) { root.closeResize(animate); return true; }
-        if (quick != null) { if (!animate || !quick.back()) closeQuickMenu(animate); return true; }
+        if (quick != null) { closeQuickMenu(animate); return true; }
         if (sheet != null) { closeSheet(animate); return true; }
         if (folder != null) { closeFolder(animate); return true; }
         if (allApps.progress() > 0f) { if (animate) allApps.close(); else allApps.closeNow(); return true; }
