@@ -54,6 +54,7 @@ final class FeedView extends FrameLayout {
     /** Corner radius of the page's cards (the page works out the inner corners from it). */
     private static final int CARD_R = 26;
     private boolean stopped;
+    private final Speaker speaker;
 
     // ---------- pull to refresh ----------
     private final PullIndicator indicator;
@@ -75,6 +76,7 @@ final class FeedView extends FrameLayout {
         act = a;
         cloud = new Cloud(a);
         previews = new Previews(a);
+        speaker = new Speaker(a);
         slop = ViewConfiguration.get(a).getScaledTouchSlop();
         indicator = new PullIndicator(a);
         indicator.setAlpha(0f);
@@ -366,6 +368,7 @@ final class FeedView extends FrameLayout {
     /** The page is gone for good (turned off in settings, or the Google feed took its place). */
     void destroy() {
         resetPull();
+        speaker.stop();
         removeCallbacks(refreshPage);
         sideBack = sideOn = false;
         if (web == null) return;
@@ -626,6 +629,25 @@ final class FeedView extends FrameLayout {
         public void preview(String key, String url) {
             if (stopped) return;
             previews.preview(url, json -> js("window.hz&&hz.onPreview(" + JSONObject.quote(key) + "," + (json == null ? "null" : json) + ")"));
+        }
+
+        /** Reads these texts aloud, one after another; an empty list stops. hz.onSpeak hears which one, or -1 at the end. */
+        @JavascriptInterface
+        public void speak(String json) {
+            java.util.List<String> t = new java.util.ArrayList<>();
+            try { org.json.JSONArray a = new org.json.JSONArray(json); for (int i = 0; i < Math.min(12, a.length()); i++) { String s = a.getString(i); t.add(s.substring(0, Math.min(600, s.length()))); } }
+            catch (Exception e) { return; }
+            act.runOnUiThread(() -> {
+                if (t.isEmpty() || web == null) speaker.stop();
+                else speaker.speak(t, i -> js("window.hz&&hz.onSpeak&&hz.onSpeak(" + i + ")"));
+            });
+        }
+
+        /** All stories of a section (Top stories, World...) with their pictures, in one request. */
+        @JavascriptInterface
+        public void section(String topic) {
+            if (stopped) return;
+            previews.section(topic, json -> js("window.hz&&hz.onSection&&hz.onSection(" + JSONObject.quote(topic) + "," + (json == null ? "null" : json) + ")"));
         }
 
         @JavascriptInterface

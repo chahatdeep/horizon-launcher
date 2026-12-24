@@ -24,6 +24,9 @@ final class Usage {
     private static List<Apps.App> cache;
     private static long cacheAt;
 
+    /** An app was hidden or shown again: the next look at the list is a fresh one. */
+    static void reset() { cache = null; }
+
     static List<Apps.App> recent(Context c, Apps apps, java.util.Set<String> hidden, int n) {
         long now0 = System.currentTimeMillis();
         if (cache != null && now0 - cacheAt < 4000) return cache;

@@ -37,10 +37,13 @@ import java.util.regex.Pattern;
  * carries a signature for it, and Google's batchexecute endpoint trades ID + signature for the address. Then
  * the publisher page's head gives og:image, og:description and the icon.
  *
+ * Many publishers refuse such a request, so the sections (Top stories, World...) come from Google News' own section
+ * page first: one request gives the publisher's address, picture, summary, icon and the event for some 300 stories.
+ *
  * Limits, on purpose (this is not a general fetcher, and Cloud's allowlist is untouched):
  * only Google News article links go in; https only, on every redirect; no cookies, credentials or personal
  * data in any request; short timeouts; byte caps (publisher pages are read only up to the end of head or
- * 256 KB); at most 3 previews at a time; at most 24 link lookups at once and then one every 12 seconds, however far
+ * 400 KB); at most 3 previews at a time; at most 24 link lookups at once and then one every 12 seconds, however far
  * the list is scrolled, and none for 15 minutes after Google says too many requests; image
  * addresses must be https. Results are cached in memory and on disk for 3 days. Nothing new starts while
  * Horizon is in the background.
@@ -53,7 +56,7 @@ final class Previews {
     // publishers turn away unknown clients, so their pages are asked for as a generic phone browser would
     private static final String WEB_UA = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36";
     private static final long TTL = 3L * 24 * 3600 * 1000, FAIL_TTL = 30L * 60 * 1000;
-    private static final int PAGE_CAP = 256 * 1024, GOOGLE_CAP = 2 * 1024 * 1024, IMAGE_CAP = 5 * 1024 * 1024;
+    private static final int PAGE_CAP = 400 * 1024, GOOGLE_CAP = 2 * 1024 * 1024, IMAGE_CAP = 5 * 1024 * 1024;
     private static final long DISK_CAP = 40L * 1024 * 1024;
 
     private final File dir;
@@ -76,7 +79,16 @@ final class Previews {
     private boolean paused;
     private int writes;
 
+    private final Context ctx;
+
+    /** A section's page is close to 1 MB: on mobile data it is fetched far less often. */
+    private long sectionTtl() {
+        android.net.ConnectivityManager cm = ctx.getSystemService(android.net.ConnectivityManager.class);
+        return cm != null && cm.isActiveNetworkMetered() ? 3 * 3600_000L : SECTION_TTL;
+    }
+
     Previews(Context c) {
+        ctx = c.getApplicationContext();
         dir = new File(c.getCacheDir(), "previews");
         //noinspection ResultOfMethodCallIgnored
         dir.mkdirs();
@@ -102,6 +114,92 @@ final class Previews {
             if (json != null) mem.put(id, json);
             reply.send(json);
         });
+    }
+
+    private static final java.util.Map<String, Long> sectionAt = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long SECTION_TTL = 20 * 60_000L;
+    private static final Object SECTION = new Object();
+
+    /** The stories of a section as a JSON array, or null; at most one request per section every 20 minutes. */
+    void section(String topic, Reply reply) {
+        if (topic == null || !topic.matches("top|[A-Z]{3,20}")) { reply.send(null); return; }
+        enqueue(() -> {
+            String out = null;
+            try { synchronized (SECTION) { // one after another
+                File f = new File(dir, "s2_" + topic);
+                long age = System.currentTimeMillis() - f.lastModified();
+                boolean have = f.exists() && age < TTL;
+                Long tried = sectionAt.get(topic);
+                boolean ask = !(have && age < sectionTtl()) && (tried == null || System.currentTimeMillis() - tried > 3 * 60_000L)
+                        && System.currentTimeMillis() > googleQuietUntil;
+                if (ask) {
+                    sectionAt.put(topic, System.currentTimeMillis());
+                    try {
+                        String at = "top".equals(topic) ? "topics/CAAqJggKIiBDQkFTRWdvSUwyMHZNRFZxYUdjU0FtVnVHZ0pWVXlnQVAB" : "headlines/section/topic/" + topic;
+                        Page p = get("https://news.google.com/" + at + "?hl=en-US&gl=US&ceid=US:en", "GET", null, null, WEB_UA, SECTION_CAP, null, false, true);
+                        out = stories(p.bytes);
+                        if (out != null) {
+                            File part = new File(dir, "s2_" + topic + ".part");
+                            try (FileOutputStream o = new FileOutputStream(part)) { o.write(out.getBytes(StandardCharsets.UTF_8)); }
+                            //noinspection ResultOfMethodCallIgnored
+                            part.renameTo(f);
+                            written();
+                        }
+                    } catch (Throwable ignored) { out = null; } // the feed and the single lookups still work
+                }
+                if (out == null && have) try { out = new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8); } catch (Exception ignored) { }
+            } } catch (Throwable t) { android.util.Log.w("Horizon", "stories section", t); } // the page always hears back
+            reply.send(out);
+        });
+    }
+
+    private static final int SECTION_CAP = 9 * 1024 * 1024;
+
+    /** Reads the stories out of the page's data block. Any other shape of page gives null. */
+    static String stories(byte[] page) throws Exception {
+        byte[] mark = "AF_initDataCallback({key:".getBytes(StandardCharsets.US_ASCII), end = "</script>".getBytes(StandardCharsets.US_ASCII);
+        int best = -1, size = 0;
+        for (int i = indexOf(page, mark, 0); i >= 0; i = indexOf(page, mark, i + mark.length)) {
+            int e = indexOf(page, end, i);
+            if (e < 0) e = page.length;
+            if (e - i > size) { size = e - i; best = i; }
+        }
+        if (best < 0) return null;
+        String s = new String(page, best, size, StandardCharsets.UTF_8);
+        int d = s.indexOf("data:");
+        if (d < 0) return null;
+        Object root = new org.json.JSONTokener(s.substring(d + 5)).nextValue();
+        org.json.JSONArray out = new org.json.JSONArray();
+        if (root instanceof org.json.JSONArray) collect((org.json.JSONArray) root, out, 0);
+        return out.length() == 0 ? null : out.toString();
+    }
+
+    private static void collect(org.json.JSONArray n, org.json.JSONArray out, int depth) {
+        if (depth > 40 || out.length() >= 320) return;
+        org.json.JSONArray id = n.length() > 11 && n.optInt(0) == 13 ? n.optJSONArray(1) : null;
+        if (id != null && id.optString(1).matches("[A-Za-z0-9_-]{20,600}") && n.opt(2) instanceof String) {
+            try {
+                org.json.JSONArray at = n.optJSONArray(4), pics = n.optJSONArray(8), pic = pics == null ? null : pics.optJSONArray(0), pub = n.optJSONArray(10), ev = n.optJSONArray(11);
+                String url = n.optString(6);
+                if (!url.startsWith("https://") || pub == null) return;
+                JSONObject o = new JSONObject().put("id", id.optString(1)).put("title", n.optString(2)).put("url", url).put("src", pub.optString(2)).put("at", at == null ? 0 : at.optLong(0) * 1000L);
+                if (n.opt(3) instanceof String) o.put("description", clip(n.optString(3), 240));
+                org.json.JSONArray ic = pub.optJSONArray(3);
+                if (ic != null && ic.optString(0).startsWith("https://")) o.put("icon", ic.optString(0));
+                if (pic != null && pic.optString(0).matches("api/attachments/[A-Za-z0-9_-]+")) {
+                    int w = Math.min(1080, Math.max(1, pic.optInt(2))), h = Math.max(1, Math.round(pic.optInt(3) * (w / (float) Math.max(1, pic.optInt(2)))));
+                    String kept = "https://news.google.com/" + pic.optString(0) + "=-w" + w + "-h" + h + "-p-df", own = pic.optString(13);
+                    boolean good = own.startsWith("https://"); // the publisher's is larger; Google's copy when it is refused
+                    o.put("image", good ? own : kept);
+                    if (good) o.put("alt", kept);
+                }
+                org.json.JSONArray e = ev == null ? null : ev.optJSONArray(0), eid = e == null ? null : e.optJSONArray(1);
+                if (eid != null && eid.opt(1) instanceof String && e.opt(2) instanceof String) o.put("ev", eid.optString(1)).put("evt", e.optString(2));
+                out.put(o);
+            } catch (org.json.JSONException ignored) { }
+            return;
+        }
+        for (int i = 0; i < n.length(); i++) if (n.opt(i) instanceof org.json.JSONArray) collect(n.optJSONArray(i), out, depth + 1);
     }
 
     /** Horizon went to the background: queued previews are dropped (the page asks again when it is back). */
@@ -205,6 +303,10 @@ final class Previews {
      * Reads until cap bytes, or a little past stop when it appears. An image over the cap is refused, not cut.
      */
     private static Page get(String url, String method, String body, String type, String ua, int cap, String stop, boolean image) throws Exception {
+        return get(url, method, body, type, ua, cap, stop, image, false);
+    }
+
+    private static Page get(String url, String method, String body, String type, String ua, int cap, String stop, boolean image, boolean raw) throws Exception {
         for (int hop = 0; hop < 6; hop++) {
             if (!url.startsWith("https://")) throw new Exception("not https");
             HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
@@ -257,15 +359,17 @@ final class Previews {
                 if (image && in.read() != -1) throw new Exception("too big");
                 p.bytes = out.toByteArray();
             } finally { c.disconnect(); }
-            p.body = image ? null : new String(p.bytes, StandardCharsets.UTF_8);
+            p.body = image || raw ? null : new String(p.bytes, StandardCharsets.UTF_8);
             return p;
         }
         throw new Exception("too many redirects");
     }
 
-    private static int indexOf(byte[] b, byte[] m) {
+    private static int indexOf(byte[] b, byte[] m) { return indexOf(b, m, 0); }
+
+    private static int indexOf(byte[] b, byte[] m, int from) {
         outer:
-        for (int i = 0; i <= b.length - m.length; i++) {
+        for (int i = from; i <= b.length - m.length; i++) {
             for (int j = 0; j < m.length; j++) if (b[i + j] != m[j]) continue outer;
             return i;
         }
@@ -346,9 +450,9 @@ final class Previews {
         try {
             images.acquire();
             try {
-                Page p = get(u, "GET", null, null, WEB_UA, IMAGE_CAP, null, true);
-                if (p.type != null && !p.type.startsWith("image/")) return error();
-                byte[] out = scale(p.bytes, w);
+                byte[] out = picture(u, w);
+                String alt = req.getQueryParameter("a"); // Google's copy, for a publisher that refuses
+                if (out == null && alt != null && alt.startsWith("https://news.google.com/api/attachments/")) out = picture(alt, w);
                 if (out == null) return error();
                 try (FileOutputStream o = new FileOutputStream(f)) { o.write(out); }
                 written();
@@ -358,6 +462,13 @@ final class Previews {
         } catch (Exception e) {
             return error();
         }
+    }
+
+    private static byte[] picture(String u, int w) {
+        try {
+            Page p = get(u, "GET", null, null, WEB_UA, IMAGE_CAP, null, true);
+            return p.type != null && !p.type.startsWith("image/") ? null : scale(p.bytes, w);
+        } catch (Exception e) { return null; }
     }
 
     private static byte[] scale(byte[] data, int w) {

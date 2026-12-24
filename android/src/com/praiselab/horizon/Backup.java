@@ -71,7 +71,13 @@ final class Backup {
         if (ws != null) Files.write(new File(c.getFilesDir(), "workspace.json").toPath(), ws.toString().getBytes(StandardCharsets.UTF_8));
         JSONObject prefs = o.optJSONObject("prefs");
         if (prefs != null) {
-            SharedPreferences.Editor e = c.getSharedPreferences("launcher", Context.MODE_PRIVATE).edit().clear();
+            SharedPreferences sp = c.getSharedPreferences("launcher", Context.MODE_PRIVATE);
+            java.util.Map<String, ?> was = sp.getAll();
+            SharedPreferences.Editor e = sp.edit().clear();
+            // one-time changes already made here (dark1, pair1...) that an older backup doesn't know: they would run again
+            // at the next start and change the look and layout that were just restored
+            for (java.util.Map.Entry<String, ?> x : was.entrySet())
+                if (Boolean.TRUE.equals(x.getValue()) && (x.getKey().matches("[A-Za-z]+[0-9]") && !x.getKey().equals("clockZone2") || x.getKey().equals("glanceOff"))) e.putBoolean(x.getKey(), true);
             fill(e, prefs);
             e.putBoolean("reloadStore", true).putLong("stamp", System.nanoTime()).commit();
         }

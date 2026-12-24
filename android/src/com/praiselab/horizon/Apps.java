@@ -185,8 +185,10 @@ final class Apps {
         icons.put(a.key, b);
         final Bitmap save = b;
         DISK.execute(() -> {
-            try (java.io.FileOutputStream o = new java.io.FileOutputStream(f)) { save.compress(Bitmap.CompressFormat.PNG, 100, o); }
-            catch (Exception ignored) { }
+            java.io.File part = new java.io.File(f.getPath() + ".part"); // whole or not at all: a cut-off picture was kept for good
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(part)) { save.compress(Bitmap.CompressFormat.PNG, 100, o); }
+            catch (Exception e) { part.delete(); return; }
+            part.renameTo(f);
         });
         return b;
     }

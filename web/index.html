@@ -317,6 +317,36 @@ body.ink .greet,body.ink .dateline{text-shadow:none}
 .sc-btn[aria-pressed="true"]{color:var(--danger)}
 .sc-btn[aria-pressed="true"] svg{fill:currentColor}
 .sc.in{animation:scin .28s ease-out}
+button.sc-src{text-align:left;font-size:inherit;color:inherit;height:40px;padding:0}
+.sc-ico.big{width:36px;height:36px;font-size:16px}
+.cov{display:flex;align-items:center;gap:8px;width:calc(100% - 32px);margin:0 16px;height:46px;border-top:1px solid var(--line);font-size:14px;font-weight:600;text-align:left}
+.cov small{margin-left:auto;font-size:13px;font-weight:400;color:var(--fg-2)}
+.cov-i{display:flex}
+.cov-i .sc-ico+.sc-ico{margin-left:-6px;box-shadow:0 0 0 2px var(--tray,var(--surface-solid))}
+.cov-i svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
+.tops{padding:0;overflow:hidden;margin-bottom:12px}
+body.feed .card.tops{padding:0 0 6px}
+.tops-h{display:flex;align-items:center;justify-content:space-between;padding:10px 6px 8px 16px}
+.tops-h h2{margin:0;font-family:var(--font);font-size:19px;font-weight:700;letter-spacing:-.01em}
+.tops .sc{content-visibility:visible}
+body.feed .tops-h .act{color:var(--fg)}
+.tops .sc,.tops .lr-o{transition:opacity .25s}
+.tops.reading .sc:not(.now),.tops.reading .lr:not(.now) .lr-o{opacity:.45}
+.lr{display:flex;align-items:center;min-height:64px}
+.lr+.lr{border-top:1px solid var(--line)}
+.lr-o{display:flex;align-items:center;gap:14px;flex:1;min-width:0;text-align:left;padding:12px 0}
+.lr-b{flex:1;min-width:0}
+.lr-t{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font-size:15.5px;line-height:1.32;font-weight:600}
+.lr-m{display:block;margin-top:5px;font-size:13px;color:var(--fg-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lr img{width:72px;height:72px;border-radius:12px;object-fit:cover;flex:none}
+.lr .sc-ico img{width:100%;height:100%;border-radius:0}
+.tops .lr{margin:0 16px}
+.tops .sc+.lr{border-top:1px solid var(--line)}
+.sheet .lrs{margin:6px 4px 0}
+.srch{display:flex;align-items:center;gap:12px;padding:4px 4px 6px}
+.srch h2{flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sheet .lib{margin:10px 0 4px}
+.cmenu.line svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
 @keyframes scin{from{opacity:0}to{opacity:1}}
 .sc.gone{contain-intrinsic-size:auto 56px}
 .scgone{display:flex;align-items:center;gap:8px;min-height:56px;padding:0 8px 0 16px;font-size:14px;color:var(--fg-2)}
@@ -453,6 +483,7 @@ body.feed .hib svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-w
     <section class="card offer" id="offer" hidden><b>Put stories first?</b><p>Your other cards can fold into one row at the top. Tap one there to open it. Customize page switches back.</p><div class="row"><button class="btn" id="offerYes">Fold cards</button><button class="btn q" id="offerNo">Keep as is</button></div></section>
     <div id="storiesBlk" role="feed" aria-label="Stories">
       <div class="topbar"><div class="chips topics" id="topics" role="group" aria-label="Topics"></div></div>
+      <section class="card tops" id="tops" aria-label="Top stories" hidden></section>
       <div id="news"></div>
       <div class="tail" id="newsTail" aria-live="polite"></div>
     </div>
@@ -712,6 +743,7 @@ function loadEvents(){
 const hex = c => '#' + ((c>>>0)&0xffffff).toString(16).padStart(6,'0');
 const h24 = () => N && N.time24 ? N.time24() : false; // the phone's own 24-hour setting, which the page's language knows nothing of
 const tfmt = ms => new Date(ms).toLocaleTimeString([], {hour:'numeric', minute:'2-digit', ...(N && N.time24 ? {hourCycle: h24() ? 'h23' : 'h12'} : {})});
+const asOf = ms => (ms < todayStart() ? new Date(ms).toLocaleDateString([], {weekday:'short'}) + ' ' : '') + tfmt(ms); // yesterday's reading says so
 const todayStart = () => { const d=new Date(); return new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime() };
 function normEvents(days = 8){
   const now = Date.now(), today = todayStart();
@@ -807,11 +839,13 @@ function sampleMs(){
     {id:'ms0',ms:true,url:'',title:'Sample Outlook: faculty meeting',begin:half+H,end:half+2*H,allDay:false,loc:'Teams',color:OUTLOOK_BLUE},
     {id:'ms1',ms:true,url:'',title:'Sample Outlook: office hours',begin:t0+D+13*H,end:t0+D+14*H,allDay:false,loc:'Room 312',color:OUTLOOK_BLUE}];
 }
+const msTicked = new Map(); // when a To Do task was ticked here
 async function syncMs(force){
   if(!ms.on || msSyncing) return;
   if(ms.mock){ if(!MSTASKS.length || force) sampleMs(); renderTasks(); renderAgenda(); return }
   if(!force && Date.now()-store.get('hz-ms-at',0) < 5*60e3) return;
   msSyncing = true; renderTasks();
+  const began = Date.now();
   try{
     const lists = (await graph('GET','/me/todo/lists')).value || [];
     const tasks = [];
@@ -821,7 +855,7 @@ async function syncMs(force){
         due: t.dueDateTime ? Date.parse(t.dueDateTime.dateTime.slice(0,19)+'Z') : 0}));
     }
     tasks.sort((a,b)=>(b.imp-a.imp) || ((a.due||9e15)-(b.due||9e15)));
-    MSTASKS = tasks;
+    MSTASKS = tasks.filter(t => !(msTicked.get(t.id) > began)); // ticked while this was loading: the answer is from before
     MSLISTS = lists.map(l=>({id:l.id, name:l.displayName, def:l.wellknownListName==='defaultList'}));
     const s = new Date(todayStart()).toISOString(), e = new Date(todayStart()+8*864e5).toISOString();
     const cv = await graph('GET', `/me/calendarView?startDateTime=${s}&endDateTime=${e}&$top=100&$orderby=start/dateTime&$select=subject,start,end,isAllDay,location,webLink,isCancelled`);
@@ -920,11 +954,11 @@ $('#tasks').addEventListener('click', async e=>{
   if(del){ TASKS=TASKS.filter(x=>x.id!=del.dataset.del); saveTasks(); renderTasks() }
   if(mt){
     const t = MSTASKS.find(x=>x.id===mt.dataset.mt); if(!t || t.d) return;
-    t.d = true; renderTasks();
+    t.d = true; msTicked.set(t.id, Date.now()); renderTasks();
     const off = setTimeout(()=>{ MSTASKS = MSTASKS.filter(x=>x!==t); store.set('hz-ms-tasks', MSTASKS); renderTasks() }, 900);
     if(ms.mock) return;
     try{ await graph('PATCH', `/me/todo/lists/${encodeURIComponent(t.listId)}/tasks/${encodeURIComponent(t.id)}`, {status:'completed'}) }
-    catch(err){ clearTimeout(off); t.d=false; if(!MSTASKS.includes(t)) MSTASKS.unshift(t); store.set('hz-ms-tasks', MSTASKS); renderTasks(); toast('Couldn’t update To Do. Try again.') }
+    catch(err){ clearTimeout(off); msTicked.delete(t.id); t.d=false; if(!MSTASKS.includes(t)) MSTASKS.unshift(t); store.set('hz-ms-tasks', MSTASKS); renderTasks(); toast('Couldn’t update To Do. Try again.') }
   }
 });
 
@@ -987,7 +1021,8 @@ function markSeen(t, ids){
 /** Adds a feed's stories to the topic's pool (the feed's copy wins); returns the keys that were not there before. */
 function mergePool(t, items){
   const old = poolOf(t).items, have = new Set(old.map(keyOf)), fresh = [], byKey = new Map();
-  items.forEach((s, i) => { s.r = i; if(keyOf(s) && !have.has(keyOf(s))) fresh.push(keyOf(s)) });
+  const was = new Map(old.map(s => [keyOf(s), s]));
+  items.forEach((s, i) => { const o = was.get(keyOf(s)); s.r = s.c == null ? i : s.c; if(o && o.ev && !s.ev){ s.ev = o.ev; s.evt = o.evt; s.evn = o.evn } if(keyOf(s) && !have.has(keyOf(s))) fresh.push(keyOf(s)) });
   items.concat(old).forEach(s => { const k = keyOf(s); if(k && !byKey.has(k)) byKey.set(k, s) });
   const cut = Date.now() - POOL_AGE;
   const p = {at: Date.now(), items: [...byKey.values()].filter(s => !s.at || s.at > cut).sort(newest).slice(0, POOL_CAP)};
@@ -1014,7 +1049,9 @@ async function freshen(t){
   if(quiet()) return {state:'busy', fresh:[]};
   return mayFetch(t) ? fetchTopic(t) : {state:'cached', fresh:[]};
 }
-const sources = t => t === FORYOU ? prefs.topics : [t];
+let follows = store.get('hz-news-follow', []); if(!Array.isArray(follows)) follows = [];
+const srcTopic = n => `source:"${n.replace(/"/g, '')}"`; // a followed source is one more topic: Google News' own search for it
+const sources = t => t === FORYOU ? prefs.topics.concat(follows.slice(0, 6).map(srcTopic)) : [t];
 function extras(t){ // which sections carry the list on: a fixed rotation, so the requests say nothing about you
   const l = t === FORYOU ? TOPUP.concat('top').filter(x => !prefs.topics.includes(x)) : t === 'top' ? TOPUP : [];
   const n = l.length ? store.get('hz-news-topup', 0) % l.length : 0;
@@ -1055,7 +1092,7 @@ function score(s, F){
   const pv = PV.get(s.id);
   return 1.6*Math.pow(.5, h/12) + .7*Math.max(0, 1 - (s.r == null ? 30 : s.r)/40)
     + .9*Math.tanh((learn.src[s.src]||0)/3) + .8*Math.tanh((learn.top[s.t]||0)/3) + 1.2*Math.tanh(w/4)
-    + (F.fresh.has(keyOf(s)) ? .5 : 0) + (pv ? (pv.image ? .35 : -.3) : 0) - (s.x ? .5 : 0) - (s.old ? 4 : 0);
+    + (follows.includes(s.src) ? .8 : 0) + (F.fresh.has(keyOf(s)) ? .5 : 0) + (pv ? (pv.image ? .35 : -.9) : 0) - (s.x ? .5 : 0) - (s.old ? 4 : 0);
 }
 function sameStory(a, b){
   let n = 0; a.forEach(w => { if(b.has(w)) n++ });
@@ -1066,7 +1103,7 @@ function sameStory(a, b){
 let feed = null, nxt = null; // the list on the page, and one being prepared to replace it
 let vis = false, lastView = store.get('hz-feed-view', 0);
 const newFeed = t => { const el = document.createElement('div'); el.className = 'news' + (size('stories')==='compact' ? ' compact' : '');
-  return {t, el, at:Date.now(), items:[], saved:[], plan:[], cand:null, extra:new Set(), fresh:new Set(), dups:[], titles:[], recent:[], pics:new Map(), vp:0, load:0, busy:false, end:false, err:'', again:false, quiet:false} };
+  return {t, el, at:Date.now(), items:[], saved:[], plan:[], cand:null, extra:new Set(), asked:new Map(), fresh:new Set(), dups:[], titles:[], evs:new Set(), recent:[], pics:new Map(), vp:0, load:0, busy:false, end:false, err:'', again:false, quiet:false} };
 
 function candidates(F){
   const seen = seenOf(F.t), have = new Set(F.items.concat(F.saved, F.plan).map(x => keyOf(x.s))), out = new Map(), cut = Date.now() - 72*36e5;
@@ -1091,8 +1128,8 @@ function pick(F){
       if(v > bv){ bv = v; bi = i }
     }
     const s = c.splice(bi, 1)[0], w = terms(s.title);
-    if(F.titles.some(x => sameStory(x, w))){ F.dups.push(keyOf(s)); continue }
-    F.titles.push(w); r.unshift(s); if(r.length > 8) r.pop();
+    if((s.ev && F.evs.has(s.ev)) || inTops(F, s, w) || F.titles.some(x => sameStory(x, w))){ F.dups.push(keyOf(s)); continue }
+    if(s.ev) F.evs.add(s.ev); F.titles.push(w); r.unshift(s); if(r.length > 8) r.pop();
     return s;
   }
   return null;
@@ -1101,35 +1138,78 @@ function pick(F){
 /* previews (Previews.java): publisher's address, picture, summary and icon, a few stories ahead */
 const PV = new Map(), WAIT = new Map(); // story id -> preview; story id -> slots waiting for it
 const httpsUrl = u => typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/.test(u) ? u : '';
-const imgUrl = (u, w) => `https://horizon.app/img?w=${w}&u=${encodeURIComponent(u)}`;
+const imgUrl = (u, w, a) => `https://horizon.app/img?w=${w}&u=${encodeURIComponent(u)}${a ? '&a=' + encodeURIComponent(a) : ''}`;
 const picWidth = () => size('stories')==='compact' ? 360 : Math.min(1080, Math.ceil(((innerWidth||412) - 20) * (devicePixelRatio||1) / 120) * 120);
 function prepare(F, s){
   const slot = {s, F, ready:false, at:Date.now(), form:'text', pv:null, img:null};
   if(!s.id || !N || !N.preview){ slot.ready = true; return slot }
-  if(PV.has(s.id)) settle(slot, PV.get(s.id));
-  else { const w = WAIT.get(s.id); WAIT.set(s.id, (w||[]).concat(slot)); if(!w) N.preview(s.id, s.link) }
-  return slot;
+  look4(slot); return slot;
 }
+/** Its section's page first (one request for all its stories), then the story by itself. */
+function look4(slot){
+  const s = slot.s, go = () => {
+    if(PV.has(s.id)){ settle(slot, PV.get(s.id)); return }
+    const w = WAIT.get(s.id); WAIT.set(s.id, (w||[]).concat(slot)); if(!w) N.preview(s.id, s.link);
+  };
+  const p = PV.has(s.id) ? null : section(s.t); if(p) p.then(go); else go();
+}
+/* a section's page from Google News (Previews.section): pictures even from publishers who refuse the phone, and which
+   stories are about the same event. Your own topics are searches, which have no such page */
+const SECT = new Map();
+const isSection = t => t === 'top' || /^[A-Z]{3,20}$/.test(t||'');
+function section(t){
+  if(!N || !N.section || !isSection(t)) return null;
+  const x = SECT.get(t); if(x && (x.done || Date.now() - x.at < x.ttl)) return x.done ? x.p : null;
+  const y = {at:Date.now(), ttl:5*60e3}; y.p = new Promise(r => { y.done = ok => { y.done = null; y.at = Date.now(); if(ok) y.ttl = 20*60e3; r() } });
+  SECT.set(t, y); N.section(t); setTimeout(() => y.done && y.done(false), 9000);
+  return y.p;
+}
+hz.onSection = (t, list) => {
+  const y = SECT.get(t), ok = Array.isArray(list) && list.length > 0;
+  if(ok){
+    const items = [], evs = new Map(), here = [];
+    if(COV.size > 900) COV.clear();
+    list.forEach(a => { if(!a || !a.id || typeof a.title !== 'string') return;
+      const pv = {url:a.url, image:a.image, alt:a.alt, icon:a.icon, description:a.description}, s = {id:a.id, title:a.title, src:a.src||'', at:a.at||0, link:`https://news.google.com/rss/articles/${a.id}?oc=5`, ev:a.ev, evt:a.evt, t};
+      PV.set(a.id, pv); here.push({s, pv});
+      const ev = a.ev || a.id; if(!evs.has(ev)) evs.set(ev, 0);
+      if(a.ev){ const l = COV.get(ev) || []; if(!l.some(x => x.s.id === a.id)) l.push({s, pv}); COV.set(ev, l) }
+      s.c = [...evs.keys()].length - 1; const n = evs.get(ev);
+      if(a.image && a.at && n < 3){ evs.set(ev, n + 1); items.push(s) } });
+    here.forEach(({s}) => { if(s.ev) s.evn = new Set(COV.get(s.ev).map(x => x.s.src)).size });
+    if(t === 'top') setTops(here);
+    if(feed) feed.items.forEach(setCov);
+    const at = poolOf(t).at; mergePool(t, items); poolOf(t).at = at; // the topic's own feed keeps its own 15 minutes
+    if(feed && (sources(feed.t).includes(t) || feed.extra.has(t))){ feed.cand = null; feed.end = false }
+  }
+  if(y && y.done) y.done(ok); else if(y && ok) y.ttl = 20*60e3;
+  if(ok) queueFill();
+};
 hz.onPreview = (k, data) => {
   const w = WAIT.get(k) || []; WAIT.delete(k);
-  if(data && !data.retry){ if(PV.size > 600) PV.clear(); PV.set(k, data) } // retry: offline or Google's pause, not the story
+  if(data && !data.retry){ if(PV.size > 2500) PV.clear(); PV.set(k, data) } // retry: offline or Google's pause, not the story
   w.forEach(slot => settle(slot, data && !data.retry ? data : null));
 };
 function settle(slot, pv){
   const F = slot.F; slot.pv = pv;
   const pic = pv && httpsUrl(pv.image), done = () => { if(!slot.item) slot.ready = true; else late(slot); queueFill() };
-  if(!pic || slot.item || F.pics.has(pic)){ done(); return } // the same picture twice is a publisher's logo, not a photo
+  if(!pic || F.pics.has(pic)){ done(); return } // the same picture twice is a publisher's logo, not a photo
   F.pics.set(pic, 1);
   const w = picWidth(), i = new Image(); i.alt = ''; i.decoding = 'async'; i.referrerPolicy = 'no-referrer';
   i.onload = () => { const a = i.naturalWidth, b = i.naturalHeight;
     if(a >= 200 && b >= 100){ slot.img = i; slot.w = w; slot.form = a >= Math.min(480, w) && a/b >= 1.2 ? 'big' : 'thumb' }
     done() };
   i.onerror = done;
-  i.src = imgUrl(pic, w);
+  i.src = imgUrl(pic, w, pv.alt);
 }
-/** The preview came after its card was shown as text: the card keeps its shape and gains the icon and the address. */
-function late(slot){ const it = slot.item; if(!slot.pv) return; it.pv = slim(slot.pv); if(it.el && it.el.isConnected) setIcon(it.el, it.pv) }
-const slim = pv => pv ? {url:httpsUrl(pv.url), image:httpsUrl(pv.image), icon:httpsUrl(pv.icon), description:String(pv.description||'').slice(0,240)} : null;
+/** The preview came after its card was shown as text. Below the screen the card takes its picture; one you are looking at keeps its shape. */
+function late(slot){
+  const it = slot.item; if(!slot.pv) return; it.pv = slim(slot.pv);
+  if(!it.el || !it.el.isConnected) return;
+  if(slot.img && it.form === 'text' && (!vis || it.el.getBoundingClientRect().top > innerHeight)){ it.form = slot.form; const el = it.el; el.replaceWith(cardEl(it, slot.w === picWidth() ? slot.img : null)); saveFeed(slot.F) }
+  else setIcon(it.el, it.pv);
+}
+const slim = pv => pv ? {url:httpsUrl(pv.url), image:httpsUrl(pv.image), alt:httpsUrl(pv.alt), icon:httpsUrl(pv.icon), description:String(pv.description||'').slice(0,240)} : null;
 
 const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20S4 15.2 4 9.4A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8 2.4C20 15.2 12 20 12 20z"/></svg>';
 const DOTS = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5.5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="18.5" r="1.8"/></svg>';
@@ -1144,7 +1224,7 @@ function cardEl(it, img){
   el.className = `sc ${row ? 'sr' : 'card'} f-${form}`; el._it = it; it.el = el;
   const d = sz === 'detailed' && form === 'big' && pv ? (pv.description||'').trim() : '', pic = '<span class="sc-img"></span>';
   el.innerHTML = `<button class="sc-open">${form==='big' ? pic : ''}<span class="sc-b"><span class="sc-t">${esc(s.title)}</span>${d && d.toLowerCase() !== s.title.toLowerCase() ? `<span class="sc-d">${esc(d)}</span>` : ''}</span>${form==='thumb' ? pic : ''}</button>
-    <div class="sc-f"><i class="sc-ico" aria-hidden="true">${esc((s.src||'?')[0])}</i><span class="sc-src">${esc(s.src)}${s.at ? ' · ' + ago(s.at) : ''}</span>
+    <div class="sc-f"><i class="sc-ico" aria-hidden="true">${esc((s.src||'?')[0])}</i><button class="sc-src" data-a="src">${esc(s.src)}${s.at ? ' · ' + ago(s.at) : ''}</button>
     <button class="sc-btn" data-a="like" aria-pressed="${!!learn.like[keyOf(s)]}" aria-label="Like">${HEART}</button><button class="sc-btn" data-a="share" aria-label="Share">${SV.share}</button><button class="sc-btn kebab" data-a="more" aria-label="More for this story">${DOTS}</button></div>`;
   if(form !== 'text'){
     const box = el.querySelector('.sc-img');
@@ -1152,10 +1232,10 @@ function cardEl(it, img){
     else { img = new Image(); img.alt = ''; img.decoding = 'async'; img.referrerPolicy = 'no-referrer'; const i = img;
       i.onload = () => i.classList.add('on');
       i.onerror = () => { it.form = 'text'; if(it.el === el && el.parentNode) el.replaceWith(cardEl(it)) }; // no longer there: a text card, never an empty picture
-      i.src = imgUrl(pv.image, picWidth()) }
+      i.src = imgUrl(pv.image, picWidth(), pv.alt) }
     box.appendChild(img);
   }
-  setIcon(el, pv);
+  setIcon(el, pv); setCov(it);
   return el;
 }
 function add(F, x){ // x: a prepared slot, or a saved item
@@ -1163,6 +1243,7 @@ function add(F, x){ // x: a prepared slot, or a saved item
   if(it.form !== 'text' && !(it.pv && httpsUrl(it.pv.image))) it.form = 'text';
   F.items.push(it);
   const el = cardEl(it, x.F && x.w === picWidth() ? x.img : null);
+  if(!x.F && it.form === 'text' && !(it.pv && it.pv.image) && it.s.id && N && N.preview) look4({s:it.s, F, ready:true, at:Date.now(), form:'text', pv:null, img:null, item:it}); // kept without a picture last time: there may be one now
   if(F.sk) el.classList.add('in'); // it takes a skeleton's place on screen
   F.el.appendChild(el);
 }
@@ -1181,7 +1262,7 @@ function take(F){
   p.forEach(x => { if(!x.ready && now - x.at > 7000) x.ready = true });
   const ready = p.filter(x => x.ready), wait = ready.length < p.length;
   let x;
-  if(!F.items.length){ x = ready.find(r => r.form === 'big'); if(!x && wait && now - p[0].at < 3000) return null }
+  if(!F.items.length){ x = ready.find(r => r.form === 'big'); if(!x && wait && now - p[0].at < 6000) return null; x = x || ready.find(r => r.form !== 'text') }
   const text = F.items.slice(-2).some(i => i.form === 'text');
   x = x || ready.find(r => r.form !== 'text' || !text) || (!wait || ready.length > 2 ? ready[0] : null);
   if(x) p.splice(p.indexOf(x), 1);
@@ -1216,18 +1297,22 @@ function tail(F){
 let lastMore = 0, loading = null;
 async function more(F){
   if(F.busy || F.end || F.load) return;
-  const x = N ? extras(F.t).find(e => !F.extra.has(e)) : null;
+  // a section that joined long ago is asked again: a list that stays open for hours doesn't run out for good
+  const old = e => Date.now() - Math.max(poolOf(e).at, F.asked.get(e) || 0) >= FRESH_MS;
+  const x = N ? extras(F.t).find(e => !F.extra.has(e)) || extras(F.t).concat(sources(F.t)).find(old) : null;
   if(!x){ F.end = true; queueFill(); return }
   F.busy = true;
   if(Date.now() - poolOf(x).at >= FRESH_MS && !quiet()){
     const w = 6000 - (Date.now() - lastMore); if(w > 0) await new Promise(r => setTimeout(r, w));
-    lastMore = Date.now(); await freshen(x);
+    lastMore = Date.now(); F.asked.set(x, lastMore); await freshen(x);
   }
-  F.extra.add(x); F.busy = false; F.cand = null; queueFill();
+  else F.asked.set(x, Date.now());
+  if(!sources(F.t).includes(x)) F.extra.add(x);
+  F.busy = false; F.cand = null; queueFill();
 }
 let saveT = 0;
 function saveFeed(F){ clearTimeout(saveT); saveT = setTimeout(() => { if(F !== feed || !N) return;
-  store.set('hz-feed-'+F.t, {at:F.at, items:F.items.concat(F.saved).slice(0,50).map(({s,form,pv,v}) => ({s:{id:s.id,title:s.title,link:s.link,src:s.src,at:s.at,t:s.t}, form, pv, v}))}) }, 500) }
+  store.set('hz-feed-'+F.t, {at:F.at, items:F.items.concat(F.saved).slice(0,50).map(({s,form,pv,v}) => ({s:{id:s.id,title:s.title,link:s.link,src:s.src,at:s.at,t:s.t,ev:s.ev,evt:s.evt,evn:s.evn}, form, pv, v}))}) }, 500) }
 function mount(F){
   if(nxt === F) nxt = null;
   feed = F; $('#newPill').hidden = true;
@@ -1239,7 +1324,7 @@ function openFeed(t){
   if(!N){ F.saved = sampleNews(t).map(s => ({s, form:'text', pv:null})); F.end = true }
   else if(sv && Array.isArray(sv.items)){
     F.at = sv.at || 0;
-    F.saved = sv.items.filter(x => x && x.s && typeof x.s.title === 'string' && visible(x.s) && !learn.gone[keyOf(x.s)]);
+    F.saved = sv.items.filter(x => x && x.s && typeof x.s.title === 'string' && visible(x.s) && !learn.gone[keyOf(x.s)] && !inTops(F, x.s, terms(x.s.title)));
     F.saved.forEach(x => { F.titles.push(terms(x.s.title)); if(x.pv && x.pv.image) F.pics.set(x.pv.image, 1) });
   }
   nxt = null; mount(F); fill(F);
@@ -1248,11 +1333,11 @@ function openFeed(t){
  *  refresh (it replaces the page's list); otherwise it waits off screen, or behind the "New stories" button. */
 function renew(t, fresh, asked){
   const old = feed && feed.t === t ? feed : null, F = newFeed(t);
-  if(old){ markSeen(t, old.items.concat(old.saved).filter(x => x.v).map(x => keyOf(x.s)).concat(old.dups)); F.titles = old.items.filter(x => x.v).slice(-40).map(x => terms(x.s.title)); F.extra = new Set(old.extra) }
+  if(old){ markSeen(t, old.items.concat(old.saved).filter(x => x.v).map(x => keyOf(x.s)).concat(old.dups)); F.titles = old.items.filter(x => x.v).slice(-40).map(x => terms(x.s.title)); F.evs = new Set(old.items.filter(x => x.v && x.s.ev).map(x => x.s.ev)); F.extra = new Set(old.extra) }
   F.fresh = new Set(fresh); F.quiet = !asked;
   F.cand = candidates(F);
   if(F.cand.length < 6){ extras(t).forEach(x => F.extra.add(x)); F.cand = candidates(F) } // sections already here
-  if(F.cand.length < 6){ F.again = true; F.titles = []; F.cand = candidates(F); if(asked) store.set('hz-news-seen-'+t, {}) } // all seen: the latest again
+  if(F.cand.length < 6){ F.again = true; F.titles = []; F.evs.clear(); F.cand = candidates(F); if(asked) store.set('hz-news-seen-'+t, {}) } // all seen: the latest again
   if(!F.cand.length) return Promise.resolve(null);
   nxt = F; $('#newPill').hidden = true;
   return new Promise(res => { F.res = res; fill(F); if(asked) setTimeout(() => { if(nxt === F) offerNext(F); else res(F) }, 4500) }); // replaced meanwhile (another topic, size or source): done all the same
@@ -1299,15 +1384,15 @@ if('ResizeObserver' in window) new ResizeObserver(reportBar).observe($('#now'));
 
 /** Opening the page or a topic: its last stories at once, then a quiet update of pools over 15 minutes old. */
 async function loadNews(){
-  const t = topic; renderTopics();
+  const t = topic; renderTopics(); renderTops();
   if(!feed || feed.t !== t) openFeed(t); else ages();
   if(!N) return;
   const F = feed, fresh = []; let st = '';
-  F.load++;
+  F.load++; (t === FORYOU ? ['top'].concat(sources(t)) : sources(t)).forEach(section);
   for(const x of sources(t).slice()){
     const r = await freshen(x); fresh.push(...r.fresh);
     if(r.state === 'busy' || r.state === 'error') st = r.state;
-    if(r.fresh.length){ F.cand = null; F.end = false; if(F === feed) fill(F) }
+    if(r.fresh.length){ F.cand = null; F.end = false; F.asked.clear(); if(F === feed) fill(F) }
   }
   F.load--; F.err = st;
   if(F !== feed) return;
@@ -1332,7 +1417,7 @@ hz.prepare = async () => {
 };
 /** Home took the screen again. */
 hz.left = () => {
-  if(!vis) return; vis = false; lastView = Date.now(); store.set('hz-feed-view', lastView);
+  if(!vis) return; vis = false; lastView = Date.now(); store.set('hz-feed-view', lastView); if($('#tops')._late) setTimeout(renderTops, 700);
   setTimeout(() => { if(vis) return; if(glOpen){ glOpen = ''; applyLayout() } if(nxt && nxt.set) showNext(nxt) }, 600); // once the swipe has settled
 };
 hz.previewsResume = () => { // previews queued when Horizon left the screen were dropped: ask again
@@ -1349,10 +1434,14 @@ function gone(it, text, undo){ // the card gives way to one line, with a way bac
 function rerank(){ // what is next follows what you just said; stories already prepared stay
   if(feed){ feed.cand = null; feed.plan = feed.plan.filter(x => visible(x.s)) } queueFill();
 }
+const ICO = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const SAVE = ICO('<path d="M7 4.5h10a1 1 0 0 1 1 1V20l-6-4.2L6 20V5.5a1 1 0 0 1 1-1z"/>'), LAYERS = ICO('<path d="M12 4l8.5 4.5L12 13 3.5 8.5zM3.500 12.500L12 17l8.500-4.500M3.500 16.500L12 21l8.500-4.500"/>'),
+  X = ICO('<path d="M7 7l10 10M17 7L7 17"/>'), PLAYI = ICO('<path d="M8 5.500l11 6.500-11 6.500z" fill="currentColor"/>'), STOPI = ICO('<rect x="7" y="7" width="10" height="10" rx="1.500" fill="currentColor"/>');
 function openStory(it){
   const u = (it.pv && httpsUrl(it.pv.url)) || it.s.link; if(!u || !N){ toast('On the phone this opens the story'); return }
   N.openStory ? N.openStory(u) : N.openUrl(u);
   savePos(); teach(it.s, 1); if(feed) feed.cand = null;
+  READ = keep(it, READ, 60); store.set('hz-news-read', READ);
 }
 const shareStory = it => N ? N.share(it.s.title, (it.pv && httpsUrl(it.pv.url)) || it.s.link) : toast('On the phone this shares the story');
 function likeStory(it, btn){
@@ -1364,12 +1453,18 @@ function likeStory(it, btn){
 function storyMenu(it){
   const s = it.s, k = keyOf(s);
   openSheet(`<div class="sub" style="padding:0 8px 6px;color:var(--fg-2)">${esc(s.title)}</div>
+    <button class="opt" data-n="save">${SAVE}${isSaved(s) ? 'Remove from Saved' : 'Save story'}</button>
+    ${s.evn > 1 ? `<button class="opt" data-n="cov">${LAYERS}Full coverage, ${s.evn} sources</button>` : ''}
+    ${s.src ? `<button class="opt" data-n="src">${SV.tag}Go to ${esc(s.src)}</button>` : ''}
     <button class="opt" data-n="more">${SV.plus}More like this</button>
     <button class="opt" data-n="less">${SV.minus}Less like this</button>
     <button class="opt" data-n="gone">${SV.eyeoff}Not interested in this story</button>
     ${s.src ? `<button class="opt" data-n="hide">${SV.hide}Hide stories from ${esc(s.src)}</button>` : ''}
     <button class="opt" data-n="share">${SV.share}Share</button>`);
   sheet.onclick = e => { const b = e.target.closest('[data-n]'); if(!b) return; const n = b.dataset.n; closeSheet();
+    if(n === 'save') saveStory(it);
+    if(n === 'cov') coverage(it);
+    if(n === 'src') sourceSheet(s.src, it.pv);
     if(n === 'more'){ teach(s, 3); rerank(); toast('You’ll see more like this') }
     if(n === 'less'){ teach(s, -3); rerank(); toast('You’ll see fewer like this') }
     if(n === 'gone'){ learn.gone[k] = Date.now(); teach(s, -1.5); rerank(); gone(it, 'You won’t see this story again.', () => { delete learn.gone[k]; teach(s, 1.5) }) }
@@ -1386,9 +1481,133 @@ TOPIC_BAR.addEventListener('click', e => { const b = e.target.closest('[data-top
   topic = b.dataset.topic; markTopic(); b.scrollIntoView({inline:'center', block:'nearest', behavior: reduce ? 'auto' : 'smooth'}); loadNews() });
 $('#news').addEventListener('click', e => {
   const el = e.target.closest('.sc'), it = el && el._it, a = e.target.closest('[data-a]'); if(!it) return;
-  if(a){ a.dataset.a === 'like' ? likeStory(it, a) : a.dataset.a === 'share' ? shareStory(it) : storyMenu(it); return }
+  if(a){ a.dataset.a === 'like' ? likeStory(it, a) : a.dataset.a === 'share' ? shareStory(it) : a.dataset.a === 'src' ? sourceSheet(it.s.src, it.pv) : a.dataset.a === 'cov' ? coverage(it) : storyMenu(it); return }
   if(e.target.closest('.sc-open')) openStory(it);
 });
+$('#storiesBlk').addEventListener('contextmenu', e => { const el = e.target.closest('.sc,.lr'), it = el && el._it; if(it && !el.classList.contains('gone')){ e.preventDefault(); storyMenu(it) } });
+
+/* ---------- top stories, full coverage, sources, saved and read stories ---------- */
+let SAVED = store.get('hz-news-saved', []), READ = store.get('hz-news-read', []);
+const kept = ({s, pv}) => ({s:{id:s.id,title:s.title,link:s.link,src:s.src,at:s.at,t:s.t,ev:s.ev,evt:s.evt,evn:s.evn}, pv:slim(pv || PV.get(s.id)), k:Date.now()});
+const keep = (it, l, n) => [kept(it)].concat(l.filter(x => keyOf(x.s) !== keyOf(it.s))).slice(0, n);
+const isSaved = s => SAVED.some(x => keyOf(x.s) === keyOf(s));
+function saveStory(it){
+  const on = !isSaved(it.s); SAVED = on ? keep(it, SAVED, 200) : SAVED.filter(x => keyOf(x.s) !== keyOf(it.s));
+  store.set('hz-news-saved', SAVED); if(on) teach(it.s, 1.5); toast(on ? 'Saved. Find it under the bookmark.' : 'Removed from Saved');
+}
+/** One line in a list: headline, source and time, small picture. */
+function lrow(it, act){
+  const s = it.s, pv = it.pv || PV.get(s.id), el = document.createElement('div'); el.className = 'lr'; el._it = it;
+  el.innerHTML = `<button class="lr-o"><span class="lr-b"><span class="lr-t">${esc(s.title)}</span><span class="lr-m">${esc(s.src)}${s.at ? ' · ' + ago(s.at) : ''}</span></span></button>${act||''}`;
+  if(pv && httpsUrl(pv.image)){ const i = new Image(); i.alt = ''; i.decoding = 'async'; i.loading = 'lazy'; i.referrerPolicy = 'no-referrer'; i.onerror = () => i.remove(); i.onload = () => { if(i.naturalWidth < 2) i.remove() }; i.src = imgUrl(httpsUrl(pv.image), 240, httpsUrl(pv.alt)); el.firstElementChild.appendChild(i) }
+  return el;
+}
+const avatar = (name, pv) => { const el = document.createElement('i'); el.className = 'sc-ico big'; el.textContent = (name||'?')[0]; const u = pv && httpsUrl(pv.icon);
+  if(u){ const i = new Image(); i.alt = ''; i.referrerPolicy = 'no-referrer'; i.onload = () => { if(i.naturalWidth > 1) el.replaceChildren(i) }; i.src = imgUrl(u, 96) } return el };
+
+/* the day's top stories: the first events of Google News' headlines, above the list */
+let TOPS = store.get('hz-tops', null) || {at:0, items:[]}, topsOn = [], speaking = -1;
+const topsFor = t => t === FORYOU || t === 'top';
+const topsList = () => Date.now() - TOPS.at < 12*36e5 ? TOPS.items.filter(x => visible(x.s) && !learn.gone[keyOf(x.s)]) : [];
+const inTops = (F, s, w) => topsFor(F.t) && topsList().slice(0, 4).some(x => (s.ev && x.s.ev === s.ev) || sameStory(terms(x.s.title), w));
+function setTops(all){
+  const evs = new Map(); all.forEach(x => { const e = x.s.ev || x.s.id; if(!evs.has(e)) evs.set(e, []); evs.get(e).push(x) });
+  const pickOf = l => l.find(x => x.pv.image && follows.includes(x.s.src) && visible(x.s)) || l.find(x => x.pv.image && visible(x.s));
+  const items = [...evs.values()].map(pickOf).filter(Boolean).slice(0, 8).map(kept);
+  if(items.length < 4) return;
+  TOPS = {at:Date.now(), items}; store.set('hz-tops', TOPS); renderTops();
+}
+function renderTops(force){
+  const box = $('#tops'), l = topsFor(topic) && N ? topsList() : [], k = topic + l.slice(0, 4).map(x => keyOf(x.s)).join();
+  if(l.length < 4){ box.hidden = true; box._k = ''; return }
+  if(box._k === k && !force) return;
+  if(!force && !box.hidden && box._k && vis && scrollY > 40){ box._late = true; return } // you are reading: it changes once you leave
+  box._k = k; box._late = false; box.hidden = false; topsOn = l;
+  box.innerHTML = `<div class="tops-h"><h2>Top stories</h2><button class="act" data-a="listen"></button></div>`;
+  const lead = {s:l[0].s, pv:l[0].pv, form:'big'}, a = cardEl(lead); a.classList.remove('card'); box.appendChild(a);
+  l.slice(1, 4).forEach(x => box.appendChild(lrow(x)));
+  speakUi();
+}
+function speakUi(){
+  const b = $('#tops [data-a="listen"]'); if(b) b.innerHTML = speaking >= 0 ? STOPI + 'Stop' : PLAYI + 'Listen';
+  $('#tops').classList.toggle('reading', speaking >= 0 && speaking < 4);
+  document.querySelectorAll('#tops .sc,#tops .lr').forEach((el, i) => el.classList.toggle('now', i === speaking));
+}
+hz.onSpeak = i => { speaking = i; speakUi() };
+function listen(){
+  if(!N || !N.speak){ toast('On the phone this reads the top stories aloud'); return }
+  if(speaking >= 0){ N.speak('[]'); return }
+  speaking = 0; speakUi();
+  N.speak(JSON.stringify(topsOn.map(({s, pv}, i) => `${i ? '' : 'Here are the top stories. '}${s.title}. From ${s.src}. ${(pv && pv.description) || ''}`)));
+}
+$('#tops').addEventListener('click', e => {
+  const a = e.target.closest('[data-a]'), el = e.target.closest('.sc,.lr'), it = el && el._it;
+  if(a && a.dataset.a === 'listen'){ listen(); return } if(!it) return;
+  if(a){ a.dataset.a === 'like' ? likeStory(it, a) : a.dataset.a === 'share' ? shareStory(it) : a.dataset.a === 'src' ? sourceSheet(it.s.src, it.pv) : a.dataset.a === 'cov' ? coverage(it) : storyMenu(it); return }
+  openStory(it);
+});
+
+/* full coverage: the same event from every source on the section's page */
+const COV = new Map(); // event -> [{s, pv}]
+function setCov(it){
+  const el = it.el, s = it.s; if(!el || !s || !s.ev || el.querySelector('.cov') || el.classList.contains('gone') || size('stories') === 'compact') return;
+  const l = COV.get(s.ev), n = l ? new Set(l.map(x => x.s.src)).size : s.evn || 0; if(n < 3) return; s.evn = n;
+  if(vis && el.isConnected && el.getBoundingClientRect().top < innerHeight) return; // on screen: a card never changes size
+  const b = document.createElement('button'), seen = new Set([s.src]); b.className = 'cov'; b.dataset.a = 'cov';
+  b.innerHTML = `<span class="cov-i"></span><span>Full coverage</span><small>${n} sources</small>`;
+  (l||[]).forEach(x => { if(seen.size > 3 || seen.has(x.s.src)) return; seen.add(x.s.src); const i = avatar(x.s.src, x.pv); i.classList.remove('big'); b.firstElementChild.appendChild(i) });
+  if(!b.firstElementChild.childElementCount) b.firstElementChild.innerHTML = LAYERS;
+  el.appendChild(b);
+}
+function fillList(box, l, empty, act){ box.replaceChildren(...l.map(x => lrow(x, act))); if(!l.length) box.innerHTML = `<p class="empty">${empty}</p>` }
+const onRow = f => e => { const r = e.target.closest('.lr'); if(r && r._it){ e.target.closest('[data-rm]') ? f(r._it, r) : openStory(r._it) } };
+async function coverage(it){
+  const s = it.s; openSheet(`<h2>Full coverage</h2><div class="sub">${esc(s.evt || s.title)}</div><div class="lrs"></div>`);
+  const box = sheet.querySelector('.lrs'); sheet.onclick = onRow(() => {});
+  const show = () => { const by = new Set(), l = (COV.get(s.ev) || [it]).filter(x => visible(x.s)).slice().sort((a, b) => newest(a.s, b.s)).filter(x => !by.has(x.s.title) && by.add(x.s.title)); fillList(box, l, 'No other sources found.') };
+  show(); if(!COV.has(s.ev)){ const p = section(s.t && isSection(s.t) ? s.t : 'top'); if(p){ await p; if(box.isConnected) show() } }
+}
+
+/* a source: follow it, and its latest stories */
+function follow(name, on){
+  follows = on ? [name].concat(follows.filter(x => x !== name)).slice(0, 30) : follows.filter(x => x !== name);
+  store.set('hz-news-follow', follows); if(!on){ localStorage.removeItem('hz-news-' + srcTopic(name)); POOLS.delete(srcTopic(name)) }
+  if(on && hiddenSrc.includes(name)){ hiddenSrc = hiddenSrc.filter(x => x !== name); store.set('hz-hidden-src', hiddenSrc) }
+  rerank(); if(on && feed && feed.t === FORYOU) freshen(srcTopic(name)).then(() => { if(feed){ feed.cand = null; feed.end = false; queueFill() } });
+}
+async function sourceSheet(name, pv){
+  if(!name) return;
+  openSheet(`<div class="srch"><span></span><h2>${esc(name)}</h2><button class="chip" data-f></button></div><div class="lrs"></div>`);
+  sheet.querySelector('.srch span').replaceWith(avatar(name, pv));
+  const box = sheet.querySelector('.lrs'), b = sheet.querySelector('[data-f]'), ui = () => { const on = follows.includes(name); b.textContent = on ? 'Following' : 'Follow'; b.setAttribute('aria-pressed', on) }; ui();
+  const have = new Map(), put1 = x => { if(x.s.src === name && !have.has(keyOf(x.s))) have.set(keyOf(x.s), x) };
+  COV.forEach(l => l.forEach(put1)); prefs.topics.concat(TOPUP, 'top', srcTopic(name)).forEach(t => poolOf(t).items.forEach(s => put1({s, pv:PV.get(s.id)})));
+  const show = wait => fillList(box, [...have.values()].sort((a, b) => newest(a.s, b.s)).slice(0, 40), wait ? 'Looking for stories…' : 'No recent stories found.');
+  show(true);
+  sheet.onclick = e => { if(e.target.closest('[data-f]')){ const on = !follows.includes(name); follow(name, on); ui(); toast(on ? `Following ${name}` : `No longer following ${name}`); return } onRow(() => {})(e) };
+  if(N && !quiet()) try{ parseRss(await nfetch(feedUrl(srcTopic(name)))).forEach(s => put1({s:Object.assign(s, {src:s.src || name}), pv:PV.get(s.id)})) }catch(e){ }
+  if(box.isConnected) show(false);
+}
+
+/* the bookmark: saved stories, sources you follow, and what you opened */
+function library(tab){
+  openSheet(`<h2>Your stories</h2><div class="choice lib">${[['saved','Saved'],['follow','Following'],['read','History']].map(([k, n]) => `<button data-lib="${k}" aria-pressed="${k === tab}">${n}</button>`).join('')}</div><div class="lrs"></div>`);
+  const box = sheet.querySelector('.lrs'), rm = n => `<button class="sc-btn" data-rm aria-label="${n}">${X}</button>`;
+  if(tab === 'saved') fillList(box, SAVED, '<b>Nothing saved yet</b>Hold a story, or tap its three dots, and choose Save story.', rm('Remove from Saved'));
+  if(tab === 'read'){ fillList(box, READ, '<b>No history yet</b>Stories you open are listed here, on this phone only.', rm('Remove from History')); if(READ.length) box.insertAdjacentHTML('beforeend', '<button class="act" data-clear>Clear history</button>') }
+  if(tab === 'follow'){
+    box.innerHTML = follows.length ? '' : '<p class="empty"><b>Not following anyone yet</b>Tap a source’s name under a story, then Follow. Its stories come first in For you.</p>';
+    follows.forEach(n => { const r = document.createElement('div'), x = [...COV.values()].flat().find(y => y.s.src === n); r.className = 'lr fo'; r.dataset.src = n; r.innerHTML = `<button class="lr-o"><span class="lr-t">${esc(n)}</span></button>${rm('Unfollow')}`; r.firstElementChild.prepend(avatar(n, x && x.pv)); box.appendChild(r) });
+  }
+  sheet.onclick = e => {
+    const t = e.target.closest('[data-lib]'), f = e.target.closest('.fo');
+    if(t){ library(t.dataset.lib); return }
+    if(e.target.closest('[data-clear]')){ READ = []; store.set('hz-news-read', READ); library('read'); return }
+    if(f){ if(e.target.closest('[data-rm]')){ follow(f.dataset.src, false); library('follow') } else sourceSheet(f.dataset.src); return }
+    onRow(it => { if(tab === 'saved'){ SAVED = SAVED.filter(x => keyOf(x.s) !== keyOf(it.s)); store.set('hz-news-saved', SAVED) } else { READ = READ.filter(x => keyOf(x.s) !== keyOf(it.s)); store.set('hz-news-read', READ) } library(tab) })(e);
+  };
+}
+document.addEventListener('click', e => { if(e.target.closest('#libBtn')) library('saved') });
 
 /* weather: Open-Meteo, approximate location from the phone */
 const WX_NAMES = {0:'Clear',1:'Mostly clear',2:'Partly cloudy',3:'Cloudy',45:'Fog',48:'Fog',51:'Light drizzle',53:'Drizzle',55:'Heavy drizzle',56:'Freezing drizzle',57:'Freezing drizzle',
@@ -1480,7 +1699,12 @@ hz.pullRefresh = async () => {
   N && N.refreshDone(failed.length > 1 ? 'Couldn’t refresh. Check your connection.' : (failed[0] || m[0] || ''));
 };
 /** Each minute while the page is on screen: "In 12 min", the greeting and the date keep up. */
-hz.minute = () => { $('#greet').textContent = greet(); $('#nowDate').textContent = new Date().toLocaleDateString([], {weekday:'long', month:'long', day:'numeric'}); renderAgenda(); ages() };
+hz.minute = () => { $('#greet').textContent = greet(); $('#nowDate').textContent = new Date().toLocaleDateString([], {weekday:'long', month:'long', day:'numeric'}); renderAgenda(); ages();
+  if(cardOn('weather') && N && N.locationAllowed() && wx){
+    if(Date.now() - Math.max(wx.at, wxTried) > 20*60e3){ wxTried = Date.now(); loadWeather() } else if(wxState !== 'loading') renderWeather(wx, wxState);
+  }
+};
+let wxTried = 0; // the last time a page left open asked by itself
 hz.toast = m => toast(m);
 hz.onLocationPermission = ok => ok ? loadWeather(true) : renderWeather(null, 'denied');
 function renderWeather(w, state){
@@ -1506,7 +1730,7 @@ function renderWeather(w, state){
   const nowLoc = new Date(Date.now() + off).toISOString(), today = nowLoc.slice(0,10), nowKey = nowLoc.slice(0,13);
   let di = d.daily.time ? d.daily.time.indexOf(today) : 0; if(di < 0) di = d.daily.time && today > d.daily.time[0] ? d.daily.time.length - 1 : 0;
   const hi = Math.round(d.daily.temperature_2m_max[di]), lo = Math.round(d.daily.temperature_2m_min[di]);
-  const old = !w.sample && Date.now() - w.at > 3600e3 ? ` · as of ${tfmt(w.at)}` : '';
+  const old = !w.sample && Date.now() - w.at > 3600e3 ? ` · as of ${asOf(w.at)}` : '';
   const place = `${esc(w.place || 'My location')}${w.sample?' · sample forecast':''}${old}${state==='loading'?' · updating…':''}`;
   if(sz==='compact'){ // one row
     put(box, `<div class="wxrow"><div class="wi">${wxIcon(c.weather_code, c.is_day)}</div><span class="t">${Math.round(c.temperature_2m)}${u}</span>
@@ -1591,7 +1815,7 @@ function renderGlance(){
   const ol = k => `<svg class="ol" viewBox="0 0 24 24" aria-hidden="true">${CARD_ICON[k]}</svg>`, two = (a, b) => `<span class="tx"><b>${a}</b><small>${b}</small></span>`;
   const part = {
     weather(){ const w = N ? wx : sampleWx(), c = w && w.data && w.data.current;
-      return c ? wxIcon(c.weather_code, c.is_day) + two(`${Math.round(c.temperature_2m)}°`, Date.now()-w.at > 3600e3 && wxState !== 'loading' ? `as of ${tfmt(w.at)}` : WX_NAMES[c.weather_code]||'')
+      return c ? wxIcon(c.weather_code, c.is_day) + two(`${Math.round(c.temperature_2m)}°`, Date.now()-w.at > 3600e3 && wxState !== 'loading' ? `as of ${asOf(w.at)}` : WX_NAMES[c.weather_code]||'')
         : ol('weather') + two('Weather', N && !N.locationAllowed() ? 'Set up' : wxState==='noloc' ? 'No location' : wxState==='error' ? 'Not available' : 'Updating') },
     agenda(){ if(calState==='need' && !ms.on) return ol('agenda') + two('Calendar', 'Allow access');
       const l = normEvents(8), e = l.find(x => !x.allDay) || l[0];
@@ -1960,7 +2184,7 @@ if(FEED){
   const now = $('#now'), stories = $('#storiesBlk');
   ['#h-agenda','#h-tasks'].forEach(id => now.insertBefore($(id).closest('.card'), stories));
   [['#h-agenda','agenda'],['#h-tasks','tasks']].forEach(([id,k]) => $(id).closest('.ch').insertAdjacentHTML('beforeend', cardMenuBtn(k)));
-  $('#topics').insertAdjacentHTML('afterend', cardMenuBtn('stories'));
+  $('#topics').insertAdjacentHTML('afterend', `<button class="cmenu line" id="libBtn" aria-label="Saved stories, sources and history">${SAVE}</button>` + cardMenuBtn('stories'));
   applyLayout();
   $('#nowNext').remove();
   $('#h-pins').closest('.card').remove();

@@ -140,7 +140,12 @@ final class Focus {
     private static void arm(Context c, long end) {
         AlarmManager am = c.getSystemService(AlarmManager.class);
         am.cancel(alarm(c));
-        if (end > 0) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, end, alarm(c));
+        if (end > 0) {
+            // exact: the ordinary kind may come up to an hour late, and the phone stayed silent that long
+            boolean exact = android.os.Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms();
+            if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, end, alarm(c));
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, end, alarm(c));
+        }
         armed = true;
     }
 

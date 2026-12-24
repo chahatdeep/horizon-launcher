@@ -187,8 +187,7 @@ public class SettingsActivity extends Activity {
     }
 
     private void hideKeyboard() {
-        if (search == null) return;
-        search.clearFocus();
+        if (search != null) search.clearFocus();
         getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(scroll.getWindowToken(), 0);
     }
 
@@ -339,10 +338,8 @@ public class SettingsActivity extends Activity {
         choice(c, "Clock style", new String[]{"bold", "thin"}, new String[]{"Bold", "Thin"}, "clockWeight", prefs.sp.getString("clockWeight", "bold"));
         toggle(c, "Long date", null, "dateLong", prefs.sp.getBoolean("dateLong", false));
         toggle(c, "Upcoming meetings", null, "clockEvents", prefs.sp.getBoolean("clockEvents", true));
-        toggle(c, "Second clock", null, "clockZone2", prefs.sp.getBoolean("clockZone2", true));
-        choice(c, "Second clock city", new String[]{"Asia/Kolkata", "Europe/London", "America/New_York", "America/Los_Angeles", "America/Chicago", "America/Denver", "Europe/Paris", "Europe/Berlin", "Asia/Dubai", "Asia/Singapore", "Asia/Hong_Kong", "Asia/Shanghai", "Asia/Tokyo", "Asia/Seoul", "Australia/Sydney", "UTC"},
-                new String[]{"India", "London", "New York", "Los Angeles", "Chicago", "Denver", "Paris", "Berlin", "Dubai", "Singapore", "Hong Kong", "Shanghai", "Tokyo", "Seoul", "Sydney", "UTC"},
-                "zone2", prefs.sp.getString("zone2", "Asia/Kolkata"));
+        toggle(c, "World clocks", "The time in other cities, under yours", "clockZone2", prefs.sp.getBoolean("clockZone2", true));
+        if (prefs.sp.getBoolean("clockZone2", true)) cities(c);
 
         building = "Now Playing";
         c = group(null);
@@ -503,6 +500,7 @@ public class SettingsActivity extends Activity {
         EXTRA.put("Hidden apps", "hide");
         EXTRA.put("Default home app", "launcher");
         EXTRA.put("Check for updates", "update upgrade new version download install");
+        EXTRA.put("Cities", "second clock time zone world clock");
         EXTRA.put("Weather and clock", "clock time weather at a glance second clock calendar event");
     }
 
@@ -520,6 +518,11 @@ public class SettingsActivity extends Activity {
             });
         }
         if (search.getParent() != null) ((android.view.ViewGroup) search.getParent()).removeView(search);
+        styleSearch(search);
+        return search;
+    }
+
+    private void styleSearch(android.widget.EditText search) {
         search.setTextColor(ink);
         search.setHintTextColor(ink2);
         search.setTextSize(17);
@@ -531,7 +534,6 @@ public class SettingsActivity extends Activity {
         search.setBackground(U.round(dark ? 0xff1c1c1e : 0xffe3e3e9, 22).flat());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, U.dp(44));
         search.setLayoutParams(lp);
-        return search;
     }
 
     /** Shows the groups of the open screen or, while searching, every row that matches under its topic's name. */
@@ -731,6 +733,93 @@ public class SettingsActivity extends Activity {
             r.setOnClickListener(x -> { if (!on) choose(pref, k); });
         }
         building = was;
+    }
+
+    private android.widget.EditText citySearch;
+
+    /** The cities on the clock card: those chosen, and a search over all the others. */
+    private void cities(LinearLayout card) {
+        List<Cities> on = Cities.chosen(prefs.sp);
+        StringBuilder b = new StringBuilder();
+        for (Cities k : on) b.append(b.length() == 0 ? "" : ", ").append(k.name);
+        value(card, "Cities", on.isEmpty() ? "None" : b.toString(), () -> { citySearch = null; open(PICK + "zone2"); });
+        if (!here().equals(PICK + "zone2")) return;
+        pickTitle = "Cities";
+        String typed = citySearch == null ? "" : citySearch.getText().toString();
+        citySearch = new android.widget.EditText(this);
+        citySearch.setSingleLine(true);
+        citySearch.setHint("City or country");
+        citySearch.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        citySearch.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        citySearch.setText(typed);
+        styleSearch(citySearch);
+        col.addView(citySearch);
+        LinearLayout lists = new LinearLayout(this);
+        lists.setOrientation(LinearLayout.VERTICAL);
+        col.addView(lists);
+        cityLists(lists);
+        citySearch.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int x, int y, int z) { }
+            @Override public void onTextChanged(CharSequence s, int x, int y, int z) { }
+            @Override public void afterTextChanged(android.text.Editable s) { cityLists(lists); }
+        });
+        if (!Cities.ready()) new Thread(() -> { Cities.load(); runOnUiThread(() -> { if (lists.isAttachedToWindow() && citySearch != null && citySearch.length() > 0) cityLists(lists); }); }).start();
+    }
+
+    private void cityLists(LinearLayout into) {
+        into.removeAllViews();
+        List<Cities> on = Cities.chosen(prefs.sp);
+        String q = citySearch.getText().toString().trim();
+        if (!on.isEmpty()) {
+            Card c = cityCard(into, "On the clock");
+            for (Cities k : on) cityRow(into, c, k, on, true);
+        }
+        List<Cities> rest = new ArrayList<>();
+        for (Cities k : q.isEmpty() ? Cities.first() : Cities.find(q)) {
+            boolean chosen = false;
+            for (Cities o : on) if (o.same(k)) chosen = true;
+            if (!chosen) rest.add(k);
+        }
+        if (rest.isEmpty()) {
+            TextView t = U.text(this, 15, ink2, U.REGULAR);
+            t.setText(q.isEmpty() ? "" : "No other city found. Try its country, or a larger city nearby.");
+            t.setPadding(U.dp(16), U.dp(24), U.dp(16), 0);
+            into.addView(t);
+            return;
+        }
+        Card c = cityCard(into, q.isEmpty() ? "Add a city" : "Results");
+        for (Cities k : rest) cityRow(into, c, k, on, false);
+    }
+
+    private Card cityCard(LinearLayout into, String title) {
+        TextView h = U.text(this, 14, ink2, U.REGULAR);
+        h.setText(title);
+        h.setPadding(U.dp(16), U.dp(22), U.dp(16), U.dp(8));
+        into.addView(h);
+        Card c = new Card();
+        into.addView(c, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        return c;
+    }
+
+    private void cityRow(LinearLayout into, Card c, Cities k, List<Cities> on, boolean chosen) {
+        LinearLayout r = rowBase(c, k.name, k.country.isEmpty() || chosen ? null : k.country);
+        r.setTag(null);
+        r.addView(gray(k.time(this)));
+        ImageView m = new ImageView(this);
+        if (chosen) m.setImageDrawable(new Glyph(Glyph.CHECK, blue));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(U.dp(22), U.dp(22));
+        lp.leftMargin = U.dp(10);
+        r.addView(m, lp);
+        r.setContentDescription(k.name + ", " + k.time(this) + (chosen ? ", on the clock. Tap to remove" : ". Tap to add"));
+        press(r);
+        r.setOnClickListener(x -> {
+            List<Cities> now = new ArrayList<>(on);
+            if (chosen) now.removeIf(o -> o.same(k));
+            else if (now.size() >= Cities.MAX) { U.toast(this, "The card has room for " + Cities.MAX + " cities. Tap one above to remove it first."); return; }
+            else now.add(k);
+            prefs.put("zone2", Cities.join(now));
+            cityLists(into);
+        });
     }
 
     private void choose(String pref, String k) {

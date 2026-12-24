@@ -64,8 +64,8 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         this.l = l;
         U.Pal p = l.pal;
         this.menu = menu;
-        ink = menu ? p.fg : 0xffffffff;
-        ink2 = menu ? p.fg2 : 0xb8ffffff;
+        ink = 0xffffffff;
+        ink2 = 0xb8ffffff;
         Sq.clip(this, U.dp(U.R_CARD));
         setBackground(menu ? U.round(U.alpha(p.fg, p.dark ? 0.06f : 0.05f), U.R_CARD) : plain());
 
@@ -216,10 +216,14 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         into.addView(c, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1));
     }
 
+    private boolean outWas; // "Audio output button", as the card was last laid out
+
     /** Moves the pieces to where this shape of card wants them. */
     private void arrange(int to) {
-        if (to == mode) return;
+        boolean out = l.prefs.sp.getBoolean("npOutput", true);
+        if (to == mode && out == outWas) return;
         mode = to;
+        outWas = out;
         final int WRAP = LinearLayout.LayoutParams.WRAP_CONTENT, FILL = LinearLayout.LayoutParams.MATCH_PARENT;
         for (View v : new View[]{art, col, top, titleRow, title, artist, appIcon, air, seek, times, controls, shuffle, prev, play, next, save}) free(v);
         row.removeAllViews();
@@ -276,7 +280,7 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
     private void applySize() {
         int h = sizedH, w = sizedW;
         if (h == 0) return;
-        arrange(menu ? FULL : w < h * 1.35f ? SQUARE : h < U.dp(104) ? LINE : FULL);
+        arrange(w < h * 1.35f ? SQUARE : h < U.dp(104) ? LINE : FULL);
         words();
         int shown = idleNow ? GONE : VISIBLE, pad = U.dp(U.PAD_ART), side, b;
         LinearLayout.LayoutParams al = (LinearLayout.LayoutParams) art.getLayoutParams();

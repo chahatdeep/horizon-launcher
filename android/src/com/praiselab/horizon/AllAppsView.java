@@ -281,7 +281,7 @@ final class AllAppsView extends FrameLayout {
         if (q.isEmpty()) return;
         String lq = q.toLowerCase(Locale.ROOT);
         int n = 0;
-        for (String h : l.searchHistory()) {
+        if (l.prefs.sp.getBoolean("searchHistOn", true)) for (String h : l.searchHistory()) {
             if (n >= 3) break;
             if (h.toLowerCase(Locale.ROOT).startsWith(lq)) { suggest.addView(suggestRow(h, true)); n++; }
         }

@@ -82,6 +82,7 @@ final class Prefs {
     Set<String> hidden() { return new HashSet<>(sp.getStringSet("hidden", Collections.emptySet())); }
 
     void setHidden(Set<String> keys) {
+        Usage.reset();
         sp.edit().putStringSet("hidden", new HashSet<>(keys)).putLong("stamp", System.nanoTime()).apply();
     }
 

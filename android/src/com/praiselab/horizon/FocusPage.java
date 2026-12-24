@@ -145,6 +145,12 @@ final class FocusPage extends FrameLayout {
         alarm.setVisibility(soon ? VISIBLE : GONE);
     }
 
+    private void askAccess(String id) {
+        Focus.set(l, "wants", id); // starts by itself when you come back with the access given
+        U.toast(l, "Turn on Horizon in this list, then come back");
+        l.startSafely(new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS));
+    }
+
     private void toggle(int i) {
         String id = Focus.IDS[i];
         if (id.equals(Focus.on(l))) {
@@ -155,9 +161,7 @@ final class FocusPage extends FrameLayout {
                 if (Focus.on(l).isEmpty() && Focus.silent(l)) U.toast(l, "Do Not Disturb is also on outside Horizon");
             }, 700);
         } else if (Focus.needsAccess(l, id)) {
-            Focus.set(l, "wants", id); // starts by itself when you come back with the access given
-            U.toast(l, "Turn on Horizon in this list, then come back");
-            l.startSafely(new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS));
+            askAccess(id);
             return;
         } else begin(id);
         l.focusChanged();
@@ -173,8 +177,11 @@ final class FocusPage extends FrameLayout {
     void resumed() {
         String id = Focus.sp(l).getString("wants", "");
         if (!id.isEmpty()) {
-            Focus.sp(l).edit().remove("wants").apply();
-            if (!Focus.needsAccess(l, id)) begin(id);
+            String level = Focus.sp(l).getString("wantsLevel", "");
+            Focus.sp(l).edit().remove("wants").remove("wantsLevel").apply();
+            if (!level.isEmpty()) { // a quieter level for the mode that is on
+                if (Focus.allowed(l) && id.equals(Focus.on(l))) { Focus.set(l, "level_" + id, level); Focus.changed(l, "level_"); }
+            } else if (!Focus.needsAccess(l, id)) begin(id);
         }
         Focus.check(l);
         Focus.resumed(l);
@@ -211,6 +218,11 @@ final class FocusPage extends FrameLayout {
 
     /** A change to the mode that is on takes effect at once. */
     private void set(int i, String key, Object v) {
+        if (key.equals("level_") && !"off".equals(v) && Focus.IDS[i].equals(Focus.on(l)) && !Focus.allowed(l)) {
+            Focus.set(l, "wantsLevel", v); // chosen once the access is given; until then the mode goes on as it is
+            askAccess(Focus.IDS[i]);
+            return;
+        }
         Focus.set(l, key + Focus.IDS[i], v);
         if (Focus.IDS[i].equals(Focus.on(l))) Focus.changed(l, key);
         l.focusChanged();
@@ -355,6 +367,7 @@ final class FocusPage extends FrameLayout {
                 tray.addView(v, lp);
             }
             requestLayout();
+            apply(p); // the first apps chosen for a mode that is on show at once
         }
 
         /** The capsule opens downward for its apps while the mode is on. */

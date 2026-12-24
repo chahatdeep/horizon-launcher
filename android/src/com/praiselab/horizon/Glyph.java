@@ -13,7 +13,7 @@ final class Glyph extends Drawable {
     static final int SEARCH = 0, MIC = 1, CLOSE = 2, INFO = 3, TRASH = 4, REMOVE = 5, WIDGETS = 6,
             WALLPAPER = 7, SETTINGS = 8, PIN = 9, HIDE = 10, APPS = 11, HOME = 12, PLUS = 13, CHECK = 14,
             PLAY = 15, PAUSE = 16, NEXT = 17, PREV = 18, MUSIC = 19, UP = 20, DOWN = 21, RESIZE = 22,
-            WIFI = 23, BLUETOOTH = 24, FLASH = 25, MOON = 26, LOCATION = 27, BELL = 28, SUN = 29, PALETTE = 30, LENS = 31, CLOUD = 32, RAIN = 33, BED = 34, CASE = 35, DUMBBELL = 36, BRUSH = 37, MORE = 38, TIMER = 39, CHEVRON = 40;
+            WIFI = 23, BLUETOOTH = 24, FLASH = 25, MOON = 26, LOCATION = 27, BELL = 28, SUN = 29, PALETTE = 30, LENS = 31, CLOUD = 32, RAIN = 33, BED = 34, CASE = 35, DUMBBELL = 36, BRUSH = 37, MORE = 38, TIMER = 39, CHEVRON = 40, AIRPLANE = 41, VOLUME = 42, CAMERA = 43;
 
     private final int type;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -281,6 +281,19 @@ final class Glyph extends Drawable {
                 break;
             case CHEVRON:
                 poly(c, false, 9, 5.5f, 15.5f, 12, 9, 18.5f);
+                break;
+            case AIRPLANE:
+                poly(c, true, 12, 2.8f, 13.6f, 5, 13.6f, 9.4f, 21, 14, 21, 16, 13.6f, 13.8f, 13.6f, 18.2f, 16, 20, 16, 21.4f, 12, 20.4f,
+                        8, 21.4f, 8, 20, 10.4f, 18.2f, 10.4f, 13.8f, 3, 16, 3, 14, 10.4f, 9.4f, 10.4f, 5);
+                break;
+            case VOLUME:
+                poly(c, true, 3.5f, 9.5f, 7, 9.5f, 11.5f, 5.5f, 11.5f, 18.5f, 7, 14.5f, 3.5f, 14.5f);
+                c.drawArc(new RectF(10.5f, 8.5f, 17.5f, 15.5f), -50, 100, false, p);
+                c.drawArc(new RectF(7.5f, 5, 21.5f, 19), -48, 96, false, p);
+                break;
+            case CAMERA:
+                poly(c, true, 3.5f, 8, 7.5f, 8, 9.2f, 5.2f, 14.8f, 5.2f, 16.5f, 8, 20.5f, 8, 20.5f, 18.8f, 3.5f, 18.8f);
+                c.drawCircle(12, 13, 3.4f, p);
                 break;
             case TIMER:
                 c.drawCircle(12, 13, 7.5f, p);

@@ -50,7 +50,8 @@ final class GlassFx {
 
     private static int[] probe;
     private static volatile int[] probeNext;
-    private static volatile int probeW, probeH;
+    private static volatile int nextW, nextH;
+    private static int probeW, probeH; // always those of probe: all three change together, on the main thread
 
     /**
      * How light the wallpaper copy is (relative luminance, 0..1) under a rectangle on screen, or over all of it
@@ -121,8 +122,8 @@ final class GlassFx {
                     int[] px = new int[tiny.getWidth() * tiny.getHeight()];
                     tiny.getPixels(px, 0, tiny.getWidth(), 0, 0, tiny.getWidth(), tiny.getHeight());
                     probeNext = px;
-                    probeW = tiny.getWidth();
-                    probeH = tiny.getHeight();
+                    nextW = tiny.getWidth();
+                    nextH = tiny.getHeight();
                     out = new Bitmap[LEVELS_DP.length];
                     for (int i = 0; i < LEVELS_DP.length; i++) {
                         Bitmap l = small.copy(Bitmap.Config.ARGB_8888, true);
@@ -138,6 +139,8 @@ final class GlassFx {
             new Handler(Looper.getMainLooper()).post(() -> {
                 levels = made;
                 probe = made != null ? probeNext : null;
+                probeW = nextW;
+                probeH = nextH;
                 if (probe != null) bright = lumOver(null) > 0.32f;
                 shaders = null;
                 if (made != null) {

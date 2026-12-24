@@ -166,11 +166,13 @@ public class Launcher extends Activity implements Workspace.Listener {
     public void onConfigurationChanged(android.content.res.Configuration c) {
         super.onConfigurationChanged(c);
         int night = c.uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
-        boolean density = c.densityDpi != cfgDensity, mode = night != cfgNight && "system".equals(prefs.mode());
-        if (!density && !mode) return; // nothing Horizon shows depends on it: no restart, no flash
+        boolean density = c.densityDpi != cfgDensity, mode = night != cfgNight && ("system".equals(prefs.mode()) || hasWidgets());
+        if (!density && !mode) return; // nothing on Home depends on it (other apps' widgets do): no restart, no flash
         recreateWanted = true;
         maybeRecreate();
     }
+
+    private boolean hasWidgets() { for (Item i : store.items) if (i.type == Item.WIDGET) return true; return false; }
 
     /** Restarts Home for a new configuration, but never while a widget is being added or a tile is held. */
     private void maybeRecreate() {
@@ -322,7 +324,7 @@ public class Launcher extends Activity implements Workspace.Listener {
 
         appsCallback = new LauncherApps.Callback() {
             @Override public void onPackageRemoved(String pkg, UserHandle u) { whenIdle(() -> packageRemoved(pkg, u)); }
-            @Override public void onPackageAdded(String pkg, UserHandle u) { whenIdle(() -> { handler.removeCallbacks(appsChangedNow); appsChanged(); autoAdd(pkg, u); }); }
+            @Override public void onPackageAdded(String pkg, UserHandle u) { whenCalm(() -> { handler.removeCallbacks(appsChangedNow); appsChanged(); autoAdd(pkg, u); }); }
             @Override public void onPackageChanged(String pkg, UserHandle u) { if (!sameEntries(pkg, u)) appsChangedSoon(); }
             @Override public void onPackagesAvailable(String[] p, UserHandle u, boolean r) { appsChangedSoon(); }
             @Override public void onPackagesUnavailable(String[] p, UserHandle u, boolean r) { appsChangedSoon(); }
@@ -346,6 +348,7 @@ public class Launcher extends Activity implements Workspace.Listener {
                 updateCards();
                 Media.refresh();
                 refreshLive();
+                refreshWeather(false); // every half hour, also while Home stays open
                 if (feed != null) feed.minute();
             }
         };
@@ -487,6 +490,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (prefs.sp.getBoolean("reloadStore", false)) { // a backup was restored
             prefs.sp.edit().remove("reloadStore").apply();
             store.load();
+            rebindWidgets();
             prefStamp = -2;
             lastPrefs = null; // a full rebuild: the tiles on screen belong to the layout that was just replaced
             cols = prefs.cols(); // the restored layout is already in its own column count: no reflow
@@ -502,6 +506,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         updateCards();
         refreshWeather(false);
         if (feed != null && workspace.current == workspace.feedPage()) feed.refresh(); // otherwise it refreshes when you swipe to it
+        if (feed != null && !feed.warmed()) warmFeedSoon(); // Android took it down while you were away: ready again before you swipe
         if (Badges.allowed(this)) Media.start(this);
         if (focus != null) focus.resumed(); else { Focus.check(this); refreshBadges(); }
         updateSystemBars();
@@ -537,7 +542,9 @@ public class Launcher extends Activity implements Workspace.Listener {
             if (gfeed != null) gfeed.close();
             boolean alreadyHome = hasWindowFocus();
             if (feed != null) feed.closeSheet(); // a sheet left open on the left page doesn't wait there for you
-            if (!closeAllOverlays(alreadyHome) && alreadyHome) {
+            boolean closed = closeAllOverlays(alreadyHome);
+            if (inlineFolder != null) { closed = true; if (alreadyHome) closeInlineFolder(); else quietCloseInline(); }
+            if (!closed && alreadyHome) {
                 if (workspace.current != homeIndex()) workspace.snapTo(homeIndex());
                 else homeScroll.smoothScrollTo(0, 0);
             } else if (!alreadyHome && workspace.current < homeIndex()) {
@@ -655,6 +662,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         else if (!f.exists() && !off && prefs.parallax() && !prefs.sp.getBoolean("wallAsked", false)) askForWallpaper();
         long st = f.exists() ? f.lastModified() : 0;
         if (st == glassStamp) return;
+        if (glassStamp != -1) wallpaper.load(prefs.parallax()); // another photo: Home shows it too, not only the glass
         glassStamp = st;
         android.graphics.Rect wb = getWindowManager().getCurrentWindowMetrics().getBounds();
         Glass.load(this, wb.width(), wb.height());
@@ -751,7 +759,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         bind();
         allApps.restyle();
         if (feed != null) feed.setLook(pal, darkText, prefs.units());
-        if (quick != null) { quick.setBackgroundColor(pal.scrim); quick.build(); }
+        if (quick != null) quick.build();
         updateSystemBars();
     }
 
@@ -1022,6 +1030,7 @@ public class Launcher extends Activity implements Workspace.Listener {
             if (cur > lastHomeIndex()) panelAt = cur - firstPanelIndex(); else homeAt = Math.max(0, cur - homeIndex());
         }
         reconcileHome();
+        final int panelY = panelAt >= 0 && panelAt < panels.size() ? panels.get(panelAt).getScrollY() : 0, panelWas = panelAt;
         views.clear();
         glance = null;
         clockCard = null;
@@ -1081,7 +1090,13 @@ public class Launcher extends Activity implements Workspace.Listener {
         }
         // Home first; widget pages (live widgets are the slowest thing to build) right after the first frame
         final List<WidgetPanel> later = new ArrayList<>(panels);
-        root.post(() -> { for (WidgetPanel p : later) if (panels.contains(p)) p.rebuild(); });
+        root.post(() -> {
+            for (WidgetPanel p : later) if (panels.contains(p)) p.rebuild();
+            if (panelY > 0 && panelWas < later.size()) { // the page you were on stays where it was scrolled to
+                WidgetPanel p = later.get(panelWas);
+                p.post(() -> p.scrollTo(0, panelY));
+            }
+        });
         searchBar.setVisibility(prefs.searchBar() ? View.VISIBLE : View.GONE);
         styleSearchBar();
         indicator.setColor(darkText ? 0xff1b1d22 : 0xffffffff);
@@ -1168,6 +1183,24 @@ public class Launcher extends Activity implements Workspace.Listener {
             ((android.view.ContextThemeWrapper) widgetCtx).applyOverrideConfiguration(sys);
         }
         return widgetCtx;
+    }
+
+    /** After a restore: a widget removed since the backup has lost its id, so it gets a new one (its own settings start over). */
+    private void rebindWidgets() {
+        UserManager um = getSystemService(UserManager.class);
+        boolean changed = false;
+        for (Item i : store.items) {
+            if (i.type != Item.WIDGET || i.provider == null || i.provider.isEmpty()) continue;
+            if (i.widgetId >= 0 && awm.getAppWidgetInfo(i.widgetId) != null) continue;
+            android.content.ComponentName cn = android.content.ComponentName.unflattenFromString(i.provider);
+            UserHandle u = um == null ? null : um.getUserForSerialNumber(i.user);
+            if (cn == null) continue;
+            int id = host.allocateAppWidgetId();
+            boolean ok = false;
+            try { ok = awm.bindAppWidgetIdIfAllowed(id, u != null ? u : android.os.Process.myUserHandle(), cn, null); } catch (Exception ignored) { }
+            if (ok) { i.widgetId = id; changed = true; } else host.deleteAppWidgetId(id);
+        }
+        if (changed) store.save();
     }
 
     private View widgetView(Item i) {
@@ -1327,13 +1360,19 @@ public class Launcher extends Activity implements Workspace.Listener {
     /** Re-opens the widget's own settings screen (calendar, list, style...). */
     private void editWidget(Item w) {
         try {
-            host.startAppWidgetConfigureActivityForResult(this, w.widgetId, 0, REQ_EDIT, null);
+            host.startAppWidgetConfigureActivityForResult(this, w.widgetId, 0, REQ_EDIT, configureOptions());
         } catch (Exception e) {
             U.toast(this, "This widget has no settings to change");
         }
     }
 
     private static final int REQ_EDIT = 77;
+
+    /** Since Android 14 a launcher has to say that a widget's own settings screen may open. */
+    private static Bundle configureOptions() {
+        if (Build.VERSION.SDK_INT < 34) return null;
+        return android.app.ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle();
+    }
 
     /** Widgets, stacks and Horizon's own cards can all be dropped onto each other to make a stack. */
     private static boolean stackable(Item i) {
@@ -1718,6 +1757,7 @@ public class Launcher extends Activity implements Workspace.Listener {
             root.showPopup(new Popup(this, i, DragLayer.FROM_HOME, v), iv.iconRectIn(root));
         } else {
             Rect r = U.rectIn(v, root);
+            if (!root.finger && !i.isIcon()) { root.widgetMenu(v, i); return true; }
             root.beginDrag(v, i, DragLayer.FROM_HOME, U.snapshot(v), r);
             if (i.isIcon()) root.showPopup(new Popup(this, i, DragLayer.FROM_HOME, v), r);
         }
@@ -2039,7 +2079,12 @@ public class Launcher extends Activity implements Workspace.Listener {
             } else {
                 ((CellLayout.LP) view.getLayoutParams()).sx = it.spanX;
             }
-            if (view == null) { store.remove(it); store.save(); return null; }
+            if (view == null) {
+                if (it.type == Item.APP) { it.away = true; fixFolder(parent); } // turned off right now: it waits here until it is back
+                else store.remove(it);
+                store.save();
+                return null;
+            }
             views.put(it.id, view);
             t.layout.addView(view, new CellLayout.LP(it.x, it.y, it.spanX, it.spanY));
             view.setVisibility(View.INVISIBLE);
@@ -2081,6 +2126,12 @@ public class Launcher extends Activity implements Workspace.Listener {
         r.run();
     }
 
+    /** As whenIdle, and not while you have a folder, a menu or a resize outline open: a rebuild would close it. */
+    private void whenCalm(Runnable r) {
+        if (resumedNow && (folder != null || inlineFolder != null || root.popup != null || root.resize != null)) handler.postDelayed(() -> whenCalm(r), 1000);
+        else whenIdle(r);
+    }
+
     void runAfterDrag() {
         handler.post(this::maybeRecreate);
         if (afterDrag.isEmpty()) return;
@@ -2094,7 +2145,7 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     /** Bursts of package events (an update sends several) rebuild Home once, about 300 ms after the last. */
     private final Runnable appsChangedRun = this::appsChanged;
-    private final Runnable appsChangedNow = () -> whenIdle(appsChangedRun);
+    private final Runnable appsChangedNow = () -> whenCalm(appsChangedRun);
 
     private void appsChangedSoon() {
         handler.removeCallbacks(appsChangedNow);
@@ -2527,6 +2578,8 @@ public class Launcher extends Activity implements Workspace.Listener {
      * and softens, and the bottom panel gives way. Never while the drawer is up: blurring Home and the drawer at
      * once froze the first swipe in the mock-up.
      */
+    private boolean wallBlur;
+
     void recede(String who, float p) {
         if (p <= 0.001f) back.remove(who); else back.put(who, p);
         float m = 0;
@@ -2538,10 +2591,14 @@ public class Launcher extends Activity implements Workspace.Listener {
         workspace.setScaleX(s);
         workspace.setScaleY(s);
         if (Build.VERSION.SDK_INT >= 31) {
-            float r = U.clamp(m, 0f, 1f) * U.dp(9);
-            workspace.setRenderEffect(r < 0.5f ? null : android.graphics.RenderEffect.createBlurEffect(r, r, android.graphics.Shader.TileMode.CLAMP));
+            Float control = drawerProgress > 0f ? null : back.get("control"); // the Control Center blurs Home deeply, its wallpaper too
+            float r = Math.max(U.clamp(m, 0f, 1f) * U.dp(9), control == null ? 0 : U.clamp(control, 0f, 1f) * U.dp(26));
+            android.graphics.RenderEffect fx = r < 0.5f ? null : android.graphics.RenderEffect.createBlurEffect(r, r, android.graphics.Shader.TileMode.CLAMP);
+            workspace.setRenderEffect(fx);
+            if (wallpaper != null && (control != null || wallBlur)) { wallpaper.setRenderEffect(control == null ? null : fx); wallBlur = control != null; }
         }
         backPanel = U.clamp(1f - m * 1.6f, 0f, 1f);
+        if (root.resize != null) root.resize.invalidate(); // the outline stays around the tile while Home comes back
         updateBottom();
     }
 
@@ -2611,6 +2668,7 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     void closeQuickMenu(boolean animate) {
         if (quick == null) return;
+        quick.leave(animate);
         root.dismiss(quick, quick.panel(), -U.dp(48), 1f, animate); // back up where it came from
         quick = null;
         updateSystemBars();
@@ -3004,9 +3062,15 @@ public class Launcher extends Activity implements Workspace.Listener {
             return;
         }
         prefs.sp.edit().putBoolean("glance", true).apply();
-        ensureGlance();
-        anchorHome();
-        workspace.snapTo(homeIndex());
+        Item g = new Item(); // into the first gap, as any other card: the icons stay where you put them
+        g.type = Item.GLANCE;
+        g.spanX = cols;
+        g.spanY = 2;
+        place(g, true);
+        final int page = g.screen;
+        addClockBehind(g);
+        bind();
+        workspace.snapTo(homeIndex() + page);
     }
 
     void openWidgets(String pkg, long target) { openWidgets(pkg, target, 0); }
@@ -3083,7 +3147,7 @@ public class Launcher extends Activity implements Workspace.Listener {
                 && (info.widgetFeatures & AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL) != 0;
         if (info.configure != null && !optional) {
             try {
-                host.startAppWidgetConfigureActivityForResult(this, pendingWidget.widgetId, 0, REQ_CONFIG, null);
+                host.startAppWidgetConfigureActivityForResult(this, pendingWidget.widgetId, 0, REQ_CONFIG, configureOptions());
                 return;
             } catch (Exception ignored) { }
         }
@@ -3253,7 +3317,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         WindowInsetsController c = getWindow().getInsetsController();
         if (c == null || root == null) return;
         boolean overPanel = drawerProgress > 0.5f || sheet != null || quick != null || folder != null || onFeedPage;
-        boolean light = overPanel ? Color.luminance(pal.solid | 0xff000000) > 0.5f : darkText;
+        boolean light = quick != null ? false : overPanel ? Color.luminance(pal.solid | 0xff000000) > 0.5f : darkText;
         int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
         c.setSystemBarsAppearance(light ? mask : 0, mask);
         if (prefs.statusBar() || overPanel) c.show(WindowInsets.Type.statusBars());

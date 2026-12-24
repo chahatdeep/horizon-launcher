@@ -41,6 +41,8 @@ final class DragLayer extends FrameLayout {
     View popup;
     ResizeFrame resize;
 
+    /** A finger is on the screen. A long press from TalkBack, Voice Access or a keyboard has none: nothing would end its drag. */
+    boolean finger;
     private final int slop;
     private ImageView dragView;
     private int dragW, dragH;
@@ -77,7 +79,11 @@ final class DragLayer extends FrameLayout {
     public boolean dispatchTouchEvent(MotionEvent e) {
         lastX = e.getX();
         lastY = e.getY();
-        return super.dispatchTouchEvent(e);
+        int a = e.getActionMasked();
+        if (a == MotionEvent.ACTION_DOWN) finger = true;
+        boolean r = super.dispatchTouchEvent(e);
+        if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) finger = false;
+        return r;
     }
 
     @Override
@@ -149,7 +155,7 @@ final class DragLayer extends FrameLayout {
     // ---------- drag and drop ----------
 
     void beginDrag(View src, Item item, int from, Bitmap bmp, Rect r) {
-        if (state != IDLE || bmp == null) return;
+        if (state != IDLE || bmp == null || !finger) return;
         closeResize();
         state = PENDING;
         dragItem = item;
@@ -199,6 +205,12 @@ final class DragLayer extends FrameLayout {
         }
     }
 
+    /** A widget held and let go: its outline and its menu. */
+    void widgetMenu(View src, Item it) {
+        l.showResize(src);
+        if (it.type == Item.STACK || it.type == Item.WIDGET || it.type == Item.GLANCE || it.type == Item.MEDIA || it.container == Item.PANEL) l.showStackMenu(src);
+    }
+
     private void cancelPending() {
         View src = dragSource;
         Item it = dragItem;
@@ -214,10 +226,7 @@ final class DragLayer extends FrameLayout {
         state = IDLE;
         dragItem = null;
         dragSource = null;
-        if (popup == null && !it.isIcon()) {
-            l.showResize(src);
-            if (it.type == Item.STACK || it.type == Item.WIDGET || it.type == Item.GLANCE || it.type == Item.MEDIA || it.container == Item.PANEL) l.showStackMenu(src);
-        }
+        if (popup == null && !it.isIcon()) widgetMenu(src, it);
         l.runAfterDrag();
     }
 

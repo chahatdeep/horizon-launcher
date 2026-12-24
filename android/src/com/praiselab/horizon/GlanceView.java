@@ -20,7 +20,7 @@ import android.widget.TextView;
 
 import java.util.Calendar;
 import java.util.Date;
-import java.util.TimeZone;
+import java.util.List;
 
 /**
  * Two cards of one family. Weather: the town, a large thin temperature, and the conditions with the day's high and low
@@ -33,7 +33,10 @@ final class GlanceView extends HoldFrame {
     private final Launcher l;
     /** This is the clock card, not the weather. */
     final boolean clock;
-    private final TextView date, time, zone, nextLine, place, temp, cond, range;
+    private final TextView date, time, nextLine, place, temp, cond, range;
+    /** The other cities, a line each. */
+    private final LinearLayout zone;
+    private final TextView[] zones = new TextView[Cities.MAX];
     private final ImageView icon;
     private final WeatherSky sky;
     private final LinearLayout outer;
@@ -62,7 +65,9 @@ final class GlanceView extends HoldFrame {
         addView(outer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         date = label(INK);
         time = number();
-        zone = label(INK2);
+        zone = new LinearLayout(l);
+        zone.setOrientation(LinearLayout.VERTICAL);
+        for (int i = 0; i < zones.length; i++) zone.addView(zones[i] = label(INK2), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         nextLine = label(INK);
         icon = new ImageView(l);
         temp = number();
@@ -130,9 +135,11 @@ final class GlanceView extends HoldFrame {
         tight = !square && sizedW < U.dp(160); // no room for the high and low beside the temperature
         float k = square ? U.clamp(Math.min(sizedH / (float) U.dp(186), sizedW / (float) U.dp(172)), 0.7f, 1.7f)
                 : U.clamp(sizedH / (float) U.dp(88), 0.8f, 1.7f), text = Math.min(k, 1.25f);
-        for (TextView t : new TextView[]{zone, nextLine, cond, range}) px(t, U.dp(13) * text);
+        for (TextView t : new TextView[]{nextLine, cond, range, zones[0], zones[1], zones[2]}) px(t, U.dp(13) * text);
+        zone.setGravity(square ? Gravity.START : Gravity.END);
         for (TextView t : new TextView[]{place, date}) px(t, U.dp(square ? 16 : 15) * text);
-        px(time, U.dp(square ? 48 : 38) * k);
+        px(time, timePx = U.dp(square ? 48 : 38) * k);
+        zonePx = U.dp(13) * text;
         px(temp, U.dp(square ? 54 : 42) * k);
         int s = Math.round(U.dp(square ? 23 : 21) * k), line = Math.round(U.dp(2.5f) * k), side = Math.round(U.dp(MARGIN) * Math.min(k, 1.2f));
         temp.setPadding(0, 0, 0, 0);
@@ -169,6 +176,8 @@ final class GlanceView extends HoldFrame {
             outer.addView(right, lp(WRAP, tall ? FILL : WRAP, 0, 0));
             nextLine.setMaxWidth(Math.round(sizedW * 0.5f));
         }
+        wide = !square;
+        if (clock) showZones();
         showWeather();
     }
 
@@ -219,17 +228,57 @@ final class GlanceView extends HoldFrame {
         date.setText(DateFormat.format(longDate ? "EEEE, MMM d" : "EEE, MMM d", now));
         nextLine.setText(next.startsWith("Today ") ? next.substring(6) : next); // a time alone means today
         nextLine.setVisibility(events && !next.isEmpty() ? VISIBLE : GONE);
-        zone.setVisibility(sp.getBoolean("clockZone2", true) ? VISIBLE : GONE);
         showWeather();
-        TimeZone tz = TimeZone.getTimeZone(l.prefs.sp.getString("zone2", "Asia/Kolkata"));
-        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat(h24 ? "H:mm" : "h:mm a", java.util.Locale.getDefault());
-        f.setTimeZone(tz);
-        Calendar here = Calendar.getInstance(), there = Calendar.getInstance(tz);
-        int diff = there.get(Calendar.DAY_OF_YEAR) - here.get(Calendar.DAY_OF_YEAR);
-        if (Math.abs(diff) > 1) diff = -Integer.signum(diff);
-        String day = diff > 0 ? "  Tomorrow" : diff < 0 ? "  Yesterday" : "";
-        zone.setText(cityOf(tz.getID()) + "  " + f.format(now) + day);
+        if (clock) showZones();
         applyColors();
+    }
+
+    private boolean wide;
+
+    /** As many of the chosen cities as this size of card has room for, at least one. */
+    private void showZones() {
+        android.content.SharedPreferences sp = l.prefs.sp;
+        List<Cities> list = Cities.chosen(sp);
+        int gap = U.dp(3), row = zones[0].getLineHeight() + gap, room = sizedH - outer.getPaddingTop() - outer.getPaddingBottom() - U.dp(6);
+        if (!wide) room -= date.getLineHeight() + time.getLineHeight();
+        if (nextLine.getVisibility() == VISIBLE) room -= nextLine.getLineHeight() + gap;
+        int fit = sizedH == 0 ? 1 : Math.max(1, room / Math.max(1, row));
+        // Beside your own time the lines first say "+1" for tomorrow, then both get a little smaller; only a name is ever cut.
+        int n = Math.min(Math.min(fit, zones.length), list.size());
+        boolean shown = sp.getBoolean("clockZone2", true);
+        float space = sizedW - outer.getPaddingLeft() - outer.getPaddingRight();
+        px(time, timePx);
+        for (TextView t : zones) px(t, zonePx);
+        float room1 = beside(space, true), widest = 0;
+        boolean brief = false;
+        for (int i = 0; i < n; i++) if (zones[i].getPaint().measureText(line(list.get(i), false)) > room1) brief = true;
+        for (int i = 0; i < n; i++) widest = Math.max(widest, zones[i].getPaint().measureText(line(list.get(i), brief)));
+        room1 = beside(space, false);
+        if (shown && wide && sizedW > 0 && widest > room1) { px(time, timePx * 0.84f); room1 = beside(space, false); }
+        if (sizedW > 0 && widest > room1) for (TextView t : zones) px(t, zonePx * Math.max(0.86f, room1 / widest * 0.99f));
+        for (int i = 0; i < zones.length; i++) {
+            zones[i].setVisibility(i < n ? VISIBLE : GONE);
+            if (i >= n) continue;
+            String all = line(list.get(i), brief), name = list.get(i).name, rest = all.substring(name.length());
+            android.text.TextPaint p = zones[i].getPaint();
+            zones[i].setText(sizedW > 0 && p.measureText(all) > room1 ? TextUtils.ellipsize(name, p, Math.max(0, room1 - p.measureText(rest) - 1), TextUtils.TruncateAt.END) + rest : all);
+        }
+        zone.setVisibility(sp.getBoolean("clockZone2", true) && !list.isEmpty() ? VISIBLE : GONE);
+    }
+
+    private float timePx, zonePx;
+
+    /** The width left for the cities: the whole card, or what your own time (and the date over it) leaves. */
+    private float beside(float space, boolean andDate) {
+        if (!wide) return space;
+        float mine = time.getPaint().measureText(time.getText().toString());
+        if (andDate) mine = Math.max(mine, date.getPaint().measureText(date.getText().toString()));
+        return space - U.dp(10) - mine;
+    }
+
+    private String line(Cities c, boolean brief) {
+        String t = c.time(l);
+        return c.name + "  " + (brief ? t.replace("  Tomorrow", " +1").replace("  Yesterday", " \u22121") : t);
     }
 
     static String cityOf(String id) {
@@ -290,9 +339,9 @@ final class GlanceView extends HoldFrame {
                 long begin = c.getLong(2);
                 long mins = (begin - now) / 60_000L;
                 String clock = DateFormat.getTimeFormat(l).format(new Date(begin));
-                Calendar bc = Calendar.getInstance(), nc = Calendar.getInstance();
+                Calendar bc = Calendar.getInstance();
                 bc.setTimeInMillis(begin);
-                int days = bc.get(Calendar.DAY_OF_YEAR) - nc.get(Calendar.DAY_OF_YEAR) + (bc.get(Calendar.YEAR) - nc.get(Calendar.YEAR)) * 365;
+                long days = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.now(), java.time.Instant.ofEpochMilli(begin).atZone(java.time.ZoneId.systemDefault()).toLocalDate());
                 String when = begin <= now ? "Now" : mins < 60 ? "In " + Math.max(1, mins) + " min"
                         : days == 0 ? "Today " + clock : days == 1 ? "Tomorrow " + clock
                         : DateFormat.format("EEE", bc) + " " + clock;

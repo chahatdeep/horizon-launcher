@@ -138,6 +138,10 @@ final class SmartSearch {
 
     static String fmt(double v) {
         if (Math.abs(v - Math.rint(v)) < 1e-9 && Math.abs(v) < 1e15) return String.format(Locale.getDefault(), "%,d", (long) Math.rint(v));
+        if (v != 0 && Math.abs(v) < 0.001) { // four decimals would show 0
+            if (Math.abs(v) < 1e-9) return String.format(Locale.getDefault(), "%.3e", v);
+            return String.format(Locale.getDefault(), "%." + (3 - (int) Math.floor(Math.log10(Math.abs(v)))) + "f", v).replaceAll("0+$", "");
+        }
         String s = String.format(Locale.getDefault(), "%,.4f", v);
         return s.replaceAll("0+$", "").replaceAll("[.,]$", "");
     }
