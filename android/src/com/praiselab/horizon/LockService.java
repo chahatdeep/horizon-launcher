@@ -13,6 +13,8 @@ public class LockService extends AccessibilityService {
     @Override public void onAccessibilityEvent(AccessibilityEvent event) { }
     @Override public void onInterrupt() { }
 
+    static boolean ready() { return instance != null; }
+
     static boolean lock() {
         return instance != null && instance.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
     }

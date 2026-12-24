@@ -218,7 +218,10 @@ final class Workspace extends ViewGroup {
         current = Math.max(0, Math.min(getChildCount() - 1, page));
         scroller.abortAnimation();
         spring.cancel();
+        int before = getScrollX();
         scrollTo(current * getWidth(), 0);
+        // the same place can be another page now (one was added or removed): the dock, dots and bars follow it all the same
+        if (getScrollX() == before) report(before);
         if (listener != null) listener.onPageChanged(current);
     }
 
@@ -235,6 +238,10 @@ final class Workspace extends ViewGroup {
     @Override
     protected void onScrollChanged(int l, int t, int ol, int ot) {
         super.onScrollChanged(l, t, ol, ot);
+        report(l);
+    }
+
+    private void report(int l) {
         if (listener == null || getWidth() == 0) return;
         float pos = l / (float) getWidth();
         listener.onPageScroll(pos, feed != null ? U.clamp(1f - Math.abs(pos - feedPage()), 0f, 1f) : 0f);

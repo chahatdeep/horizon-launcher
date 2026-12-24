@@ -61,11 +61,11 @@ final class Popup extends LinearLayout {
             action(Glyph.RESIZE, "Resize", p.fg, () -> l.showResize(anchor), false);
         }
         if (!locked && from == DragLayer.FROM_DRAWER) action(Glyph.PLUS, "Add to Home", p.fg, () -> l.addToHome(item), false);
-        if (app != null && l.hasWidgets(app)) action(Glyph.WIDGETS, "Widgets", p.fg, () -> l.openWidgets(app.pkg, Item.DESKTOP), false);
+        if (!locked && app != null && l.hasWidgets(app)) action(Glyph.WIDGETS, "Widgets", p.fg, () -> l.openWidgets(app.pkg, Item.DESKTOP), false);
         if (item.type == Item.APP || item.type == Item.SHORTCUT) action(Glyph.INFO, "App info", p.fg, () -> l.appInfo(item), false);
         if (!locked && from == DragLayer.FROM_HOME)
             action(Glyph.REMOVE, item.type == Item.FOLDER ? "Remove folder" : "Remove from Home", p.fg, () -> l.removeItem(item), false);
-        if (from == DragLayer.FROM_FOLDER) action(Glyph.REMOVE, "Move out of folder", p.fg, () -> l.removeFromFolder(item), false);
+        if (!locked && from == DragLayer.FROM_FOLDER) action(Glyph.REMOVE, "Move out of folder", p.fg, () -> l.removeFromFolder(item), false);
         if (from == DragLayer.FROM_DRAWER) action(Glyph.HIDE, "Hide from app list", p.fg, () -> l.hideApp(item), false);
         if (app != null && l.canUninstall(item)) action(Glyph.TRASH, "Uninstall", p.danger, () -> l.uninstall(item), false);
     }

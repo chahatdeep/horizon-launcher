@@ -30,8 +30,13 @@ final class Backup {
         JSONObject o = new JSONObject().put("app", "Horizon").put("version", 1).put("time", System.currentTimeMillis());
         File ws = new File(c.getFilesDir(), "workspace.json");
         if (ws.exists()) o.put("workspace", new JSONObject(new String(Files.readAllBytes(ws.toPath()), StandardCharsets.UTF_8)));
+        return o.put("prefs", dump(c.getSharedPreferences("launcher", Context.MODE_PRIVATE), k -> true)).put("focus", dump(Focus.sp(c), Focus::option));
+    }
+
+    private static JSONObject dump(SharedPreferences sp, java.util.function.Predicate<String> keep) throws Exception {
         JSONObject prefs = new JSONObject();
-        for (Map.Entry<String, ?> e : c.getSharedPreferences("launcher", Context.MODE_PRIVATE).getAll().entrySet()) {
+        for (Map.Entry<String, ?> e : sp.getAll().entrySet()) {
+            if (!keep.test(e.getKey())) continue;
             Object v = e.getValue();
             JSONObject t = new JSONObject();
             if (v instanceof Boolean) t.put("b", v);
@@ -42,8 +47,7 @@ final class Backup {
             else t.put("t", String.valueOf(v));
             prefs.put(e.getKey(), t);
         }
-        o.put("prefs", prefs);
-        return o;
+        return prefs;
     }
 
     static void write(Context c, Uri to) throws Exception {
@@ -68,21 +72,32 @@ final class Backup {
         JSONObject prefs = o.optJSONObject("prefs");
         if (prefs != null) {
             SharedPreferences.Editor e = c.getSharedPreferences("launcher", Context.MODE_PRIVATE).edit().clear();
-            for (java.util.Iterator<String> it = prefs.keys(); it.hasNext(); ) {
-                String k = it.next();
-                JSONObject t = prefs.getJSONObject(k);
-                if (t.has("b")) e.putBoolean(k, t.getBoolean("b"));
-                else if (t.has("i")) e.putInt(k, t.getInt("i"));
-                else if (t.has("l")) e.putLong(k, t.getLong("l"));
-                else if (t.has("f")) e.putFloat(k, (float) t.getDouble("f"));
-                else if (t.has("s")) {
-                    java.util.HashSet<String> set = new java.util.HashSet<>();
-                    JSONArray a = t.getJSONArray("s");
-                    for (int i = 0; i < a.length(); i++) set.add(a.getString(i));
-                    e.putStringSet(k, set);
-                } else e.putString(k, t.optString("t"));
-            }
+            fill(e, prefs);
             e.putBoolean("reloadStore", true).putLong("stamp", System.nanoTime()).commit();
+        }
+        JSONObject focus = o.optJSONObject("focus"); // backups before 2.4.2 have none: the modes stay as they are
+        if (focus != null) {
+            SharedPreferences.Editor e = Focus.sp(c).edit();
+            for (String k : Focus.sp(c).getAll().keySet()) if (Focus.option(k)) e.remove(k);
+            fill(e, focus);
+            e.commit();
+        }
+    }
+
+    private static void fill(SharedPreferences.Editor e, JSONObject prefs) throws Exception {
+        for (java.util.Iterator<String> it = prefs.keys(); it.hasNext(); ) {
+            String k = it.next();
+            JSONObject t = prefs.getJSONObject(k);
+            if (t.has("b")) e.putBoolean(k, t.getBoolean("b"));
+            else if (t.has("i")) e.putInt(k, t.getInt("i"));
+            else if (t.has("l")) e.putLong(k, t.getLong("l"));
+            else if (t.has("f")) e.putFloat(k, (float) t.getDouble("f"));
+            else if (t.has("s")) {
+                java.util.HashSet<String> set = new java.util.HashSet<>();
+                JSONArray a = t.getJSONArray("s");
+                for (int i = 0; i < a.length(); i++) set.add(a.getString(i));
+                e.putStringSet(k, set);
+            } else e.putString(k, t.optString("t"));
         }
     }
 

@@ -21,11 +21,27 @@ final class Media {
     private static MediaSessionManager msm;
     private static final Handler main = new Handler(Looper.getMainLooper());
 
-    private static final MediaController.Callback callback = new MediaController.Callback() {
-        @Override public void onPlaybackStateChanged(android.media.session.PlaybackState s) { changed(); }
-        @Override public void onMetadataChanged(android.media.MediaMetadata m) { changed(); }
-        @Override public void onSessionDestroyed() { current = null; changed(); }
-    };
+    /** Every player's session is followed, not only the one shown: another app that starts playing takes the card over. */
+    private static final class Watch extends MediaController.Callback {
+        final MediaController m;
+        Watch(MediaController m) { this.m = m; }
+        @Override public void onPlaybackStateChanged(PlaybackState s) {
+            if (m != current && playing(s) && !playing()) { current = m; changed(); return; }
+            if (m != current) return;
+            if (!playing(s)) for (Watch w : watched) if (w.m != m && playing(w.m.getPlaybackState())) { current = w.m; break; }
+            changed();
+        }
+        @Override public void onMetadataChanged(android.media.MediaMetadata d) { if (m == current) changed(); }
+        @Override public void onSessionDestroyed() {
+            watched.remove(this);
+            if (m != current) return;
+            current = null;
+            for (Watch w : watched) if (current == null || playing(w.m.getPlaybackState())) current = w.m;
+            changed();
+        }
+    }
+    private static final List<Watch> watched = new ArrayList<>();
+    private static boolean playing(PlaybackState s) { return s != null && s.getState() == PlaybackState.STATE_PLAYING; }
     private static final MediaSessionManager.OnActiveSessionsChangedListener sessions = Media::pick;
 
     private Media() { }
@@ -46,20 +62,21 @@ final class Media {
     }
 
     private static void pick(List<MediaController> list) {
+        List<Watch> before = new ArrayList<>(watched);
+        watched.clear();
+        if (list != null) for (MediaController m : list) {
+            Watch w = null;
+            for (Watch b : before) if (b.m.getSessionToken().equals(m.getSessionToken())) w = b;
+            if (w != null) before.remove(w); else { w = new Watch(m); m.registerCallback(w, main); }
+            watched.add(w);
+        }
+        for (Watch gone : before) gone.m.unregisterCallback(gone);
         MediaController best = null;
-        if (list != null) {
-            for (MediaController m : list) {
-                PlaybackState s = m.getPlaybackState();
-                if (s != null && s.getState() == PlaybackState.STATE_PLAYING) { best = m; break; }
-                if (best == null) best = m;
-            }
+        for (Watch w : watched) {
+            if (playing(w.m.getPlaybackState())) { best = w.m; break; }
+            if (best == null) best = w.m;
         }
-        boolean same = current != null && best != null && current.getSessionToken().equals(best.getSessionToken());
-        if (!same) {
-            if (current != null) current.unregisterCallback(callback);
-            if (best != null) best.registerCallback(callback, main);
-            current = best;
-        }
+        current = best;
         changed();
     }
 
@@ -114,8 +131,7 @@ final class Media {
     }
 
     static boolean playing() {
-        PlaybackState s = current != null ? current.getPlaybackState() : null;
-        return s != null && s.getState() == PlaybackState.STATE_PLAYING;
+        return current != null && playing(current.getPlaybackState());
     }
 
     /** Redraw every Now Playing card (after its settings change). */

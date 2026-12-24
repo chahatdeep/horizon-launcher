@@ -267,10 +267,18 @@ final class DragLayer extends FrameLayout {
             if (state != DRAGGING || flipDir == 0 || dragItem == null) return;
             if (l.dragFlip(dragItem, flipDir)) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             postDelayed(this, 900);
+            postDelayed(DragLayer.this::hoverAgain, 480);
         }
     };
 
+    /** The page changed under a finger that holds still. */
+    private void hoverAgain() { if (state == DRAGGING && dragItem != null && dragView != null) updateHover(lastX, lastY); }
+
     private void drop(boolean cancelled) {
+        if (!cancelled && !l.workspace.settled()) { // let go while a page is sliding in: it lands on that page, where the finger is
+            l.workspace.setCurrentImmediate(l.workspace.current);
+            hoverAgain();
+        }
         removeCallbacks(flip);
         flipDir = 0;
         removeCallbacks(autoScroll);

@@ -395,7 +395,9 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
     public void onMedia() {
         MediaController m = Media.current;
         MediaMetadata md = m != null ? m.getMetadata() : null;
-        boolean has = md != null && md.getString(MediaMetadata.METADATA_KEY_TITLE) != null;
+        String t = md != null ? md.getString(MediaMetadata.METADATA_KEY_TITLE) : null;
+        if (t == null && md != null && md.getDescription().getTitle() != null) t = md.getDescription().getTitle().toString(); // some apps give only a title for display
+        boolean has = t != null;
         if (!Media.allowed && !Badges.allowed(l)) {
             idle("See what's playing", "Allow notification access for Horizon");
             return;
@@ -407,8 +409,9 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         }
         Bitmap a = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
         if (a == null) a = md.getBitmap(MediaMetadata.METADATA_KEY_ART);
+        if (a == null) a = md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
         cover(a);
-        String t = md.getString(MediaMetadata.METADATA_KEY_TITLE), ar = md.getString(MediaMetadata.METADATA_KEY_ARTIST);
+        String ar = md.getString(MediaMetadata.METADATA_KEY_ARTIST);
         main = t;
         second = ar == null ? "" : ar;
         Apps.App app = l.apps.first(m.getPackageName());

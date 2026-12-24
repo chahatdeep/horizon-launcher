@@ -50,10 +50,13 @@ public class SettingsActivity extends Activity {
     private View barBack;
     private TextView barTitle, barFrom, large;
     private ImageView barArrow;
-    private int insetTop, mainScroll;
+    private int insetTop;
 
     /** The open screens under the main list, the last one in front. */
     private final ArrayList<String> stack = new ArrayList<>();
+    /** How far each screen under the open one was scrolled, for the way back; and where the next one drawn starts (-1: stay). */
+    private final ArrayList<Integer> scrolls = new ArrayList<>();
+    private int startAt = -1;
     /** Opened at a topic from a card on Home: Back returns there. */
     private boolean direct;
 
@@ -118,8 +121,8 @@ public class SettingsActivity extends Activity {
         setIntent(i);
         start(i);
         if (search != null) search.setText("");
-        mainScroll = 0;
-        scroll.scrollTo(0, 0);
+        scrolls.clear();
+        startAt = 0;
         if (i.getBooleanExtra("chooseWallpaper", false)) scroll.post(this::chooseParallax);
     }
 
@@ -142,25 +145,29 @@ public class SettingsActivity extends Activity {
         render();
     }
 
+    /** Opens a screen of the phone's own settings; false if this phone has no such screen. */
+    private boolean go(Intent i) {
+        try { startActivity(i); return true; } catch (Exception e) { return false; }
+    }
+
     // ---------- moving between screens ----------
 
     private String here() { return stack.isEmpty() ? MAIN : stack.get(stack.size() - 1); }
 
     private void open(String name) {
-        if (stack.isEmpty()) mainScroll = scroll.getScrollY();
+        scrolls.add(scroll.getScrollY());
         hideKeyboard();
         stack.add(name);
+        startAt = 0;
         render();
-        scroll.scrollTo(0, 0);
         slide(1);
     }
 
     private void back() {
         if (stack.isEmpty() || (direct && stack.size() == 1)) { finish(); return; }
         stack.remove(stack.size() - 1);
+        startAt = scrolls.isEmpty() ? 0 : scrolls.remove(scrolls.size() - 1);
         render();
-        final int y = stack.isEmpty() ? mainScroll : 0;
-        scroll.post(() -> scroll.scrollTo(0, y));
         slide(-1);
     }
 
@@ -237,7 +244,8 @@ public class SettingsActivity extends Activity {
         getWindow().setNavigationBarColor(0);
         int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
         if (getWindow().getInsetsController() != null) getWindow().getInsetsController().setSystemBarsAppearance(dark ? 0 : light, light);
-        int y = scroll.getScrollY();
+        final int y = startAt >= 0 ? startAt : scroll.getScrollY();
+        startAt = -1;
         col.removeAllViews();
         groups.clear();
         pickTitle = "";
@@ -313,7 +321,7 @@ public class SettingsActivity extends Activity {
         toggle(c, "Open with keyboard", null, "drawerKeyboard", prefs.drawerKeyboard());
         value(c, "Hidden apps", prefs.hidden().isEmpty() ? "None" : String.valueOf(prefs.hidden().size()), this::hiddenApps);
         value(c, "Recent apps from everywhere", Usage.systemAllowed(this) ? "On" : "Off",
-                () -> startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).setData(android.net.Uri.parse("package:" + getPackageName()))));
+                () -> { if (!go(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).setData(android.net.Uri.parse("package:" + getPackageName())))) go(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)); });
         note("With Usage access, Recent also counts apps you open outside Horizon.");
         c = group("Search");
         toggle(c, "Google suggestions", null, "googleSuggest", prefs.sp.getBoolean("googleSuggest", true));
@@ -352,8 +360,8 @@ public class SettingsActivity extends Activity {
         c = group(null);
         choice(c, "App badges", new String[]{"count", "dot", "off"}, new String[]{"Count", "Dot", "Off"}, "badges", prefs.badges());
         value(c, "Notification access", Badges.allowed(this) ? "Allowed" : "Off",
-                () -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
-                        .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, new ComponentName(this, BadgeService.class).flattenToString())));
+                () -> { if (!go(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                        .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, new ComponentName(this, BadgeService.class).flattenToString()))) go(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); });
         note("Badges, live tile previews and Now Playing need notification access.");
 
         building = "Backup";
@@ -386,7 +394,7 @@ public class SettingsActivity extends Activity {
                 startActivity(new Intent(this, Launcher.class).putExtra("checkUpdate", true));
             });
         });
-        row(c, "Default home app", null, () -> startActivity(new Intent(Settings.ACTION_HOME_SETTINGS)));
+        row(c, "Default home app", null, () -> go(new Intent(Settings.ACTION_HOME_SETTINGS)));
         c = group(null);
         action(c, "Reset Home layout", dark ? 0xffff453a : 0xffff3b30, this::confirmReset);
         note("Starts over with the suggested tiles, folders and widgets.");
@@ -484,7 +492,7 @@ public class SettingsActivity extends Activity {
         EXTRA.put("Style", "theme look material glass spatial android tiles");
         EXTRA.put("Mode", "theme dark light black night auto");
         EXTRA.put("Parallax", "tilt motion gyro move");
-        EXTRA.put("Parallax image", "wallpaper photo picture");
+        EXTRA.put("Wallpaper for glass and parallax", "photo picture image blur");
         EXTRA.put("Dock", "hotseat bottom apps");
         EXTRA.put("Tile grid", "columns rows grid layout apps per row");
         EXTRA.put("Now page", "google discover feed left news");
@@ -730,9 +738,9 @@ public class SettingsActivity extends Activity {
         else if (pref.equals("iconScale")) prefs.put(pref, Float.parseFloat(k));
         else prefs.put(pref, k);
         if (pref.equals("textSize") || pref.equals("uiSize")) { recreate(); return; }
-        if (pref.equals("doubleTapAction") && k.equals("lock")) {
+        if (pref.equals("doubleTapAction") && k.equals("lock") && !LockService.ready()) {
             U.toast(this, "Turn on Horizon under Accessibility so it can lock the screen");
-            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            go(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         }
         render();
     }
@@ -875,9 +883,16 @@ public class SettingsActivity extends Activity {
             return;
         }
         if (req != REQ_PICK) return;
-        try (java.io.InputStream in = getContentResolver().openInputStream(data.getData())) {
-            save(android.graphics.BitmapFactory.decodeStream(in), false);
-        } catch (Exception e) {
+        try {
+            // read at the size it is kept in (a 200 MP photo does not fit in memory), and turned the way it was taken
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            save(android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(getContentResolver(), data.getData()), (d, info, src) -> {
+                d.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);
+                int w = info.getSize().getWidth(), h = info.getSize().getHeight();
+                float s = Math.min(1f, Math.max(dm.widthPixels * 1.3f / w, dm.heightPixels * 1.3f / h));
+                d.setTargetSize(Math.max(1, Math.round(w * s)), Math.max(1, Math.round(h * s)));
+            }), false);
+        } catch (Throwable e) {
             U.toast(this, "Couldn't open that image");
         }
     }

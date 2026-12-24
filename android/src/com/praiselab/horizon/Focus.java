@@ -130,11 +130,25 @@ final class Focus {
         sp(c).edit().putString("on", id).putLong("since", now).putLong("until", end).remove("wants").apply();
         filter(c, level(c, id));
         dim(c, dims(c, id));
+        arm(c, end);
+        load(c);
+    }
+
+    private static boolean armed;
+
+    /** Wakes the phone when the mode is over (end 0: it has no end). */
+    private static void arm(Context c, long end) {
         AlarmManager am = c.getSystemService(AlarmManager.class);
         am.cancel(alarm(c));
         if (end > 0) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, end, alarm(c));
-        load(c);
+        armed = true;
     }
+
+    /** "Dim the screen" was chosen for the mode that is on, and the permission for it came afterwards. */
+    static void resumed(Context c) { String id = on(c); if (!id.isEmpty() && dims(c, id)) dim(c, true); }
+
+    /** The options of every mode, without which one is on: what a backup keeps. */
+    static boolean option(String key) { return key.matches("(len|level|dim|hide|app|apps)_.*"); }
 
     /** An option of the mode that is on was changed. */
     static void changed(Context c, String key) {
@@ -187,6 +201,7 @@ final class Focus {
             long now = System.currentTimeMillis(), end = until(c);
             if (end > 0 && now >= end) stop(c);
             else if (!"off".equals(level(c, id)) && now - since(c) > 3000 && !silent(c)) stop(c);
+            else if (end > 0 && !armed) arm(c, end); // a restart of the phone drops alarms
         } else if (!swept && android.os.Build.VERSION.SDK_INT >= 35 && allowed(c)) {
             // a restart right after a mode ended can bring its Do Not Disturb back. Since Android 15 this ends Horizon's own only
             try { c.getSystemService(NotificationManager.class).setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL); } catch (Exception ignored) { }

@@ -177,6 +177,7 @@ final class FocusPage extends FrameLayout {
             if (!Focus.needsAccess(l, id)) begin(id);
         }
         Focus.check(l);
+        Focus.resumed(l);
         l.focusChanged();
     }
 

@@ -113,6 +113,11 @@ final class WidgetPanel extends ScrollView {
         col.setPadding(side, top + U.dp(4), side, bottom + U.dp(20));
     }
 
+    /** Its last widget left, or its first one came: the hint and the button to remove the page follow. */
+    void refreshIfEmptied() { if (shownEmpty != null && shownEmpty != l.store.on(Item.PANEL, page + 1).isEmpty()) rebuild(); }
+
+    private Boolean shownEmpty;
+
     void rebuild() {
         col.removeAllViews();
         U.Pal p = l.pal;
@@ -143,6 +148,7 @@ final class WidgetPanel extends ScrollView {
         if (page > 0 && empty) head.addView(pageButton(Glyph.TRASH, "Remove this page", () -> l.removePanelPage(page)));
         col.addView(head);
 
+        shownEmpty = empty;
         if (page == 0) migrate();
         grid.removeAllViews();
         grid.setGrid(4, 2);

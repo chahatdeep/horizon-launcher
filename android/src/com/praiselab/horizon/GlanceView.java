@@ -118,6 +118,8 @@ final class GlanceView extends HoldFrame {
 
     private static void px(TextView t, float size) { t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size); }
 
+    private boolean tight;
+
     /** Puts the pieces where this shape of card wants them; type follows the card's size. */
     private void arrange() {
         final int WRAP = LinearLayout.LayoutParams.WRAP_CONTENT, FILL = LinearLayout.LayoutParams.MATCH_PARENT;
@@ -125,6 +127,7 @@ final class GlanceView extends HoldFrame {
             if (v.getParent() != null) ((android.view.ViewGroup) v.getParent()).removeView(v);
         outer.removeAllViews();
         boolean square = sizedW < sizedH * 1.35f;
+        tight = !square && sizedW < U.dp(160); // no room for the high and low beside the temperature
         float k = square ? U.clamp(Math.min(sizedH / (float) U.dp(186), sizedW / (float) U.dp(172)), 0.7f, 1.7f)
                 : U.clamp(sizedH / (float) U.dp(88), 0.8f, 1.7f), text = Math.min(k, 1.25f);
         for (TextView t : new TextView[]{zone, nextLine, cond, range}) px(t, U.dp(13) * text);
@@ -258,7 +261,7 @@ final class GlanceView extends HoldFrame {
         range.setText(ask || at < 0 ? "" : detail.substring(at).replaceAll("\\s+L:", " L:"));
         boolean more = sp.getBoolean("wxHiLo", true);
         cond.setVisibility(ask || more && cond.length() > 0 ? VISIBLE : GONE);
-        range.setVisibility(more && range.length() > 0 ? VISIBLE : GONE);
+        range.setVisibility(more && !tight && range.length() > 0 ? VISIBLE : GONE);
     }
 
     private String nextEvent() {

@@ -710,7 +710,8 @@ function loadEvents(){
   calState='ok';
 }
 const hex = c => '#' + ((c>>>0)&0xffffff).toString(16).padStart(6,'0');
-const tfmt = ms => new Date(ms).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+const h24 = () => N && N.time24 ? N.time24() : false; // the phone's own 24-hour setting, which the page's language knows nothing of
+const tfmt = ms => new Date(ms).toLocaleTimeString([], {hour:'numeric', minute:'2-digit', ...(N && N.time24 ? {hourCycle: h24() ? 'h23' : 'h12'} : {})});
 const todayStart = () => { const d=new Date(); return new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime() };
 function normEvents(days = 8){
   const now = Date.now(), today = todayStart();
@@ -832,7 +833,9 @@ async function syncMs(force){
     store.set('hz-ms-tasks', MSTASKS); store.set('hz-ms-lists', MSLISTS); store.set('hz-ms-events', MSEVENTS); store.set('hz-ms-at', Date.now());
     msErr = '';
   }catch(e){
-    msErr = /HTTP 401|invalid_grant|not signed in/i.test(e.message) ? 'Microsoft sign-in expired. Sign in again from Settings.'
+    loadMs(); // Microsoft ended the sign-in: the app has let go of it
+    if(!ms.on) toast('Microsoft sign-in expired. Sign in again under Stories, Edit topics.');
+    msErr = !ms.on || /HTTP 401|invalid_grant|not signed in/i.test(e.message) ? 'Microsoft sign-in expired. Sign in again under Stories, Edit topics.'
           : /HTTP 403/.test(e.message) ? 'Your organization blocked Horizon from reading To Do or Calendar.'
           : 'Couldn’t reach Microsoft. Showing the last synced items.';
   }
@@ -918,10 +921,10 @@ $('#tasks').addEventListener('click', async e=>{
   if(mt){
     const t = MSTASKS.find(x=>x.id===mt.dataset.mt); if(!t || t.d) return;
     t.d = true; renderTasks();
-    setTimeout(()=>{ MSTASKS = MSTASKS.filter(x=>x!==t); store.set('hz-ms-tasks', MSTASKS); renderTasks() }, 900);
+    const off = setTimeout(()=>{ MSTASKS = MSTASKS.filter(x=>x!==t); store.set('hz-ms-tasks', MSTASKS); renderTasks() }, 900);
     if(ms.mock) return;
     try{ await graph('PATCH', `/me/todo/lists/${encodeURIComponent(t.listId)}/tasks/${encodeURIComponent(t.id)}`, {status:'completed'}) }
-    catch(err){ t.d=false; MSTASKS.unshift(t); renderTasks(); toast('Couldn’t update To Do. Try again.') }
+    catch(err){ clearTimeout(off); t.d=false; if(!MSTASKS.includes(t)) MSTASKS.unshift(t); store.set('hz-ms-tasks', MSTASKS); renderTasks(); toast('Couldn’t update To Do. Try again.') }
   }
 });
 
@@ -1252,7 +1255,7 @@ function renew(t, fresh, asked){
   if(F.cand.length < 6){ F.again = true; F.titles = []; F.cand = candidates(F); if(asked) store.set('hz-news-seen-'+t, {}) } // all seen: the latest again
   if(!F.cand.length) return Promise.resolve(null);
   nxt = F; $('#newPill').hidden = true;
-  return new Promise(res => { F.res = res; fill(F); if(asked) setTimeout(() => { if(nxt === F) offerNext(F) }, 4500) });
+  return new Promise(res => { F.res = res; fill(F); if(asked) setTimeout(() => { if(nxt === F) offerNext(F); else res(F) }, 4500) }); // replaced meanwhile (another topic, size or source): done all the same
 }
 function offerNext(F){
   if(F.quiet && vis){ F.set = true; $('#newPill').hidden = false; return }
@@ -1404,7 +1407,7 @@ function wxIcon(code, day){
   else g = cloud(-6,'#7C9BD6') + `<path d="M26 30l-6 9h5l-3 7 9-11h-5l3-5z" fill="#FBBC04"/>`;
   return `<svg viewBox="0 0 48 48" aria-hidden="true">${g}</svg>`;
 }
-let wx = store.get('hz-wx', null);
+let wx = store.get('hz-wx', null), wxState = '';
 function sampleWx(){ // the preview's made-up forecast, with everything the Detailed size shows
   const p2=n=>String(n).padStart(2,'0'), loc=d=>`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}T${p2(d.getHours())}:00`, day=d=>loc(d).slice(0,10);
   const now=new Date(), hrs=[...Array(13)].map((_,i)=>new Date(now.getTime()+(i+1)*36e5)), days=[...Array(7)].map((_,i)=>new Date(now.getTime()+i*864e5));
@@ -1418,6 +1421,7 @@ function loadWeather(force){
   if(!N){ renderWeather(sampleWx()); return }
   if(!N.locationAllowed()){ renderWeather(null, 'need'); return }
   if(wx && !force && wx.v===2 && Date.now()-wx.at < 20*60e3 && wx.units===prefs.units){ renderWeather(wx); return }
+  if(wx && wx.units !== prefs.units) wx = null; // the other unit's number
   renderWeather(wx, 'loading'); N.requestLocationFix();
 }
 let wxWaiter = null; // a pull to refresh waiting for the forecast
@@ -1475,9 +1479,12 @@ hz.pullRefresh = async () => {
   const m = msgs.filter(Boolean), failed = m.filter(x => /^Couldn/.test(x));
   N && N.refreshDone(failed.length > 1 ? 'Couldn’t refresh. Check your connection.' : (failed[0] || m[0] || ''));
 };
+/** Each minute while the page is on screen: "In 12 min", the greeting and the date keep up. */
+hz.minute = () => { $('#greet').textContent = greet(); $('#nowDate').textContent = new Date().toLocaleDateString([], {weekday:'long', month:'long', day:'numeric'}); renderAgenda(); ages() };
 hz.toast = m => toast(m);
 hz.onLocationPermission = ok => ok ? loadWeather(true) : renderWeather(null, 'denied');
 function renderWeather(w, state){
+  wxState = state || '';
   if(FEED) queueMicrotask(renderGlance); // the row at the top says the same
   const box = $('#wx');
   const msg = (b, t, btn) => `<div class="ch"><h2><svg viewBox="0 0 24 24"><circle cx="9" cy="9" r="4"/><path d="M8 19h9a4 4 0 0 0 .5-8 5.5 5.5 0 0 0-10.4 1.6A3.3 3.3 0 0 0 8 19z"/></svg>Weather</h2>${cardMenuBtn('weather')}</div><div class="empty"><b>${b}</b>${t}${btn||''}</div>`;
@@ -1499,7 +1506,7 @@ function renderWeather(w, state){
   const nowLoc = new Date(Date.now() + off).toISOString(), today = nowLoc.slice(0,10), nowKey = nowLoc.slice(0,13);
   let di = d.daily.time ? d.daily.time.indexOf(today) : 0; if(di < 0) di = d.daily.time && today > d.daily.time[0] ? d.daily.time.length - 1 : 0;
   const hi = Math.round(d.daily.temperature_2m_max[di]), lo = Math.round(d.daily.temperature_2m_min[di]);
-  const old = !w.sample && Date.now() - w.at > 3600e3 ? ` · as of ${new Date(w.at).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})}` : '';
+  const old = !w.sample && Date.now() - w.at > 3600e3 ? ` · as of ${tfmt(w.at)}` : '';
   const place = `${esc(w.place || 'My location')}${w.sample?' · sample forecast':''}${old}${state==='loading'?' · updating…':''}`;
   if(sz==='compact'){ // one row
     put(box, `<div class="wxrow"><div class="wi">${wxIcon(c.weather_code, c.is_day)}</div><span class="t">${Math.round(c.temperature_2m)}${u}</span>
@@ -1508,8 +1515,8 @@ function renderWeather(w, state){
   }
   let i0 = d.hourly.time.findIndex(t=>t.slice(0,13) > nowKey); if(i0 < 0) i0 = d.hourly.time.length; // the hours still to come
   const hrs = [...Array(sz==='detailed' ? 12 : 6)].map((_,k)=>i0+k).filter(k=>k<d.hourly.time.length);
-  const hlabel = t => { const h=+t.slice(11,13); return (h%12||12) + (h<12?' AM':' PM') };
-  const clock = t => t ? `${(+t.slice(11,13))%12||12}:${t.slice(14,16)} ${+t.slice(11,13)<12?'AM':'PM'}` : '';
+  const h23 = h24(), hlabel = t => { if(h23) return t.slice(11,16); const h=+t.slice(11,13); return (h%12||12) + (h<12?' AM':' PM') };
+  const clock = t => h23 && t ? t.slice(11,16) : t ? `${(+t.slice(11,13))%12||12}:${t.slice(14,16)} ${+t.slice(11,13)<12?'AM':'PM'}` : '';
   const compass = deg => ['N','NE','E','SE','S','SW','W','NW'][Math.round(((deg||0)%360)/45)%8];
   const rain = d.daily.precipitation_probability_max[di]??0;
   let extra = '';
@@ -1584,7 +1591,8 @@ function renderGlance(){
   const ol = k => `<svg class="ol" viewBox="0 0 24 24" aria-hidden="true">${CARD_ICON[k]}</svg>`, two = (a, b) => `<span class="tx"><b>${a}</b><small>${b}</small></span>`;
   const part = {
     weather(){ const w = N ? wx : sampleWx(), c = w && w.data && w.data.current;
-      return c ? wxIcon(c.weather_code, c.is_day) + two(`${Math.round(c.temperature_2m)}°`, WX_NAMES[c.weather_code]||'') : ol('weather') + two('Weather', N && !N.locationAllowed() ? 'Set up' : 'Updating') },
+      return c ? wxIcon(c.weather_code, c.is_day) + two(`${Math.round(c.temperature_2m)}°`, Date.now()-w.at > 3600e3 && wxState !== 'loading' ? `as of ${tfmt(w.at)}` : WX_NAMES[c.weather_code]||'')
+        : ol('weather') + two('Weather', N && !N.locationAllowed() ? 'Set up' : wxState==='noloc' ? 'No location' : wxState==='error' ? 'Not available' : 'Updating') },
     agenda(){ if(calState==='need' && !ms.on) return ol('agenda') + two('Calendar', 'Allow access');
       const l = normEvents(8), e = l.find(x => !x.allDay) || l[0];
       return e ? `<span class="bar" style="--c:${hex(e.color)}"></span>` + two(esc(e.title||'(No title)'), whenLabel(e)) : ol('agenda') + two('Nothing scheduled', 'Next 7 days') },
@@ -1817,7 +1825,7 @@ function settingsSheet(){
   const hiddenHtml = hiddenSrc.length ? `<div class="slabel">Hidden sources (tap to show again)</div><div class="choice">${hiddenSrc.map(h=>`<button data-unhide="${esc(h)}">${esc(h)}</button>`).join('')}</div>` : '';
   if(FEED) openSheet(`<h2>Stories</h2><div class="sub">For you mixes these topics.</div>${topicsHtml}${hiddenHtml}
     ${Object.keys(learn.src).length || Object.keys(learn.w).length ? `<div class="slabel">What you like</div><div class="sub" style="padding:0 6px">Stories follow what you open, like and turn down. That is kept only on this phone.</div><button class="opt" data-forget="1">${SV.del}Start over</button>` : ''}
-    ${ms.on ? `<div class="slabel">Microsoft account</div>${msSection()}` : ''}`);
+    ${ms.on || store.get('hz-ms-at', 0) ? `<div class="slabel">Microsoft account${ms.on ? '' : ' · sign-in expired'}</div>${msSection()}` : ''}`);
   else openSheet(`<h2>${FEED ? 'Now page' : 'Home screen'}</h2><div class="sub">${FEED ? 'Look and theme are set in Horizon settings.' : 'Changes apply right away.'}</div>
     ${FEED ? '' : `<div class="slabel">Background</div>${ch('env', envs)}
     <div class="slabel">Appearance</div>${ch('theme', [['system','Match phone'],['light','Light'],['dark','Dark']])}

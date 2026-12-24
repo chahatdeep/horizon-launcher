@@ -405,6 +405,9 @@ final class FeedView extends FrameLayout {
         }
     };
 
+    /** A minute has passed while the page is on screen. */
+    void minute() { if (act.workspace != null && act.workspace.current == act.workspace.feedPage()) js("window.hz&&hz.minute&&hz.minute()"); }
+
     void refresh() {
         removeCallbacks(refreshPage);
         postDelayed(refreshPage, 80);
@@ -569,6 +572,9 @@ final class FeedView extends FrameLayout {
 
         @JavascriptInterface
         public boolean isHome() { return act.isDefaultHome(); }
+
+        @JavascriptInterface
+        public boolean time24() { return android.text.format.DateFormat.is24HourFormat(act); }
 
         @JavascriptInterface
         public void openUrl(String url) {

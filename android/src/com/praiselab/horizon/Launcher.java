@@ -128,7 +128,9 @@ public class Launcher extends Activity implements Workspace.Listener {
         @Override public void onAccuracyChanged(android.hardware.Sensor s, int a) { }
     };
     private Cloud cloud;
-    private String wxText;
+    private String wxText, wxUnits;
+    /** When the weather on Home was read. */
+    private long wxTime;
     private int wxGlyph;
     private long wxAt;
     private FolderPanel inlinePanel;
@@ -344,6 +346,7 @@ public class Launcher extends Activity implements Workspace.Listener {
                 updateCards();
                 Media.refresh();
                 refreshLive();
+                if (feed != null) feed.minute();
             }
         };
         IntentFilter f = new IntentFilter(Intent.ACTION_TIME_TICK);
@@ -556,7 +559,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     public void onBackPressed() {
         if (root.state != DragLayer.IDLE) return;
         if (root.popup != null || root.resize != null) { closeOverlays(true); return; } // the menu first, then the category under it
-        if (allApps.progress() > 0f && allApps.back()) return;
+        if (sheet == null && quick == null && folder == null && allApps.progress() > 0f && allApps.back()) return;
         if (closeOverlays(true)) return;
         if (inlineFolder != null) { closeInlineFolder(); return; }
         if (feed != null && workspace.current == workspace.feedPage()) {
@@ -839,6 +842,7 @@ public class Launcher extends Activity implements Workspace.Listener {
             android.graphics.Insets s = ins.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             insetTop = s.top;
             insetBottom = s.bottom;
+            insetsKnown = true;
             bottom.setPadding(0, 0, 0, insetBottom);
             bottom.setBackground(null);
             root.bar.setPadding(U.dp(12), insetTop + U.dp(10), U.dp(12), U.dp(10));
@@ -1009,13 +1013,21 @@ public class Launcher extends Activity implements Workspace.Listener {
         root.closeResize();
         if (folder != null) closeFolder();
         quietCloseInline();
-        int keepRel = workspace.getChildCount() > 0 ? workspace.current - homeIndex() : 0;
+        // the page you are on, by its kind: page numbers shift when a page comes or goes
+        int cur = workspace.current, homeAt = 0, panelAt = -1;
+        boolean onFocus = false, onFeed = false;
+        if (workspace.getChildCount() > 0) {
+            onFeed = workspace.feed != null && cur == workspace.feedPage();
+            onFocus = !onFeed && cur < homeIndex();
+            if (cur > lastHomeIndex()) panelAt = cur - firstPanelIndex(); else homeAt = Math.max(0, cur - homeIndex());
+        }
         reconcileHome();
         views.clear();
         glance = null;
         clockCard = null;
         workspace.removeAllViews();
         focus = null;
+        if (!prefs.focusPage() && !Focus.on(this).isEmpty()) Focus.stop(this); // without its page a mode could not be turned off
         if (prefs.focusPage() && !googleFeedReady()) {
             focus = new FocusPage(this);
             workspace.addView(focus);
@@ -1075,7 +1087,8 @@ public class Launcher extends Activity implements Workspace.Listener {
         indicator.setColor(darkText ? 0xff1b1d22 : 0xffffffff);
         indicator.set(workspace.getChildCount(), workspace.feed != null);
         applyPadding();
-        int target = Math.max(0, Math.min(workspace.getChildCount() - 1, homeIndex() + keepRel));
+        int target = onFocus && focus != null ? 0 : onFeed && workspace.feed != null ? workspace.feedPage()
+                : panelAt >= 0 ? firstPanelIndex() + Math.min(panelAt, panels.size() - 1) : homeIndex() + Math.min(homeAt, extraHomes.size());
         workspace.setCurrentImmediate(target);
         refreshBadges();
         root.post(this::updateWallpaper);
@@ -1376,6 +1389,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         }
         store.save();
         reloadLayouts();
+        if (!delete && c.container == Item.DESKTOP) workspace.snapTo(homeIndex() + c.screen); // it may have found room on another page only
     }
 
     private int cols() { return cols; }
@@ -1738,7 +1752,8 @@ public class Launcher extends Activity implements Workspace.Listener {
             folderOrder = new ArrayList<>(store.children(item.container));
             if (folderDrag == null) { closeFolder(); quietCloseInline(); }
         }
-        if (from != DragLayer.FROM_HOME && from != DragLayer.FROM_FOLDER && !isHomePage(workspace.current)) workspace.snapTo(homeIndex());
+        boolean dockAway = from == DragLayer.FROM_HOME && item.container == Item.HOTSEAT; // the dock is on the focus page too
+        if ((from != DragLayer.FROM_HOME || dockAway) && from != DragLayer.FROM_FOLDER && !isHomePage(workspace.current)) workspace.snapTo(homeIndex());
         for (CellLayout g : extraHomes) { g.expand = true; g.requestLayout(); }
     }
 
@@ -1761,16 +1776,18 @@ public class Launcher extends Activity implements Workspace.Listener {
         return false;
     }
 
-    private boolean idle() {
-        return root.state == DragLayer.IDLE && folder == null && sheet == null && quick == null
-                && allApps.progress() == 0f && workspace.settled() && isHomePage(workspace.current);
+    private boolean still() {
+        return root.state == DragLayer.IDLE && folder == null && sheet == null && quick == null && allApps.progress() == 0f && workspace.settled();
     }
+
+    private boolean idle() { return still() && isHomePage(workspace.current); }
 
     /** The app drawer opens with a swipe up that starts on the dock or search bar (Home itself scrolls). */
     /** Home doesn't scroll, so a swipe up anywhere on it opens search (only the dock area while a folder is open). */
     boolean canSwipeUp(float y) {
-        if (!idle()) return false;
-        return inlineFolder == null || y >= root.getHeight() - bottom.getHeight() - U.dp(8);
+        boolean onDock = y >= root.getHeight() - bottom.getHeight() - U.dp(8);
+        if (focus != null && workspace.current == 0) return still() && onDock; // the focus page has the dock as well
+        return idle() && (inlineFolder == null || onDock);
     }
 
     boolean canSwipeDown() { return idle() && homeScroll.getScrollY() == 0; }
@@ -1810,7 +1827,12 @@ public class Launcher extends Activity implements Workspace.Listener {
     void removePanelPage(int page) {
         if (page == 0 || !store.on(Item.PANEL, page + 1).isEmpty()) return;
         for (Item i : store.items) if (i.container == Item.PANEL && i.screen > page + 1) i.screen--;
-        prefs.sp.edit().putInt("panelPages", Math.max(1, prefs.panelPages() - 1)).apply();
+        android.content.SharedPreferences.Editor e = prefs.sp.edit().putInt("panelPages", Math.max(1, prefs.panelPages() - 1));
+        for (int p = page; p < panels.size(); p++) { // the names move up with their pages
+            String next = prefs.sp.getString("panelName" + (p + 1), "");
+            if (next.isEmpty()) e.remove("panelName" + p); else e.putString("panelName" + p, next);
+        }
+        e.apply();
         store.save();
         bind();
         workspace.snapTo(firstPanelIndex() + Math.max(0, page - 1));
@@ -2041,6 +2063,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         boolean moved = store.compact();
         if (moved || extraHomes.size() != store.screens() - 1) { store.save(); handler.post(this::bind); } // empty pages disappear
         for (WidgetPanel p : panels) if (p.grid.expand) { p.grid.expand = false; p.grid.requestLayout(); }
+        for (WidgetPanel p : panels) p.refreshIfEmptied();
         View v = views.get(item.id);
         if (v != null) v.setVisibility(View.VISIBLE);
         runAfterDrag();
@@ -2300,7 +2323,12 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (v != null && v.getParent() instanceof ViewGroup) glide((ViewGroup) v.getParent()); // fades away
         detach(v);
         deleteItem(i);
+        boolean pageGone = store.compact() || extraHomes.size() != store.screens() - 1;
         store.save();
+        handler.postDelayed(() -> { // once it has faded
+            if (pageGone) whenIdle(this::bind); // an empty page disappears
+            else for (WidgetPanel p : panels) p.refreshIfEmptied();
+        }, 240);
     }
 
     void removeFromFolder(Item i) {
@@ -2789,6 +2817,7 @@ public class Launcher extends Activity implements Workspace.Listener {
             glance.setWeather(null, 0, true);
             return;
         }
+        if (wxText != null && !prefs.units().equals(wxUnits)) wxText = null; // the other unit's number
         if (wxText == null) { // just started: the last weather, if it is still about right, until the new one is here
             String[] w = prefs.sp.getString("wxLast", "").split("\\|", 5);
             try {
@@ -2796,17 +2825,20 @@ public class Launcher extends Activity implements Workspace.Listener {
                     wxGlyph = Integer.parseInt(w[2]);
                     wxText = w[3];
                     wxDetail = w[4];
+                    wxTime = Long.parseLong(w[0]);
+                    wxUnits = w[1];
                 }
             } catch (NumberFormatException ignored) { }
         }
-        if (wxText != null) { glance.setWeather(wxText, wxGlyph, false); glance.setWeatherDetail(wxDetail); }
+        glance.setWeather(wxText, wxGlyph, false);
+        glance.setWeatherDetail(wxText == null ? "" : wxDetail);
         String knownTown = prefs.sp.getString("wxPlace", "");
         if (!knownTown.isEmpty()) glance.setPlace(knownTown); // remembered across restarts
         if (!force && System.currentTimeMillis() - wxAt < 30 * 60_000L) return;
         wxAt = System.currentTimeMillis();
         handler.removeCallbacks(weatherRetry);
         if (cloud == null) cloud = new Cloud(this);
-        String unit = "F".equals(prefs.units()) ? "fahrenheit" : "celsius";
+        final String units = prefs.units(), unit = "F".equals(units) ? "fahrenheit" : "celsius";
         cloud.locate(fix -> {
             if (fix == null) { runOnUiThread(this::weatherFailed); return; }
             String u = String.format(java.util.Locale.ROOT,
@@ -2814,6 +2846,7 @@ public class Launcher extends Activity implements Workspace.Listener {
                     fix[0], fix[1], unit);
             cloud.fetchText(u, (ok, body) -> runOnUiThread(() -> {
                 if (!ok) { weatherFailed(); return; }
+                if (!units.equals(prefs.units())) return; // changed meanwhile: the answer in the new unit is on its way
                 try {
                     org.json.JSONObject c = new org.json.JSONObject(body).getJSONObject("current");
                     int code = c.optInt("weather_code"), t = (int) Math.round(c.optDouble("temperature_2m"));
@@ -2830,7 +2863,9 @@ public class Launcher extends Activity implements Workspace.Listener {
                     if (d != null && d.optJSONArray("temperature_2m_max") != null)
                         hl = "  H:" + Math.round(d.getJSONArray("temperature_2m_max").getDouble(0)) + "°  L:" + Math.round(d.getJSONArray("temperature_2m_min").getDouble(0)) + "°";
                     wxDetail = condition(code, day) + hl;
-                    prefs.sp.edit().putString("wxLast", System.currentTimeMillis() + "|" + prefs.units() + "|" + wxGlyph + "|" + wxText + "|" + wxDetail).apply();
+                    wxTime = System.currentTimeMillis();
+                    wxUnits = units;
+                    prefs.sp.edit().putString("wxLast", wxTime + "|" + units + "|" + wxGlyph + "|" + wxText + "|" + wxDetail).apply();
                     if (glance != null) { glance.setWeather(wxText, wxGlyph, false); glance.setWeatherDetail(wxDetail); }
                 } catch (Exception e) { weatherFailed(); }
             }));
@@ -2844,6 +2879,10 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     /** No weather this time (no fix, offline, a bad answer): try again in about a minute, while Home is on screen. */
     private void weatherFailed() {
+        if (wxText != null && Math.abs(System.currentTimeMillis() - wxTime) > 2 * 3600_000L) { // last night's weather is not today's
+            wxText = null;
+            if (glance != null) { glance.setWeather(null, 0, false); glance.setWeatherDetail(""); }
+        }
         wxAt = System.currentTimeMillis() - 29 * 60_000L;
         handler.removeCallbacks(weatherRetry);
         handler.postDelayed(weatherRetry, 61_000L);
@@ -2852,6 +2891,8 @@ public class Launcher extends Activity implements Workspace.Listener {
     private final Runnable weatherRetry = () -> { if (resumedNow) refreshWeather(false); };
 
     private String wxDetail;
+    /** Set once the phone has said how tall its bars are (the lower one can be 0, with its gesture hint hidden). */
+    private boolean insetsKnown;
 
     /** WMO weather code in plain words. */
     private static String condition(int c, boolean day) {
@@ -3056,6 +3097,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         pendingWidget = null;
         pendingInfo = null;
         clearPendingWidget(it.pkg);
+        if (allApps.progress() > 0f) allApps.close(); // chosen from an app's menu in the drawer: show where it went
         Item st = pendingStack != 0 ? store.byId(pendingStack) : null;
         pendingStack = 0;
         handler.post(this::maybeRecreate);
@@ -3358,9 +3400,11 @@ public class Launcher extends Activity implements Workspace.Listener {
         List<Item> folders = new ArrayList<>();
         for (Item i : gone) {
             Item parent = store.byId(i.container);
-            if (parent != null && parent.type == Item.FOLDER && !folders.contains(parent)) folders.add(parent);
+            if (parent != null && (parent.type == Item.FOLDER || parent.type == Item.STACK) && !folders.contains(parent)) folders.add(parent);
             deleteItem(i);
         }
+        for (Item s : folders) tidyStack(s); // (does nothing to a folder)
+        folders.removeIf(f -> f.type != Item.FOLDER);
         collapseFolders(folders);
         store.save();
         apps.load();
@@ -3398,7 +3442,7 @@ public class Launcher extends Activity implements Workspace.Listener {
      * the first page with room, else to a new page. Nothing is shrunk and nothing stays out of sight.
      */
     private void fixOverflow() {
-        if (!home.isLaidOut() || insetBottom == 0 || root.state != DragLayer.IDLE) return;
+        if (!home.isLaidOut() || !insetsKnown || root.state != DragLayer.IDLE) return;
         boolean moved = false;
         for (int s = 0; s < store.screens(); s++) {
             CellLayout g = s == 0 ? home : s - 1 < extraHomes.size() ? extraHomes.get(s - 1) : null;

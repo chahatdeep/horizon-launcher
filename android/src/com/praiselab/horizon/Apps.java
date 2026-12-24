@@ -159,7 +159,7 @@ final class Apps {
         // finished icons are kept on disk, so a restart doesn't redraw (and re-measure) every app icon
         // an archived app (Android 15) has no APK on the phone: sourceDir is null
         String src = a.info.getApplicationInfo().sourceDir;
-        java.io.File f = new java.io.File(iconDir(), Integer.toHexString(("v9" + Arrays.toString(darkInk) + a.key + src + (src != null ? new java.io.File(src).lastModified() : 0) + shape + themed + tintAll + glassy + iconPx).hashCode()) + ".png");
+        java.io.File f = new java.io.File(iconDir(), Integer.toHexString(("v9" + Arrays.toString(darkInk) + a.key + src + (src != null ? new java.io.File(src).lastModified() : 0) + shape + themed + (themed && Build.VERSION.SDK_INT >= 31 ? ctx.getColor(android.R.color.system_accent1_100) + "/" + ctx.getColor(android.R.color.system_accent1_700) : "") + tintAll + glassy + iconPx).hashCode()) + ".png");
         if (f.exists()) {
             b = android.graphics.BitmapFactory.decodeFile(f.getPath());
             if (b != null) { icons.put(a.key, b); return b; }
