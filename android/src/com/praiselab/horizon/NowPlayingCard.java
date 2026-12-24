@@ -282,8 +282,9 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         if (h == 0) return;
         arrange(w < h * 1.35f ? SQUARE : h < U.dp(104) ? LINE : FULL);
         words();
-        int shown = idleNow ? GONE : VISIBLE, pad = U.dp(U.PAD_ART), side, b;
+        int shown = idleNow && !(menu && mode == SQUARE) ? GONE : VISIBLE, pad = U.dp(U.PAD_ART), side, b;
         LinearLayout.LayoutParams al = (LinearLayout.LayoutParams) art.getLayoutParams();
+        controls.setAlpha(idleNow ? 0.35f : 1f);
         controls.setVisibility(shown); // nothing playing: just the two lines; a tap opens the player
         if (mode == SQUARE) {
             float k = U.clamp(Math.min(h / (float) U.dp(186), w / (float) U.dp(172)), 0.7f, 1.7f);
@@ -408,7 +409,8 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         }
         if (!has) {
             Apps.App sp = l.apps.first("com.spotify.music");
-            idle("Nothing playing", sp != null ? "Tap to open Spotify" : "Play music in any app");
+            if (menu) idle("Not Playing", "");
+            else idle("Nothing playing", sp != null ? "Tap to open Spotify" : "Play music in any app");
             return;
         }
         Bitmap a = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
@@ -474,6 +476,7 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         second = sub;
         appIcon.setVisibility(GONE);
         for (View v : new View[]{prev, next, shuffle, save}) v.setVisibility(INVISIBLE);
+        if (menu) { prev.setVisibility(VISIBLE); next.setVisibility(VISIBLE); }
         idleNow = true;
         applySize();
         play.setImageDrawable(new Glyph(Glyph.PLAY, ink));

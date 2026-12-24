@@ -48,7 +48,7 @@ final class Prefs {
     String motion() { return sp.getString("motion", "fluid"); }
     /** The glass edge light follows how the phone is tilted. */
     boolean tiltLight() { return sp.getBoolean("tiltLight", true); }
-    String iconShape() { return sp.getString("iconShape", "squircle"); }
+    String iconShape() { return sp.getString("iconShape", "circle"); }
     int drawerCols() { return sp.getInt("drawerCols", 5); }
     boolean drawerKeyboard() { return sp.getBoolean("drawerKeyboard", false); }
     boolean autoAdd() { return sp.getBoolean("autoAdd", true); }

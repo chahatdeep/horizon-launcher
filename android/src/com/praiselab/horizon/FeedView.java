@@ -125,7 +125,8 @@ final class FeedView extends FrameLayout {
                 displaced = offset > 0.5f;
                 if (displaced) spring.cancel(); // the finger catches the page where it is; a move decides the rest
                 float py = e.getY() - offset + web.getScrollY();
-                sideways = !sheetOpen && (sideBack || sideOn) && py >= sideTop && py < sideBottom;
+                int near = U.dp(9); // a finger a little above or below the row means the row
+                sideways = sheetOpen || (sideBack || sideOn) && py >= sideTop - near && py < sideBottom + near;
                 if (sideways && getParent() != null) getParent().requestDisallowInterceptTouchEvent(true); // until the first move says which way
                 return super.dispatchTouchEvent(e); // taps still reach the page
             }
@@ -166,8 +167,8 @@ final class FeedView extends FrameLayout {
                 float dx = rx - downX, dy = ry - downY;
                 if (axis == 0 && (Math.abs(dx) > slop || Math.abs(dy) > slop)) {
                     axis = Math.abs(dy) > Math.abs(dx) ? 1 : 2;
-                    // the topic row keeps a swipe it can follow; at its end, and for any other move, Home pages as usual
-                    if (sideways && getParent() != null && (axis == 1 || !(dx > 0 ? sideBack : sideOn))) {
+                    // the topic row keeps every sideways swipe, also at its ends (Home used to change pages there); so does an open sheet
+                    if (sideways && getParent() != null && axis == 1) {
                         sideways = false;
                         getParent().requestDisallowInterceptTouchEvent(false);
                     }
@@ -619,6 +620,9 @@ final class FeedView extends FrameLayout {
         /** The page finished a pull to refresh: an empty message means all is fresh, otherwise it says why not. */
         @JavascriptInterface
         public void refreshDone(String message) { act.runOnUiThread(() -> endRefresh(message == null ? "" : message)); }
+
+        @JavascriptInterface
+        public void haptic() { act.runOnUiThread(() -> performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)); }
 
         /** A sheet is open on the page: no pull to refresh under it. */
         @JavascriptInterface

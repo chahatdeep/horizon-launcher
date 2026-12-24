@@ -38,7 +38,8 @@ final class FocusPage extends FrameLayout {
         ink2 = U.alpha(ink, 0.78f);
         col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
-        int w = Math.min(U.dp(330), Math.round(getResources().getDisplayMetrics().widthPixels * 0.8f));
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        int w = Math.round(Math.min(dm.widthPixels * 0.82f, dm.heightPixels * 0.5f)); // most of a phone's width at any display size
         addView(col, new LayoutParams(w, LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
         LinearLayout head = new LinearLayout(a);

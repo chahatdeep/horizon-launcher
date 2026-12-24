@@ -435,6 +435,21 @@ body.feed .sizes button[aria-pressed="true"]{background:var(--accent);color:var(
 body.feed .crow .tb, body.feed .choice button{background:var(--chip);color:var(--fg)}
 body.feed .choice button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
 body.feed .toast{background:var(--fg);color:var(--page)}
+.toast button{margin:-6px -8px -6px 12px;padding:6px 8px;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+body.feed .sheet{width:min(620px,100%)}
+.tlist{margin:4px 0 12px;border-radius:20px;background:var(--sunk);overflow:hidden}
+.trow{position:relative;display:flex;align-items:center;height:52px;background:var(--sunk);transition:transform .22s var(--ease)}
+.trow+.trow::before{content:"";position:absolute;top:0;left:52px;right:0;height:1px;background:var(--line)}
+.trow b{flex:1;min-width:0;font-weight:500;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.trow button{width:52px;height:52px;display:grid;place-items:center;flex:none}
+.trow button i{width:22px;height:22px;border-radius:50%;background:#ff453a;display:grid;place-items:center}
+.trow button i::after{content:"";width:11px;height:2.4px;border-radius:2px;background:#fff}
+.trow .grip{width:54px;height:52px;display:grid;place-items:center;touch-action:none;flex:none}
+.trow .grip svg{width:22px;height:22px;stroke:var(--fg-3);stroke-width:2;stroke-linecap:round;fill:none}
+.trow.up{z-index:2;transition:none;background:var(--chip);border-radius:16px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.trow.up::before,.trow.up+.trow::before{opacity:0}
+.trow.out{transition:transform .2s,opacity .2s;transform:translateX(-40px);opacity:0}
+.ideas button::before{content:"+";margin-right:7px;font-weight:500;color:var(--fg-2)}
 
 /* 2.0: one set of corners. Cards are 26 px; a shape inside a card is 26 minus its distance from the card's edge, so
    both corners share a center. Where the WebView can draw them, corners are continuous (the curve starts further out,
@@ -963,7 +978,10 @@ $('#tasks').addEventListener('click', async e=>{
 });
 
 /* ---------- Now page (left of Today) ---------- */
-const TOPIC_PRESETS = [['top','Top stories'],['TECHNOLOGY','Technology'],['SCIENCE','Science'],['BUSINESS','Business'],['WORLD','World'],['HEALTH','Health']];
+const TOPIC_PRESETS = [['top','Top stories'],['TECHNOLOGY','Technology'],['SCIENCE','Science'],['BUSINESS','Business'],['WORLD','World'],['HEALTH','Health'],['SPORTS','Sports'],['ENTERTAINMENT','Entertainment']];
+const TOPIC_IDEAS = ['artificial intelligence','space','climate','movies','music','cars','gaming','startups','photography','drones','travel','food'];
+/* what you type: "technology" is Google's own section, not a search for the word */
+const topicOf = v => { const k = v.trim().replace(/\s+/g, ' ').toLowerCase(), p = TOPIC_PRESETS.find(x => x[1].toLowerCase() === k || x[0].toLowerCase() === k); return p ? p[0] : k };
 const topicLabel = t => (TOPIC_PRESETS.find(p=>p[0]===t) || [t, t.replace(/\b\w/g, c=>c.toUpperCase())])[1];
 let topic = '*'; // For you: your topics mixed
 function feedUrl(t){
@@ -1380,6 +1398,7 @@ function reportBar(){
   r.height ? N.sideScroll(...a) : N.sideScroll(0, 0, false, false);
 }
 TOPIC_BAR.addEventListener('scroll', reportBar, {passive:true});
+addEventListener('touchstart', reportBar, {passive:true}); addEventListener('resize', reportBar); // wherever the row has moved meanwhile
 if('ResizeObserver' in window) new ResizeObserver(reportBar).observe($('#now'));
 
 /** Opening the page or a topic: its last stories at once, then a quiet update of pools over 15 minutes old. */
@@ -1477,7 +1496,7 @@ function storyMenu(it){
     if(n === 'share') shareStory(it);
     saveFeed(feed) };
 }
-TOPIC_BAR.addEventListener('click', e => { const b = e.target.closest('[data-topic]'); if(!b || b.dataset.topic === topic) return;
+TOPIC_BAR.addEventListener('click', e => { if(held){ held = false; return } const b = e.target.closest('[data-topic]'); if(!b || b.dataset.topic === topic) return;
   topic = b.dataset.topic; markTopic(); b.scrollIntoView({inline:'center', block:'nearest', behavior: reduce ? 'auto' : 'smooth'}); loadNews() });
 $('#news').addEventListener('click', e => {
   const el = e.target.closest('.sc'), it = el && el._it, a = e.target.closest('[data-a]'); if(!it) return;
@@ -2047,7 +2066,12 @@ function settingsSheet(){
   const topicsHtml = `<div class="choice">${TOPIC_PRESETS.concat(prefs.topics.filter(t=>!TOPIC_PRESETS.some(p=>p[0]===t)).map(t=>[t,topicLabel(t)])).map(([t,l])=>`<button data-topic="${esc(t)}" aria-pressed="${prefs.topics.includes(t)}">${esc(l)}</button>`).join('')}</div>
     <form class="addt" id="topicAdd" style="margin-top:10px" autocomplete="off"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><input id="topicInput" placeholder="Add a topic, like robotics" aria-label="Add a story topic" enterkeyhint="done"></form>`;
   const hiddenHtml = hiddenSrc.length ? `<div class="slabel">Hidden sources (tap to show again)</div><div class="choice">${hiddenSrc.map(h=>`<button data-unhide="${esc(h)}">${esc(h)}</button>`).join('')}</div>` : '';
-  if(FEED) openSheet(`<h2>Stories</h2><div class="sub">For you mixes these topics.</div>${topicsHtml}${hiddenHtml}
+  const keep = FEED && !wrap.hidden && $('#tlist') ? sheet.scrollTop : 0;
+  const ideas = TOPIC_PRESETS.map(p=>p[0]).concat(TOPIC_IDEAS).filter(t=>!prefs.topics.includes(t));
+  if(FEED) openSheet(`<h2>Topics</h2><div class="sub">For you mixes these. Drag to change their order.</div>
+    <div class="tlist" id="tlist">${prefs.topics.map(t=>`<div class="trow" data-t="${esc(t)}"><button data-del="${esc(t)}" aria-label="Remove ${esc(topicLabel(t))}"><i></i></button><b>${esc(topicLabel(t))}</b><span class="grip" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 8h14M5 12h14M5 16h14"/></svg></span></div>`).join('')}</div>
+    <form class="addt" id="topicAdd" autocomplete="off"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><input id="topicInput" maxlength="60" placeholder="Add any topic, team or person" aria-label="Add a story topic" enterkeyhint="done"></form>
+    <div class="slabel">Suggestions</div><div class="choice ideas">${ideas.map(t=>`<button data-add="${esc(t)}">${esc(topicLabel(t))}</button>`).join('')}</div>${hiddenHtml}
     ${Object.keys(learn.src).length || Object.keys(learn.w).length ? `<div class="slabel">What you like</div><div class="sub" style="padding:0 6px">Stories follow what you open, like and turn down. That is kept only on this phone.</div><button class="opt" data-forget="1">${SV.del}Start over</button>` : ''}
     ${ms.on || store.get('hz-ms-at', 0) ? `<div class="slabel">Microsoft account${ms.on ? '' : ' · sign-in expired'}</div>${msSection()}` : ''}`);
   else openSheet(`<h2>${FEED ? 'Now page' : 'Home screen'}</h2><div class="sub">${FEED ? 'Look and theme are set in Horizon settings.' : 'Changes apply right away.'}</div>
@@ -2061,8 +2085,10 @@ function settingsSheet(){
     ${topicsHtml}
     ${FEED ? '' : `<div class="slabel">Default home app</div>
     <button class="opt" data-k="home" data-v="1">${SV.home}${isHome ? 'Horizon is your home screen. Change' : 'Make Horizon your home screen'}</button>`}`);
-  $('#topicAdd').addEventListener('submit', e=>{ e.preventDefault(); const v=$('#topicInput').value.trim().toLowerCase(); if(!v) return;
-    if(!prefs.topics.includes(v)) prefs.topics.push(v); savePrefs(); settingsSheet(); topicsChanged() });
+  if(FEED){ sheet.scrollTop = keep; topicDrag($('#tlist')) }
+  $('#topicAdd').addEventListener('submit', e=>{ e.preventDefault(); const v=topicOf($('#topicInput').value); if(!v) return;
+    if(prefs.topics.includes(v)){ toast(`${topicLabel(v)} is already in your topics`); $('#topicInput').value=''; return }
+    prefs.topics.push(v); savePrefs(); settingsSheet(); topicsChanged() });
   const cid = $('#msClient'); if(cid) $('#msClientForm').addEventListener('submit', e=>{ e.preventDefault();
     const v=cid.value.trim(); if(!/^[0-9a-f-]{36}$/i.test(v)){ toast('That doesn’t look like an Application (client) ID'); return }
     N.msSetClientId(v); toast('Saved. Now sign in.'); settingsSheet() });
@@ -2070,6 +2096,10 @@ function settingsSheet(){
     const uh=e.target.closest('[data-unhide]');
     if(uh){ hiddenSrc = hiddenSrc.filter(x=>x!==uh.dataset.unhide); store.set('hz-hidden-src', hiddenSrc); settingsSheet(); rerank(); return }
     if(e.target.closest('[data-forget]')){ learn = {at:Date.now(), src:bag(), top:bag(), w:bag(), like:bag(), gone:bag()}; saveLearn(); rerank(); settingsSheet(); toast('Forgotten. Stories start fresh.'); return }
+    const del=e.target.closest('[data-del]'), plus=e.target.closest('[data-add]');
+    if(del){ const row=del.closest('.trow'); if(prefs.topics.length===1){ toast('Keep at least one topic'); return }
+      row.classList.add('out'); setTimeout(() => removeTopic(del.dataset.del, true), 180); return }
+    if(plus){ if(!prefs.topics.includes(plus.dataset.add)) prefs.topics.push(plus.dataset.add); savePrefs(); settingsSheet(); topicsChanged(); return }
     const tp=e.target.closest('[data-topic]');
     if(tp){ const t=tp.dataset.topic, on=prefs.topics.includes(t);
       if(on && prefs.topics.length===1){ toast('Keep at least one topic'); return }
@@ -2103,6 +2133,46 @@ function msSection(){
   return `<button class="opt" data-ms="in">${MS_ICON}Sign in with Microsoft${N?'':' (preview)'}</button>`;
 }
 $('#settingsBtn').onclick = settingsSheet;
+/** Takes a topic away, wherever that was asked; the message can bring it back to the same place. */
+function removeTopic(t, inSheet){
+  const at = prefs.topics.indexOf(t); if(at < 0 || prefs.topics.length === 1){ if(at >= 0) toast('Keep at least one topic'); return }
+  prefs.topics.splice(at, 1); if(topic === t) topic = FORYOU;
+  savePrefs(); if(inSheet && !wrap.hidden && $('#tlist')) settingsSheet(); topicsChanged();
+  toast(`${topicLabel(t)} removed`, 'Undo', () => { if(prefs.topics.includes(t)) return; prefs.topics.splice(Math.min(at, prefs.topics.length), 0, t); savePrefs(); if(!wrap.hidden && $('#tlist')) settingsSheet(); topicsChanged() });
+}
+/** Dragging a row by its handle: the others make room, and the row of topics follows the new order. */
+function topicDrag(list){
+  list.addEventListener('pointerdown', e => {
+    const grip = e.target.closest('.grip'); if(!grip) return;
+    e.preventDefault(); grip.setPointerCapture(e.pointerId);
+    const row = grip.closest('.trow'), rows = [...list.children], from = rows.indexOf(row), h = row.offsetHeight, y0 = e.clientY; let to = from;
+    row.classList.add('up'); N && N.haptic && N.haptic();
+    const move = m => { const d = Math.max(-from*h, Math.min((rows.length-1-from)*h, m.clientY - y0)); row.style.transform = `translateY(${d}px)`;
+      const n = from + Math.round(d/h); if(n === to) return; to = n;
+      rows.forEach((r, i) => { if(r !== row) r.style.transform = i > from && i <= to ? `translateY(${-h}px)` : i < from && i >= to ? `translateY(${h}px)` : '' }) };
+    const end = () => { grip.removeEventListener('pointermove', move); grip.onpointerup = grip.onpointercancel = null; row.classList.remove('up');
+      if(to !== from){ const t = prefs.topics.splice(from, 1)[0]; prefs.topics.splice(to, 0, t); savePrefs(); renderTopics() } settingsSheet() };
+    grip.addEventListener('pointermove', move); grip.onpointerup = grip.onpointercancel = end;
+  });
+}
+/** Holding a topic in the row. */
+function topicMenu(t){
+  const i = prefs.topics.indexOf(t);
+  openSheet(`<div class="sub" style="padding:0 6px 6px">${esc(topicLabel(t))}</div>
+    ${i > 0 ? `<button class="opt" data-q="first">${SV.up}Move to the front</button>` : ''}<button class="opt" data-q="edit">${SV.tag}Edit topics</button>
+    <button class="opt danger" data-q="del">${SV.del}Remove topic</button>`);
+  sheet.onclick = e => { const b = e.target.closest('[data-q]'); if(!b) return;
+    if(b.dataset.q === 'edit') return settingsSheet();
+    closeSheet();
+    if(b.dataset.q === 'del') return removeTopic(t);
+    prefs.topics.splice(i, 1); prefs.topics.unshift(t); savePrefs(); renderTopics() };
+}
+let holdT = 0, held = false, holdAt = null;
+TOPIC_BAR.addEventListener('pointerdown', e => { const b = e.target.closest('[data-topic]'); held = false; clearTimeout(holdT); if(!b) return; holdAt = [e.clientX, e.clientY];
+  holdT = setTimeout(() => { held = true; b.dataset.topic === FORYOU ? settingsSheet() : topicMenu(b.dataset.topic) }, 480) });
+TOPIC_BAR.addEventListener('pointermove', e => { if(holdAt && Math.hypot(e.clientX-holdAt[0], e.clientY-holdAt[1]) > 10) clearTimeout(holdT) });
+['pointerup','pointercancel'].forEach(k => TOPIC_BAR.addEventListener(k, () => clearTimeout(holdT)));
+TOPIC_BAR.addEventListener('contextmenu', e => e.preventDefault());
 function topicsChanged(){ if(feed){ feed.cand = null; feed.plan = []; feed.end = false; feed.extra.clear() } if(page==='now') loadNews() }
 
 /* ---------- search ---------- */
@@ -2130,7 +2200,8 @@ q.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); topA
 $('#qclr').onclick = () => clearSearch();
 
 /* ---------- toast ---------- */
-let tt=0; function toast(m){ const t=$('#toast'); t.textContent=m; t.hidden=false; clearTimeout(tt); tt=setTimeout(()=>t.hidden=true, 2400) }
+let tt=0; function toast(m, act, fn){ const t=$('#toast'); t.textContent=m; t.hidden=false; clearTimeout(tt); tt=setTimeout(()=>t.hidden=true, act ? 5000 : 2400);
+  if(act){ const b=document.createElement('button'); b.textContent=act; b.onclick=()=>{ t.hidden=true; clearTimeout(tt); fn() }; t.append(b) } }
 
 /* ---------- look from the launcher (palette, mode, corner radius) ---------- */
 hz.setLook = o => {

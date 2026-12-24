@@ -203,6 +203,11 @@ public class Launcher extends Activity implements Workspace.Listener {
         readWallpaperHints();
         if (!prefs.sp.getBoolean("iphone1", false)) // 2.0: rounded-square icons with a continuous corner (Settings > Look > Icon shape changes it back)
             prefs.sp.edit().putBoolean("iphone1", true).putString("iconShape", "squircle").apply();
+        if (!prefs.sp.getBoolean("round1", false)) { // 2.6: round icons (Settings > Look > Icon shape); a shape picked by hand stays
+            android.content.SharedPreferences.Editor e = prefs.sp.edit().putBoolean("round1", true);
+            if ("squircle".equals(prefs.iconShape())) e.putString("iconShape", "circle");
+            e.apply();
+        }
         applyPrefs();
         mark("prefs+store");
         buildViews();
@@ -589,7 +594,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     private boolean closeOverlays(boolean animate) {
         if (root.popup != null) { root.closePopup(animate); return true; }
         if (root.resize != null) { root.closeResize(animate); return true; }
-        if (quick != null) { closeQuickMenu(animate); return true; }
+        if (quick != null) { if (!animate || !quick.back()) closeQuickMenu(animate); return true; }
         if (sheet != null) { closeSheet(animate); return true; }
         if (folder != null) { closeFolder(animate); return true; }
         if (allApps.progress() > 0f) { if (animate) allApps.close(); else allApps.closeNow(); return true; }
@@ -1837,7 +1842,7 @@ public class Launcher extends Activity implements Workspace.Listener {
             case "shade": expandShade(); break;
             case "search": allApps.open(true); break;
             case "none": break;
-            default: showQuickMenu();
+            default: showQuickMenu(false);
         }
     }
 
@@ -2657,20 +2662,35 @@ public class Launcher extends Activity implements Workspace.Listener {
         updateSystemBars();
     }
 
-    void showQuickMenu() {
-        closeQuickMenu();
+    void showQuickMenu() { showQuickMenu(true); }
+
+    /** self: it opens by itself; otherwise the finger that pulls it down moves it. */
+    private void showQuickMenu(boolean self) {
+        closeQuickMenu(false);
         quick = new QuickMenu(this);
         root.addView(quick, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        if (self) quick.open();
         updateSystemBars();
     }
 
     void closeQuickMenu() { closeQuickMenu(true); }
 
+    /** Back up at the finger's speed (screens a second, up is negative). */
+    void closeQuickMenu(float v) {
+        if (quick == null) return;
+        QuickMenu q = quick;
+        quick = null;
+        q.leave(v, () -> { q.gone(); root.removeView(q); });
+        updateSystemBars();
+    }
+
     void closeQuickMenu(boolean animate) {
         if (quick == null) return;
-        quick.leave(animate);
-        root.dismiss(quick, quick.panel(), -U.dp(48), 1f, animate); // back up where it came from
+        if (animate && root.isShown()) { closeQuickMenu(0f); return; }
+        QuickMenu q = quick;
         quick = null;
+        q.gone();
+        root.removeView(q);
         updateSystemBars();
     }
 
@@ -2751,7 +2771,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         LinearLayout r1 = new LinearLayout(this), r2 = new LinearLayout(this);
         r1.addView(tile(Glyph.WIDGETS, "Widget on Home", () -> openWidgets(null, Item.DESKTOP)));
         r1.addView(tile(Glyph.MUSIC, "Now Playing", this::addMediaTile));
-        r1.addView(tile(Glyph.PALETTE, "Style", this::showQuickMenu));
+        r1.addView(tile(Glyph.PALETTE, "Style", () -> startSafely(new Intent(this, SettingsActivity.class).putExtra("section", "Look"))));
         r2.addView(tile(Glyph.WALLPAPER, "Wallpaper", () -> startSafely(Intent.createChooser(new Intent(Intent.ACTION_SET_WALLPAPER), "Set wallpaper"))));
         r2.addView(tile(Glyph.SUN, "Custom widgets", this::showCustomWidgets));
         r2.addView(tile(Glyph.SETTINGS, "Settings", () -> startSafely(new Intent(this, SettingsActivity.class))));

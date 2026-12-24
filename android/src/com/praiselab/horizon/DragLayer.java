@@ -120,6 +120,12 @@ final class DragLayer extends FrameLayout {
                 if (dy > 0 && l.canSwipeDown()) {
                     gesture = 2;
                     l.onSwipeDown();
+                    if (l.quick != null) { // the panel comes down with the finger
+                        vt = VelocityTracker.obtain();
+                        vt.addMovement(e);
+                        l.quick.grab(e.getY() - dy); // counted from where the finger landed, or a quick flick would open nothing
+                        l.quick.pull(e.getY());
+                    }
                     // take the rest of the swipe: the tile it started on gets a cancel, not a click (a short swipe
                     // down on a tile used to open the Control menu and launch that app too)
                     return true;
@@ -143,6 +149,20 @@ final class DragLayer extends FrameLayout {
                 float vy = vt.getYVelocity();
                 boolean open = a == MotionEvent.ACTION_UP && (vy < -600 || (vy < 600 && p > 0.25f));
                 l.allApps.animateTo(open ? 1f : 0f, -vy / Math.max(1f, getHeight() * 0.7f));
+                vt.recycle();
+                vt = null;
+                gesture = 0;
+            }
+            return true;
+        }
+        if (gesture == 2 && vt != null) {
+            int a = e.getActionMasked();
+            vt.addMovement(e);
+            if (l.quick != null && a == MotionEvent.ACTION_MOVE) l.quick.pull(e.getY());
+            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                vt.computeCurrentVelocity(1000);
+                if (l.quick != null && a == MotionEvent.ACTION_UP) l.quick.pull(e.getY());
+                if (l.quick != null) l.quick.letGo(a == MotionEvent.ACTION_UP ? vt.getYVelocity() : 0);
                 vt.recycle();
                 vt = null;
                 gesture = 0;
