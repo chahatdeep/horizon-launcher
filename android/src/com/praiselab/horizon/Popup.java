@@ -17,14 +17,14 @@ import android.widget.TextView;
 final class Popup extends LinearLayout {
     private final Launcher l;
 
-    /** Plain action menu (used for Widgets-page cards). Each row: {glyph, label, Runnable, checked}. */
+    /** Plain action menu (used for Widgets-page cards). Each row: {glyph, label, Runnable, checked, color}; the last two may be left out. */
     Popup(Launcher l, Object[][] rows) {
         super(l);
         this.l = l;
         frame();
         for (Object[] r : rows) {
             boolean checked = r.length > 3 && Boolean.TRUE.equals(r[3]);
-            action((Integer) r[0], (String) r[1], checked ? l.pal.accent : l.pal.fg, (Runnable) r[2], checked);
+            action((Integer) r[0], (String) r[1], checked ? l.pal.accent : r.length > 4 ? (Integer) r[4] : l.pal.fg, (Runnable) r[2], checked);
         }
     }
 

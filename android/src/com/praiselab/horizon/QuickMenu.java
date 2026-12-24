@@ -177,6 +177,9 @@ final class QuickMenu extends FrameLayout {
         if (!leaving || l.quick == null) l.recede("control", U.clamp(p, 0f, 1f)); // one that is opened again meanwhile has Home's blur
         invalidate();
         float total = Math.max(1f, dp(620)), over = Math.max(0f, p - 1f), in = Math.min(p, 1f);
+        // The grid grows as one piece from the top middle, so controls keep their distance at every moment; the lower
+        // ones only appear a little later. (They used to move each by itself, and rows slid over each other.)
+        float whole = 0.78f + 0.22f * in, mid = span(4) / 2f;
         boolean calm = Spring.feel == Spring.CALM;
         for (int i = 0; i < grid.getChildCount(); i++) {
             View v = grid.getChildAt(i);
@@ -185,9 +188,11 @@ final class QuickMenu extends FrameLayout {
             float q = U.clamp((in - late) / (1f - 0.32f), 0f, 1f);
             if (in >= 1f) q = 1f;
             v.setAlpha(U.clamp(q * 1.6f, 0f, 1f));
-            if (calm) { v.setTranslationY(0); continue; }
-            float s = 0.62f + 0.38f * q;
-            v.setTranslationY(-(1f - q) * (U.dp(56) + y * 0.42f) + over * y * 0.42f);
+            if (calm) { v.setTranslationX(0); v.setTranslationY(0); v.setScaleX(1f); v.setScaleY(1f); continue; }
+            float s = whole * (0.86f + 0.14f * q), w = lp.width > 0 ? lp.width : cell;
+            float x = (lp.gravity & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.RIGHT ? span(4) - w / 2f : lp.leftMargin + w / 2f;
+            v.setTranslationX((x - mid) * (whole - 1f));
+            v.setTranslationY(y * (whole - 1f) - (1f - in) * U.dp(44) + over * y * 0.42f);
             v.setScaleX(s * (1f - over * 0.12f));
             v.setScaleY(s * (1f + over * 0.3f));
         }
@@ -362,7 +367,16 @@ final class QuickMenu extends FrameLayout {
         ImageView gear = corner(Symbol.GEAR, "Horizon settings", () -> open(new Intent(l, SettingsActivity.class)));
         grid.addView(gear, new LayoutParams(dp(44), dp(44), Gravity.END | Gravity.TOP));
 
-        for (String one : l.prefs.sp.getString(PREF, before()).split(";")) {
+        String grid0 = l.prefs.sp.getString(PREF, null);
+        if (!l.prefs.sp.getBoolean("torchBar", false)) { // 2.7.1: the flashlight became a bar, also in a layout arranged before
+            if (grid0 != null && grid0.contains("flash,1,1")) { // the untouched old layout gives way to the new one; in any other it joins the volume
+                boolean plain = grid0.equals("net,2,2;media,2,2;lock,1,1;mirror,1,1;bright,1,2;sound,1,2;focus,2,1;flash,1,1;timer,1,1;calc,1,1;camera,1,1;bell,1,1;dark,1,1;wallpaper,1,1;widgets,1,1");
+                grid0 = plain ? null : !grid0.contains("sound,") ? grid0.replace("flash,1,1", "flash,1,2")
+                        : grid0.replace(";flash,1,1", "").replace("flash,1,1;", "").replaceFirst("(sound,\\d,\\d)", "$1;flash,1,2");
+            }
+            l.prefs.sp.edit().putBoolean("torchBar", true).putString(PREF, grid0).apply();
+        }
+        for (String one : (grid0 == null ? before() : grid0).split(";")) {
             String[] p = one.split(",");
             if (p.length != 3 || !can(p[0]) || slot(p[0]) != null) continue;
             int[] size = sizes(p[0])[0];
@@ -711,8 +725,8 @@ final class QuickMenu extends FrameLayout {
 
     static final String PREF = "ccGrid"; // "key,width,height;..." in the order they fill the grid
     private static final String[] KEYS = {"net", "media", "lock", "mirror", "bright", "sound", "focus", "flash", "timer", "calc", "camera", "bell", "dark", "wallpaper", "widgets", "alarm", "silent", "battery", "light"};
-    private static final String FIXED = "net,2,2;media,2,2;lock,1,1;mirror,1,1;bright,1,2;sound,1,2;focus,2,1",
-            USUAL = "flash,timer,calc,camera,bell,dark,wallpaper,widgets";
+    private static final String FIXED = "net,2,2;media,2,2;lock,1,1;bright,1,2;sound,1,2;flash,1,2;mirror,1,1;focus,2,1", // three bars side by side
+            USUAL = "timer,calc,camera,bell,dark,widgets";
     private boolean editing;
     private View adder, reset;
 
@@ -733,6 +747,7 @@ final class QuickMenu extends FrameLayout {
             case "net": return new int[][]{{2, 2}, {4, 2}};
             case "media": return new int[][]{{2, 2}, {4, 2}, {4, 1}};
             case "bright": case "sound": return new int[][]{{1, 2}, {1, 3}, {2, 2}};
+            case "flash": return new int[][]{{1, 2}, {1, 1}, {1, 3}, {2, 1}, {2, 2}}; // upright it is a slider, like brightness
             case "focus": return new int[][]{{2, 1}, {1, 1}, {2, 2}};
             default: return new int[][]{{1, 1}, {2, 1}, {2, 2}};
         }
@@ -1038,6 +1053,7 @@ final class QuickMenu extends FrameLayout {
             case "lock": return button(at, s, n, RED, this::locked, this::lock);
             case "mirror": return button(at, s, n, 0, null, this::mirror);
             case "flash": {
+                if (at.h > at.w) return new Tall(Tall.TORCH, false);
                 View v = button(at, s, n, BLUE, () -> torchOn, this::toggleTorch);
                 hold(v, () -> openSlider(v, Tall.TORCH));
                 return v;

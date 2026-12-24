@@ -375,6 +375,20 @@ final class DragLayer extends FrameLayout {
         }
     }
 
+    private boolean menuSharp; // the menu of a card that is being resized: Home stays as it is, so you see what you do
+
+    /** The menu under or over a card with resize handles, never on top of them; over a very tall card, between two of them. */
+    void showCardMenu(View p, Rect card) {
+        showPopup(p, card);
+        LayoutParams lp = (LayoutParams) p.getLayoutParams();
+        int low = getHeight() - lp.height - U.dp(12) - l.insetBottom, y = card.bottom + U.dp(22);
+        if (y > low) y = card.top - lp.height - U.dp(44);
+        if (y < l.insetTop + U.dp(8)) y = Math.min(low, card.centerY() + Math.max(U.dp(18), (card.height() / 2 - lp.height) / 2));
+        lp.topMargin = Math.max(l.insetTop + U.dp(8), y);
+        p.setLayoutParams(lp);
+        p.setPivotY(card.centerY() < lp.topMargin ? 0 : lp.height);
+    }
+
     void showPopup(View p, Rect anchor) {
         closePopup(false); // one spring drives the menu: an old one goes at once,
         endMenu();         // also one still on its way out (left behind, it kept taking the touches where it was)
@@ -394,6 +408,7 @@ final class DragLayer extends FrameLayout {
         p.setPivotX(U.clamp(anchor.centerX() - x, 0, w));
         p.setPivotY(anchor.centerY() < y ? 0 : h);
         menuView = p;
+        menuSharp = resize != null;
         menuP = 0f;
         menuApply(0f);
         menuSpring.start(0f, 1f, 0f, this::menuApply, null);
@@ -419,7 +434,7 @@ final class DragLayer extends FrameLayout {
         menuView.setScaleX(s);
         menuView.setScaleY(s);
         menuView.setAlpha(U.clamp(v * 2.5f, 0f, 1f));
-        l.recede("menu", v);
+        l.recede("menu", menuSharp ? 0f : v);
     }
 
     /** The menu is gone: its view, the lifted icon and Home's step back are all put away. */

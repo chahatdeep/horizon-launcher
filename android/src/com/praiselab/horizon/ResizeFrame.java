@@ -13,7 +13,7 @@ import android.view.View;
  * drag. On Home it only grows into free space; on a Widgets page the widgets below make room.
  */
 final class ResizeFrame extends View {
-    private static final int LEFT = 0, TOP = 1, RIGHT = 2, BOTTOM = 3;
+    private static final int LEFT = 0, TOP = 1, RIGHT = 2, BOTTOM = 3, MINUS = 4;
     final View target;
     private final Launcher l;
     private final CellLayout cl;
@@ -21,6 +21,7 @@ final class ResizeFrame extends View {
     private final int minX, minY, maxY;
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG), knob = new Paint(Paint.ANTI_ALIAS_FLAG),
             ring = new Paint(Paint.ANTI_ALIAS_FLAG), label = new Paint(Paint.ANTI_ALIAS_FLAG), pill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint minus = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int handle = -1;
     private float sx, sy;
     private int ox, oy, osx, osy;
@@ -67,7 +68,7 @@ final class ResizeFrame extends View {
 
     private float[][] knobs() {
         RectF b = box();
-        return new float[][]{{b.left, b.centerY()}, {b.centerX(), b.top}, {b.right, b.centerY()}, {b.centerX(), b.bottom}};
+        return new float[][]{{b.left, b.centerY()}, {b.centerX(), b.top}, {b.right, b.centerY()}, {b.centerX(), b.bottom}, {b.left + U.dp(5), b.top + U.dp(5)}};
     }
 
     private final java.util.List<Rect> kept = new java.util.ArrayList<>();
@@ -87,7 +88,7 @@ final class ResizeFrame extends View {
         float[][] k = knobs();
         int best = -1;
         double bd = U.dp(34);
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < k.length; i++) {
             double d = Math.hypot(x - k[i][0], y - k[i][1]);
             if (d < bd) { bd = d; best = i; }
         }
@@ -104,6 +105,12 @@ final class ResizeFrame extends View {
             c.drawCircle(k[i][0], k[i][1], U.dp(11), ring);
             c.drawCircle(k[i][0], k[i][1], U.dp(8), knob);
         }
+        // the minus of Home's cards and the Control Center: takes the card away
+        float mx = k[MINUS][0], my = k[MINUS][1];
+        minus.setColor(0xffd1d1d6);
+        c.drawCircle(mx, my, U.dp(12), minus);
+        minus.setColor(0xff1c1c1e);
+        c.drawRoundRect(mx - U.dp(5.5f), my - U.dp(1.1f), mx + U.dp(5.5f), my + U.dp(1.1f), U.dp(1.1f), U.dp(1.1f), minus);
         String t = item.spanX + " × " + item.spanY;
         float w = label.measureText(t) + U.dp(20), h = U.dp(26), cx = b.centerX(), cy = b.top - U.dp(22);
         if (cy - h / 2 < l.insetTop) cy = b.bottom + U.dp(22);
@@ -123,6 +130,7 @@ final class ResizeFrame extends View {
                 return true;
             case MotionEvent.ACTION_MOVE:
                 if (handle < 0) return false;
+                if (handle == MINUS) return true;
                 int dx = Math.round((e.getX() - sx) / cl.cellW), dy = Math.round((e.getY() - sy) / cl.cellH);
                 int nx = ox, ny = oy, nsx = osx, nsy = osy;
                 if (handle == LEFT) { nx = Math.min(ox + osx - minX, Math.max(0, ox + dx)); nsx = osx + (ox - nx); }
@@ -157,6 +165,14 @@ final class ResizeFrame extends View {
                 return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
+                if (handle == MINUS) {
+                    handle = -1;
+                    if (e.getActionMasked() == MotionEvent.ACTION_UP && Math.hypot(e.getX() - sx, e.getY() - sy) < U.dp(24)) {
+                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                        l.removeCard(target, item);
+                    }
+                    return true;
+                }
                 if (handle >= 0) l.store.save();
                 handle = -1;
                 return true;

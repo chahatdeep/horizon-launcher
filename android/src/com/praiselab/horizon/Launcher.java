@@ -1299,7 +1299,6 @@ public class Launcher extends Activity implements Workspace.Listener {
             String section = i.type == Item.GLANCE ? "Weather and clock" : "Now Playing card";
             rows.add(new Object[]{Glyph.SETTINGS, "Edit widget", (Runnable) () -> { root.closeResize(); startSafely(new Intent(this, SettingsActivity.class).putExtra("section", section)); }});
             rows.add(new Object[]{Glyph.WIDGETS, "Stack a widget here", (Runnable) () -> { root.closeResize(); openWidgets(null, i.container, i.id); }});
-            rows.add(new Object[]{Glyph.REMOVE, "Remove from Home", (Runnable) () -> { root.closeResize(); removeItem(i); }});
         }
         Item ed0 = i.type == Item.WIDGET ? i : v instanceof StackView ? ((StackView) v).current() : null;
         if (ed0 != null && (ed0.type == Item.GLANCE || ed0.type == Item.MEDIA)) {
@@ -1317,7 +1316,6 @@ public class Launcher extends Activity implements Workspace.Listener {
             rows.add(new Object[]{Glyph.PLUS, "Add a widget to this stack", (Runnable) () -> { root.closeResize(); openWidgets(null, i.container, i.id); }});
             if (c != null) {
                 rows.add(new Object[]{Glyph.UP, "Take this widget out", (Runnable) () -> { root.closeResize(); unstack(i, c, false); }});
-                rows.add(new Object[]{Glyph.REMOVE, "Remove this widget", (Runnable) () -> { root.closeResize(); unstack(i, c, true); }});
             }
         }
         if (i.container == Item.PANEL && panels.size() > 1) {
@@ -1327,12 +1325,22 @@ public class Launcher extends Activity implements Workspace.Listener {
                 rows.add(new Object[]{Glyph.NEXT, "Move to " + pageName(p), (Runnable) () -> { root.closeResize(); moveToPage(i, to); }});
             }
         }
-        if (rows.isEmpty()) return;
+        // every card can go, also widgets of other apps (they had no entry at all)
+        boolean stack = v instanceof StackView;
+        rows.add(new Object[]{Glyph.REMOVE, "Remove widget", (Runnable) () -> removeCard(v, i), false, pal.danger});
+        if (stack) rows.add(new Object[]{Glyph.TRASH, "Remove whole stack", (Runnable) () -> { root.closeResize(); removeItem(i); }, false, pal.danger});
         Rect r = U.rectIn(v, root);
         Popup menu = new Popup(this, rows.toArray(new Object[0][]));
         int[][] sizes = widgetSizes(v, i);
         if (sizes != null) menu.widgetSizes(i, sizes);
-        root.showPopup(menu, new Rect(r.left, r.bottom - U.dp(4), r.right, r.bottom + U.dp(40)));
+        root.showCardMenu(menu, r);
+    }
+
+    /** Takes a card away; of a stack, the widget that is in front. */
+    void removeCard(View v, Item i) {
+        root.closeResize();
+        Item front = v instanceof StackView ? ((StackView) v).current() : null;
+        if (front != null) unstack(i, front, true); else removeItem(i);
     }
 
     /** Small (half the width), medium (the full width) and large, for a widget or stack on Home; the ones an app's widget can't take are null. */

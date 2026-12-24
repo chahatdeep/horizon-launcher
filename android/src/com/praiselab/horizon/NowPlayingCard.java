@@ -46,7 +46,7 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
     private final LinearLayout row, col, top, titleRow, times, controls;
     private final boolean menu;
     float corner; // the Control Center's module corner: the artwork keeps clear of it
-    private static final int FULL = 0, LINE = 1, SQUARE = 2;
+    private static final int FULL = 0, LINE = 1, SQUARE = 2, POSTER = 3; // poster: big and tall, the cover fills what the words and buttons leave
     private int mode = -1;
     private final int ink, ink2;
     private PlaybackState.CustomAction shuffleAction, saveAction;
@@ -253,6 +253,31 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
             row.addView(controls, new LinearLayout.LayoutParams(FILL, 0, 1));
             return;
         }
+        if (to == POSTER) {
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setGravity(Gravity.CENTER);
+            row.addView(art, al);
+            LinearLayout names = new LinearLayout(l);
+            names.setOrientation(LinearLayout.VERTICAL);
+            names.addView(title, new LinearLayout.LayoutParams(FILL, WRAP));
+            names.addView(artist, new LinearLayout.LayoutParams(FILL, WRAP));
+            titleRow.addView(names, new LinearLayout.LayoutParams(0, WRAP, 1));
+            if (out) {
+                FrameLayout reach = new FrameLayout(l);
+                reach.addView(air, new LayoutParams(U.dp(34), U.dp(34), Gravity.END | Gravity.CENTER_VERTICAL));
+                reach.setOnClickListener(v -> openOutput());
+                titleRow.addView(reach, new LinearLayout.LayoutParams(U.dp(48), U.dp(48)));
+            } else titleRow.addView(appIcon, ail);
+            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(FILL, U.dp(48)), kl = new LinearLayout.LayoutParams(FILL, U.dp(22));
+            tl.topMargin = U.dp(14);
+            kl.topMargin = U.dp(6);
+            row.addView(titleRow, tl);
+            row.addView(seek, kl);
+            row.addView(times, new LinearLayout.LayoutParams(FILL, WRAP));
+            for (View b : new View[]{shuffle, prev, play, next, save}) cell(controls, b);
+            row.addView(controls, new LinearLayout.LayoutParams(FILL, U.dp(56)));
+            return;
+        }
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(0, 0, 0, 0);
@@ -281,13 +306,26 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
     private void applySize() {
         int h = sizedH, w = sizedW;
         if (h == 0) return;
-        arrange(w < h * 1.35f ? SQUARE : h < U.dp(104) ? LINE : FULL);
+        arrange(!menu && w >= U.dp(200) && h >= U.dp(320) ? POSTER : w < h * 1.35f ? SQUARE : h < U.dp(104) ? LINE : FULL);
         words();
         int shown = idleNow && !(menu && mode == SQUARE) ? GONE : VISIBLE, pad = U.dp(U.PAD_ART), side, b;
         LinearLayout.LayoutParams al = (LinearLayout.LayoutParams) art.getLayoutParams();
         controls.setAlpha(idleNow ? 0.35f : 1f);
         controls.setVisibility(shown); // nothing playing: just the two lines; a tap opens the player
-        if (mode == SQUARE) {
+        if (mode == POSTER) {
+            pad = U.dp(18);
+            row.setPadding(pad, pad, pad, U.dp(12));
+            side = Math.min(w - pad * 2, h - pad - U.dp(12) - U.dp(idleNow ? 62 : 164));
+            al.leftMargin = 0;
+            Sq.clip(art, U.dp(U.R_CARD - 14));
+            title.setPadding(0, 0, 0, 0);
+            artist.setPadding(0, U.dp(2), 0, 0);
+            title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, U.dp(19));
+            artist.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, U.dp(15));
+            seek.setVisibility(shown);
+            times.setVisibility(shown);
+            b = U.dp(52);
+        } else if (mode == SQUARE) {
             float k = U.clamp(Math.min(h / (float) U.dp(186), w / (float) U.dp(172)), 0.7f, 1.7f);
             pad = U.dp(16);
             Sq.clip(art, U.dp(U.R_CARD - 16)); // concentric with the card's corner
