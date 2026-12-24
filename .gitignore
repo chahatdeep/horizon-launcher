@@ -3,6 +3,7 @@
 *.idsig
 android/build/
 android/out/
+javac.*.args
 android/assets/index.html
 # signing key: keep it local (updates must be signed with it)
 *.keystore
