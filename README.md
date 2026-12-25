@@ -5,10 +5,10 @@ An Android home-screen launcher (`com.praiselab.horizon`): clock and agenda, liv
 <p>
   <img src="docs/home.jpg" alt="Home screen with weather, music controls and app folders" width="200">
   <img src="docs/drawer.jpg" alt="App library with apps sorted into groups such as Social, Work, Shopping and Travel" width="200">
-  <img src="docs/customize.jpg" alt="Look sheet: a slider from clear to frosted glass, motion, and shortcuts to widgets, wallpaper and settings" width="200">
+  <img src="docs/customize.jpg" alt="Customize sheet: a slider from clear to frosted glass, motion, and shortcuts to widgets, wallpaper and settings" width="200">
 </p>
 
-Home screen, app library, and the Look sheet. Some apps, the city and the song are hidden or replaced with samples.
+Home screen, app library, and the Customize sheet. Some apps, the city and the song are hidden or replaced with samples.
 
 ## Download
 

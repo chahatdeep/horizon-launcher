@@ -244,14 +244,15 @@ final class Focus {
         return away != null ? away.contains(a.key) : "work".equals(mode) && distracts(a);
     }
 
-    private static final String[] VIDEO = {"youtube", "netflix", "twitch", "hulu", "disney", "prime video", "primevideo", "plex", "tiktok", "moretube", "crunchyroll", "hbo", "peacock", "paramount"};
+    private static final String[] FUN = {"youtube", "netflix", "twitch", "hulu", "disney", "prime video", "plex", "tiktok", "moretube", "crunchyroll", "hbo", "peacock", "paramount", "iptv", "game", "chess", "puzzle", "steam", "xbox", "playstation"};
 
+    /** By its own category or its name (never the package name: "searchbox" has an HBO in it). */
     static boolean distracts(Apps.App a) {
-        String s = (a.label + " " + a.pkg).toLowerCase(java.util.Locale.ROOT);
+        String s = a.label.toLowerCase(java.util.Locale.ROOT);
         if (s.contains("music") || s.contains("studio")) return false;
         if (a.category == android.content.pm.ApplicationInfo.CATEGORY_GAME || a.category == android.content.pm.ApplicationInfo.CATEGORY_VIDEO) return true;
-        for (String v : VIDEO) if (s.contains(v)) return true;
-        return "Games".equals(AppCategories.of(a));
+        for (String v : FUN) if (s.contains(v)) return true;
+        return false;
     }
 
     /** The apps a mode puts away: yours, or what it starts with. */
