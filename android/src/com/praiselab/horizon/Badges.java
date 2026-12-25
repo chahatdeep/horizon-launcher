@@ -39,6 +39,12 @@ final class Badges {
         });
     }
 
+    /** Only messages, calls and calendar get a badge, unless an app has its own rule. */
+    static boolean people(android.content.SharedPreferences sp) { return "people".equals(sp.getString("badgeWho", "people")); }
+
+    /** "on" (always), "off" (never) or "" (like the others). */
+    static String rule(android.content.SharedPreferences sp, String pkg) { return sp.getString("badgeApp:" + pkg, ""); }
+
     static boolean allowed(Context c) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         return nm != null && nm.isNotificationListenerAccessGranted(new ComponentName(c, BadgeService.class));

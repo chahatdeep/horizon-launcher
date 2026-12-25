@@ -171,7 +171,7 @@ final class FocusPage extends FrameLayout {
     private void begin(String id) {
         Focus.start(l, id);
         Apps.App a = l.apps.get(Focus.app(l, id));
-        if (a != null) postDelayed(() -> l.launchApp(a, pills[Focus.index(id)]), 350); // after the capsule has filled
+        if (a != null) postDelayed(() -> l.launchNow(a, pills[Focus.index(id)]), 350); // after the capsule has filled
     }
 
     /** Back from another screen: the mode you tapped starts if Do Not Disturb access was given. */
@@ -194,10 +194,14 @@ final class FocusPage extends FrameLayout {
     private void options(int i) {
         String id = Focus.IDS[i];
         Apps.App a = l.apps.get(Focus.app(l, id));
+        int away = Focus.awayOf(l, l.apps, id).size();
+        String next = Focus.sp(l).getString("next_" + id, "");
         menu(i, new Object[][]{
                 {Glyph.TIMER, name(Focus.LENGTHS, Focus.LENGTH_NAMES, Focus.length(l, id)), (Runnable) () -> pick(i, "len_", Focus.LENGTHS, Focus.LENGTH_NAMES, Focus.length(l, id))},
                 {Glyph.BELL, name(Focus.LEVELS, Focus.LEVEL_NAMES, Focus.level(l, id)), (Runnable) () -> pick(i, "level_", Focus.LEVELS, Focus.LEVEL_NAMES, Focus.level(l, id))},
                 {Glyph.WIDGETS, "Choose its apps", (Runnable) () -> pickApps(i)},
+                {Glyph.HOME, away == 0 ? "Hide apps from Home" : "Hides " + away + (away == 1 ? " app" : " apps") + " from Home", (Runnable) () -> pickAway(i)},
+                {Glyph.UP, next.isEmpty() ? "Next, I will\u2026" : "Next: " + next, (Runnable) () -> Ask.line(l, l.pal.dark, "When " + Focus.NAMES[i] + " starts, I will", "Finish the review", next, s -> { Focus.set(l, "next_" + id, s); if (id.equals(Focus.on(l)) && !s.isEmpty()) l.setNext(s); })},
                 {Glyph.APPS, a == null ? "Open an app when it starts" : "Opens " + a.label, (Runnable) () -> pickApp(i)},
                 {Glyph.SUN, "Dim the screen", (Runnable) () -> toggleDim(i), Focus.dims(l, id) && Settings.System.canWrite(l)},
                 {Glyph.HIDE, "Hide badges on Home", (Runnable) () -> set(i, "hide_", !Focus.hides(l, id)), Focus.hides(l, id)}});
@@ -264,6 +268,15 @@ final class FocusPage extends FrameLayout {
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    private void pickAway(int i) {
+        String id = Focus.IDS[i];
+        Ask.apps(l, l.pal.dark, "Off Home during " + Focus.NAMES[i], l.apps.all, Focus.awayOf(l, l.apps, id), s -> {
+            Focus.sp(l).edit().putStringSet("away_" + id, s).apply();
+            Focus.load(l);
+            l.focusChanged();
+        });
     }
 
     private void pickApp(int i) {
@@ -361,7 +374,7 @@ final class FocusPage extends FrameLayout {
                 ImageView v = new ImageView(l);
                 v.setImageBitmap(l.apps.icon(a));
                 v.setContentDescription(a.label);
-                v.setOnClickListener(x -> l.launchApp(a, v));
+                v.setOnClickListener(x -> l.launchNow(a, v)); // chosen for this mode: no pause
                 v.setOnLongClickListener(x -> { options(i); return true; });
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(U.dp(48), U.dp(48));
                 lp.setMargins(U.dp(9), 0, U.dp(9), U.dp(8));

@@ -394,10 +394,10 @@ final class MediaCard extends HoldFrame implements Media.Listener {
             PendingIntent pi = m.getSessionActivity();
             if (pi != null) { try { pi.send(); return; } catch (Exception ignored) { } }
             Apps.App a = l.apps.first(m.getPackageName());
-            if (a != null) { l.launchApp(a, this); return; }
+            if (a != null) { l.launchNow(a, this); return; }
         }
         Apps.App sp = l.apps.first("com.spotify.music");
-        if (sp != null) l.launchApp(sp, this);
+        if (sp != null) l.launchNow(sp, this);
     }
 
     /** Thin rounded progress track. */

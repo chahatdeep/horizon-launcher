@@ -96,6 +96,7 @@ final class FolderPanel extends FrameLayout implements FolderView {
             iv.setBadge(l.badgeFor(it), l.prefs.badges());
             iv.setOnClickListener(x -> l.onItemClick(x));
             iv.setOnLongClickListener(x -> l.onFolderChildLongClick((IconView) x));
+            if (l.gone(it)) iv.setAlpha(0.32f);
             if (it.id == hidden) iv.setVisibility(INVISIBLE);
             row.addView(iv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1));
             cells.add(iv);

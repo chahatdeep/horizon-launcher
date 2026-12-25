@@ -206,6 +206,7 @@ final class DragLayer extends FrameLayout {
                     if (Math.hypot(x - startX, y - startY) < slop * 1.5f) return;
                     state = DRAGGING;
                     closePopup();
+                    l.showAway(true);
                     l.onDragStart(dragItem, dragFrom);
                     boolean app = dragItem.type == Item.APP;
                     bar.show(l.pal, dragFrom != FROM_DRAWER, app || dragItem.type == Item.SHORTCUT, app && l.canUninstall(dragItem));
@@ -324,6 +325,7 @@ final class DragLayer extends FrameLayout {
         state = IDLE;
         dragItem = null;
         dragSource = null;
+        l.showAway(false);
         settling = true;
         if (dest == null) {
             dv.animate().alpha(0f).scaleX(0.6f).scaleY(0.6f).setDuration(180)

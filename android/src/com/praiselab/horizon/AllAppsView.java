@@ -434,6 +434,10 @@ final class AllAppsView extends FrameLayout {
                 U.toast(l, "Copied " + a);
             }));
         }
+        if (q.startsWith("next ") && raw.trim().length() > 6) {
+            String todo = raw.trim().substring(5).trim();
+            results.addView(resultRow(new Glyph(Glyph.UP, p.accent), "Next, I will " + todo, "Keep it on Home until it is done", () -> { l.setNext(todo); closeNow(); }));
+        }
         results.addView(resultRow(new AiSpark(), "Ask AI", "\u201c" + raw + "\u201d with Gemini AI search", () -> l.aiSearch(raw)));
         if (raw.replaceAll("[\\s()+\\-]", "").matches("\\d{3,}")) {
             String num = raw.replaceAll("[^\\d+]", "");

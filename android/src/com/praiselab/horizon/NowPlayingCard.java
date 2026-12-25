@@ -619,7 +619,7 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
             } catch (Exception ignored) { }
         }
         Apps.App a = l.apps.first(m != null ? m.getPackageName() : "com.spotify.music");
-        if (a != null) l.launchApp(a, this);
+        if (a != null) l.launchNow(a, this);
     }
 
     /** Draggable seek bar: drag the thumb (or tap the track) to jump within the song. */

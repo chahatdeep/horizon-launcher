@@ -40,7 +40,16 @@ import java.util.Set;
  */
 public class SettingsActivity extends Activity {
     private static final List<String> INT_KEYS = java.util.Arrays.asList("cols", "dim", "drawerCols", "dockCount");
-    private static final String MAIN = "main", PICK = "pick:";
+    private static final String MAIN = "main", PICK = "pick:", BY_APP = "Badges by app";
+
+    private List<Apps.App> appList;
+
+    /** Read once for as long as this screen is open. */
+    private List<Apps.App> appList() {
+        if (appList == null) { Apps a = new Apps(this); a.load(); appList = a.all; }
+        return appList;
+    }
+
     private static final int BAR = 48;
     private Prefs prefs;
     private U.Pal pal;
@@ -356,10 +365,44 @@ public class SettingsActivity extends Activity {
         building = "Notifications";
         c = group(null);
         choice(c, "App badges", new String[]{"count", "dot", "off"}, new String[]{"Count", "Dot", "Off"}, "badges", prefs.badges());
+        if (!"off".equals(prefs.badges())) {
+            choice(c, "Badges for", new String[]{"people", "all"}, new String[]{"People and calendar", "Every notification"}, "badgeWho", prefs.sp.getString("badgeWho", "people"));
+            value(c, "Badges by app", null, () -> open(BY_APP));
+        }
         value(c, "Notification access", Badges.allowed(this) ? "Allowed" : "Off",
                 () -> { if (!go(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
                         .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, new ComponentName(this, BadgeService.class).flattenToString()))) go(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); });
-        note("Badges, live tile previews and Now Playing need notification access.");
+        note("People and calendar means messages, calls, events and reminders. Badges, live tile previews and Now Playing need notification access.");
+        if (here().equals(BY_APP)) {
+            building = BY_APP;
+            c = group(null);
+            Set<String> seen = new HashSet<>();
+            for (Apps.App a : appList()) {
+                if (!seen.add(a.pkg)) continue;
+                String r = Badges.rule(prefs.sp, a.pkg);
+                value(c, a.label, r.equals("on") ? "Always" : r.equals("off") ? "Never" : "Automatic", () -> {
+                    prefs.put("badgeApp:" + a.pkg, r.isEmpty() ? "on" : r.equals("on") ? "off" : "");
+                    BadgeService.refresh();
+                    render();
+                });
+            }
+            note("Tap an app to change it: automatic, always, never.");
+        }
+
+        building = "Focus and pause";
+        c = group("Pause before opening");
+        Set<String> paused = Pause.apps(prefs.sp);
+        value(c, "Apps", paused.isEmpty() ? "None" : String.valueOf(paused.size()), () -> Ask.apps(this, dark, "Pause before opening", appList(), paused, s -> { prefs.sp.edit().putStringSet("pauseApps", s).apply(); render(); }));
+        choice(c, "When", Pause.WHENS, Pause.WHEN_NAMES, "pauseWhen", Pause.when(prefs.sp));
+        choice(c, "Wait", new String[]{"3", "5", "10"}, new String[]{"3 seconds", "5 seconds", "10 seconds"}, "pauseSecs", String.valueOf(Pause.seconds(prefs.sp)));
+        note("A moment to think before the apps you pick, then Not now or Open. It works for apps opened from Horizon, not from notifications or widgets.");
+        c = group("Stories");
+        choice(c, "Stop after", new String[]{"15", "30", "0"}, new String[]{"15 stories", "30 stories", "Never"}, "feedStop", prefs.sp.getString("feedStop", "15"));
+        note("At the end you can still ask for more.");
+        c = group("Home");
+        String todo = Next.get(prefs.sp);
+        value(c, "Next, I will", todo.isEmpty() ? "Not set" : todo, () -> Ask.line(this, dark, "Next, I will", "Finish the review", todo, s -> { Next.set(prefs.sp, s); render(); }));
+        note("One line where the page dots rest. Tap its circle when it is done; it clears itself overnight. You can also type \u201cnext\u201d and the task in Horizon's search. Each Focus mode can hide apps from Home: hold the mode to choose them.");
 
         building = "Backup";
         c = group(null);
@@ -442,6 +485,7 @@ public class SettingsActivity extends Activity {
         c = group(null);
         c.inset = 65;
         topic(c, "Notifications", Symbol.BELL, 0xffff453a, Badges.allowed(this) ? null : "Off");
+        topic(c, "Focus and pause", Symbol.TIMER, 0xff5e5ce6, null);
         topic(c, "Gestures", Symbol.TOUCH, 0xff8e8e93, null);
         topic(c, "Backup", Symbol.CLOUD, 0xff30b050, null);
         note("Everything stays on this phone except weather, stories, search suggestions, Microsoft sign-in and the update check with GitHub.");
@@ -835,6 +879,7 @@ public class SettingsActivity extends Activity {
         if (INT_KEYS.contains(pref)) prefs.put(pref, Integer.parseInt(k));
         else if (pref.equals("iconScale")) prefs.put(pref, Float.parseFloat(k));
         else prefs.put(pref, k);
+        if (pref.equals("badgeWho")) BadgeService.refresh();
         if (pref.equals("textSize") || pref.equals("uiSize")) { recreate(); return; }
         if (pref.equals("doubleTapAction") && k.equals("lock") && !LockService.ready()) {
             U.toast(this, "Turn on Horizon under Accessibility so it can lock the screen");

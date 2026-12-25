@@ -578,6 +578,9 @@ final class FeedView extends FrameLayout {
         public boolean isHome() { return act.isDefaultHome(); }
 
         @JavascriptInterface
+        public int stories() { try { return Integer.parseInt(act.prefs.sp.getString("feedStop", "15")); } catch (Exception e) { return 15; } }
+
+        @JavascriptInterface
         public boolean time24() { return android.text.format.DateFormat.is24HourFormat(act); }
 
         @JavascriptInterface

@@ -81,7 +81,9 @@ final class LibraryView extends ScrollView {
             sig.append(a.key.hashCode()).append(',');
             recent.add(a);
         }
-        List<Apps.App> sugg = Usage.recent(l, l.apps, hidden, 10);
+        java.util.Set<String> out = new java.util.HashSet<>(hidden); // a focus mode keeps its apps out of the suggestions too
+        for (Apps.App a : l.apps.all) if (Focus.gone(a)) out.add(a.key);
+        List<Apps.App> sugg = Usage.recent(l, l.apps, out, 10);
         StringBuilder ss = new StringBuilder().append(getWidth()).append(l.pal.style).append(l.pal.dark).append('#').append(l.apps.iconGen);
         for (Apps.App a : sugg) ss.append(a.key).append(',');
         boolean stripSame = ss.toString().equals(stripSig), cardsSame = sig.toString().equals(signature);

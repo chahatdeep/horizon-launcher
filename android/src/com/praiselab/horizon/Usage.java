@@ -79,8 +79,20 @@ final class Usage {
         return launchers.contains(pkg);
     }
 
+    private static int day() { java.util.Calendar k = java.util.Calendar.getInstance(); return k.get(java.util.Calendar.YEAR) * 1000 + k.get(java.util.Calendar.DAY_OF_YEAR); }
+
+    /** How often this app was opened from Horizon today. */
+    static int today(Context c, String key) {
+        SharedPreferences d = c.getSharedPreferences("today", Context.MODE_PRIVATE);
+        return d.getInt("day", 0) == day() ? d.getInt("n:" + key, 0) : 0;
+    }
+
     static void count(Context c, String key) {
         cache = null;
+        SharedPreferences d = c.getSharedPreferences("today", Context.MODE_PRIVATE);
+        SharedPreferences.Editor e = d.edit();
+        if (d.getInt("day", 0) != day()) e.clear().putInt("day", day());
+        e.putInt("n:" + key, today(c, key) + 1).apply();
         c.getSharedPreferences("recent", Context.MODE_PRIVATE).edit().putLong(key, System.currentTimeMillis()).apply();
         SharedPreferences s = sp(c);
         s.edit().putFloat(key, s.getFloat(key, 0f) + 1f).apply(); // recency comes from the "recent" timestamps

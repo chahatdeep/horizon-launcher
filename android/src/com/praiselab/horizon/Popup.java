@@ -61,6 +61,13 @@ final class Popup extends LinearLayout {
             action(Glyph.RESIZE, "Resize", p.fg, () -> l.showResize(anchor), false);
         }
         if (!locked && from == DragLayer.FROM_DRAWER) action(Glyph.PLUS, "Add to Home", p.fg, () -> l.addToHome(item), false);
+        if (app != null && from != DragLayer.FROM_FOLDER) {
+            boolean paused = Pause.apps(l.prefs.sp).contains(app.key);
+            action(Glyph.TIMER, "Pause before opening", paused ? p.accent : p.fg, () -> {
+                Pause.set(l.prefs.sp, app.key, !paused);
+                U.toast(l, paused ? app.label + " opens at once again" : app.label + " now asks before it opens");
+            }, paused);
+        }
         if (!locked && app != null && l.hasWidgets(app)) action(Glyph.WIDGETS, "Widgets", p.fg, () -> l.openWidgets(app.pkg, Item.DESKTOP), false);
         if (item.type == Item.APP || item.type == Item.SHORTCUT) action(Glyph.INFO, "App info", p.fg, () -> l.appInfo(item), false);
         if (!locked && from == DragLayer.FROM_HOME)

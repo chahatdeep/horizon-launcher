@@ -88,6 +88,7 @@ final class FolderPopup extends FrameLayout implements FolderView {
                 v.setBadge(l.badgeFor(it), l.prefs.badges());
                 v.setOnClickListener(x -> l.onItemClick(x));
                 v.setOnLongClickListener(x -> l.onFolderChildLongClick((IconView) x));
+                if (l.gone(it)) v.setAlpha(0.32f); // put away by the focus mode that is on
                 if (it.id == hidden) v.setVisibility(INVISIBLE);
                 return v;
             }

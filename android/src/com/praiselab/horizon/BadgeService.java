@@ -13,11 +13,27 @@ import java.util.Map;
  * and gives access to media sessions for the Now Playing card. Everything stays on the phone.
  */
 public class BadgeService extends NotificationListenerService {
-    @Override public void onListenerConnected() { recount(); Media.start(this); }
+    @Override public void onListenerConnected() { self = this; recount(); Media.start(this); }
     @Override public void onNotificationPosted(StatusBarNotification sbn, RankingMap rankingMap) { recount(); }
     @Override public void onNotificationRemoved(StatusBarNotification sbn, RankingMap rankingMap) { recount(); }
     @Override public void onNotificationRankingUpdate(RankingMap rankingMap) { recount(); }
-    @Override public void onListenerDisconnected() { Badges.publish(new HashMap<>(), new HashMap<>()); }
+    @Override public void onListenerDisconnected() { self = null; Badges.publish(new HashMap<>(), new HashMap<>()); }
+
+    private static BadgeService self;
+
+    /** Which notifications count was changed in the settings. */
+    static void refresh() { if (self != null) self.recount(); }
+
+    private static final java.util.Set<String> CALENDARS = new java.util.HashSet<>(java.util.Arrays.asList("com.google.android.calendar", "com.samsung.android.calendar"));
+
+    /** From a person or a calendar: messages, calls, events and reminders. News, offers and mailing lists stay quiet. */
+    private static boolean needsYou(StatusBarNotification sbn, Ranking r) {
+        Notification n = sbn.getNotification();
+        String c = n.category;
+        if (Notification.CATEGORY_MESSAGE.equals(c) || Notification.CATEGORY_CALL.equals(c) || Notification.CATEGORY_EVENT.equals(c) || Notification.CATEGORY_REMINDER.equals(c)
+                || "missed_call".equals(c) || "voicemail".equals(c)) return true;
+        return r != null && r.isConversation() || n.extras.containsKey(Notification.EXTRA_MESSAGES) || CALENDARS.contains(sbn.getPackageName());
+    }
 
     private void recount() {
         StatusBarNotification[] active;
@@ -29,12 +45,17 @@ public class BadgeService extends NotificationListenerService {
         Map<String, Integer> m = new HashMap<>();
         Map<String, String> pv = new HashMap<>();
         Map<String, Long> when = new HashMap<>();
+        android.content.SharedPreferences sp = new Prefs(this).sp;
+        boolean people = Badges.people(sp);
         for (StatusBarNotification sbn : active) {
             Notification n = sbn.getNotification();
             if (sbn.isOngoing() || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) continue;
-            if (rm != null && rm.getRanking(sbn.getKey(), r) && !r.canShowBadge()) continue;
+            boolean ranked = rm != null && rm.getRanking(sbn.getKey(), r);
+            if (ranked && !r.canShowBadge()) continue;
+            String own = Badges.rule(sp, sbn.getPackageName());
+            boolean counts = own.equals("on") || own.isEmpty() && (!people || needsYou(sbn, ranked ? r : null));
             String key = sbn.getPackageName() + "#" + um.getSerialNumberForUser(sbn.getUser());
-            m.merge(key, n.number > 0 ? n.number : 1, Integer::sum);
+            if (counts) m.merge(key, n.number > 0 ? n.number : 1, Integer::sum);
             if (n.visibility == Notification.VISIBILITY_SECRET) continue;
             CharSequence title = n.extras.getCharSequence(Notification.EXTRA_TITLE);
             CharSequence text = n.extras.getCharSequence(Notification.EXTRA_TEXT);

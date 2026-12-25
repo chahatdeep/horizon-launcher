@@ -513,7 +513,8 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (feed != null && workspace.current == workspace.feedPage()) feed.refresh(); // otherwise it refreshes when you swipe to it
         if (feed != null && !feed.warmed()) warmFeedSoon(); // Android took it down while you were away: ready again before you swipe
         if (Badges.allowed(this)) Media.start(this);
-        if (focus != null) focus.resumed(); else { Focus.check(this); refreshBadges(); }
+        if (focus != null) focus.resumed(); else { Focus.check(this); focusChanged(); }
+        showNext();
         updateSystemBars();
         startTilt();
         if (gfeed != null) gfeed.onResume();
@@ -829,6 +830,7 @@ public class Launcher extends Activity implements Workspace.Listener {
             @Override public void scrub(float pos) { workspace.scrub(pos); }
             @Override public void release(int page, float v) { workspace.release(page, v); }
         };
+        indicator.onNote = done -> { if (done) setNext(""); else editNext(); };
         bottom.addView(indicator, ilp);
         // one glass tray holds the search bar and the dock, its corners concentric with the bar inside it
         tray = new LinearLayout(this);
@@ -1023,6 +1025,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     // ====================================================================== binding
 
     void bind() {
+        Focus.load(this); // which icons are put away decides what folders draw
         root.closePopup();
         root.closeResize();
         if (folder != null) closeFolder();
@@ -1493,7 +1496,7 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     private List<Bitmap> minis(Item f) {
         List<Bitmap> out = new ArrayList<>();
-        for (Item k : store.children(f.id)) { Bitmap b = iconFor(k); if (b != null) out.add(b); }
+        for (Item k : shownKids(f)) { Bitmap b = iconFor(k); if (b != null) out.add(b); }
         return out;
     }
 
@@ -1502,7 +1505,7 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     private Bitmap folderBitmap(Item f) {
         StringBuilder key = new StringBuilder().append(f.id).append(':').append(iconPx).append(darkText).append(Sq.glassy).append(Apps.shape);
-        for (Item k : store.children(f.id)) key.append(',').append(k.key()).append(k.shortcutId);
+        for (Item k : shownKids(f)) key.append(',').append(k.key()).append(k.shortcutId);
         Bitmap hit = folderIcons.get(key.toString());
         if (hit != null) return hit;
         Bitmap made = drawFolderBitmap(f);
@@ -1535,7 +1538,7 @@ public class Launcher extends Activity implements Workspace.Listener {
             c.restore();
         }
         p.setColor(0xffffffff); // full opacity for the app icons themselves
-        List<Item> kids = store.children(f.id);
+        List<Item> kids = shownKids(f);
         // 2 x 2 inside a circle, 3 x 3 inside a rounded square: the same preview as on Home
         int per = round ? 2 : 3;
         float gap = s * 0.06f, mini = round ? s * 0.32f : (s - s * 0.26f - gap * 2) / 3f;
@@ -1611,14 +1614,71 @@ public class Launcher extends Activity implements Workspace.Listener {
     /** A focus mode started, ended or was changed. */
     void focusChanged() {
         if (focus != null) focus.update(true);
+        for (Item f : new ArrayList<>(store.items)) { // a folder's little preview follows
+            if (f.type != Item.FOLDER) continue;
+            int n = shownKids(f).size();
+            Integer was = kidsShown.put(f.id, n);
+            if (was == null || was != n) refreshFolderIcon(f);
+        }
         refreshBadges();
+        showNext();
     }
+
+    private final java.util.Map<Long, Integer> kidsShown = new java.util.HashMap<>();
+
+    /** Off Home while the focus mode that is on lasts; a folder goes when everything in it does. */
+    boolean gone(Item i) {
+        if (i.type == Item.APP) return Focus.gone(apps.get(i.key()));
+        if (i.type == Item.SHORTCUT) return Focus.gone(apps.first(i.pkg));
+        if (i.type != Item.FOLDER) return false;
+        List<Item> kids = store.children(i.id);
+        for (Item k : kids) if (!gone(k)) return false;
+        return !kids.isEmpty();
+    }
+
+    private List<Item> shownKids(Item f) {
+        List<Item> all = store.children(f.id), out = new ArrayList<>();
+        for (Item k : all) if (!gone(k)) out.add(k);
+        return out.isEmpty() ? all : out;
+    }
+
+    private final Set<View> away = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+    private boolean awayShown;
+
+    /** Icons that are put away keep their place; while something is dragged they show faintly, so the place isn't a riddle. */
+    void showAway(boolean on) {
+        if (awayShown == on) return;
+        awayShown = on;
+        for (View v : away) { v.setAlpha(on ? 0.3f : 1f); v.setVisibility(on ? View.VISIBLE : View.INVISIBLE); }
+        if (!on) putAway();
+    }
+
+    private void putAway() {
+        if (awayShown) return;
+        for (View v : views.values()) {
+            boolean g = gone((Item) v.getTag());
+            if (g && away.add(v)) v.setVisibility(View.INVISIBLE);
+            else if (!g && away.remove(v)) {
+                v.setVisibility(View.VISIBLE);
+                v.setAlpha(0f);
+                v.animate().alpha(1f).setDuration(260).start();
+            }
+        }
+    }
+
+    /** The line "Next, I will ..." rests where the page dots are, until it is done or the day is over. */
+    void showNext() { if (indicator != null) indicator.setNote(Next.get(prefs.sp)); }
+
+    void setNext(String s) { Next.set(prefs.sp, s); showNext(); }
+
+    void editNext() { Ask.line(this, pal.dark, "Next, I will", "Finish the review", Next.get(prefs.sp), this::setNext); }
 
     void refreshBadges() {
         String mode = prefs.badges();
         for (View v : views.values()) {
             if (v instanceof IconView) ((IconView) v).setBadge(badgeFor((Item) v.getTag()), mode);
         }
+        putAway();
         refreshLive();
         if (allApps != null) allApps.refreshBadges();
     }
@@ -1657,7 +1717,7 @@ public class Launcher extends Activity implements Workspace.Listener {
             case Item.FOLDER: {
                 // medium and large folders open the tapped app straight away, like iOS large folders
                 int k = v instanceof TileView ? ((TileView) v).miniAt() : -1;
-                List<Item> kids = k >= 0 ? store.children(i.id) : null;
+                List<Item> kids = k >= 0 ? shownKids(i) : null;
                 if (kids != null && k < kids.size()) {
                     Item c = kids.get(k);
                     if (c.type == Item.APP) { launchApp(apps.get(c.key()), v); break; }
@@ -1680,6 +1740,70 @@ public class Launcher extends Activity implements Workspace.Listener {
     }
 
     void launchApp(Apps.App a, View v) {
+        if (a != null && Pause.due(this, prefs.sp, a.key)) showSheet(pauseSheet(a, v)); else launchNow(a, v);
+    }
+
+    /** "Open YouTube?": a few seconds, how often today, an easy way out. */
+    private View pauseSheet(Apps.App a, View from) {
+        FrameLayout scrim = new FrameLayout(this);
+        scrim.setBackgroundColor(0x99000000);
+        scrim.setClickable(true);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        Sq bg = U.round(pal.solid, U.R_SHEET + 2).floating(pal.fg);
+        if (pal.rim != 0) bg.setStroke(U.dp(1), pal.rim);
+        card.setBackground(bg);
+        card.setPadding(U.dp(20), U.dp(26), U.dp(20), U.dp(18));
+        card.setClickable(true);
+        ImageView icon = new ImageView(this);
+        icon.setImageBitmap(apps.icon(a));
+        card.addView(icon, new LinearLayout.LayoutParams(U.dp(68), U.dp(68)));
+        TextView t = U.text(this, 21, pal.fg, U.MEDIUM), s = U.text(this, 15, pal.fg2, U.REGULAR);
+        t.setText("Open " + a.label + "?");
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, U.dp(16), 0, 0);
+        int n = Usage.today(this, a.key);
+        s.setText(n == 0 ? "First time today" : n == 1 ? "Opened once today" : "Opened " + n + " times today");
+        s.setGravity(Gravity.CENTER);
+        s.setPadding(0, U.dp(6), 0, U.dp(20));
+        card.addView(t);
+        card.addView(s);
+        int secs = Pause.seconds(prefs.sp);
+        TextView no = Ask.button(this, "Not now", pal.dark ? 0xff0a84ff : 0xff007aff, 0xffffffff, () -> { Pause.answered(prefs.sp, a.key, false); closeSheet(); });
+        TextView yes = Ask.button(this, "Open in " + secs, U.alpha(pal.fg, 0.1f), pal.fg, () -> {
+            Pause.answered(prefs.sp, a.key, true);
+            closeSheet(false);
+            launchNow(a, from.isAttachedToWindow() ? from : root);
+        });
+        yes.setEnabled(false);
+        yes.setAlpha(0.5f);
+        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, U.dp(52)), yl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, U.dp(52));
+        yl.topMargin = U.dp(10);
+        card.addView(no, nl);
+        card.addView(yes, yl);
+        if (Pause.useless(prefs.sp, a.key)) { // you always go in: the wait only costs you time
+            TextView stop = Ask.button(this, "Stop asking for " + a.label, 0, pal.fg2, () -> { Pause.set(prefs.sp, a.key, false); closeSheet(false); launchNow(a, from.isAttachedToWindow() ? from : root); });
+            stop.setTextSize(14);
+            card.addView(stop, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, U.dp(44)));
+        }
+        long end = android.os.SystemClock.uptimeMillis() + secs * 1000L;
+        yes.post(new Runnable() {
+            @Override public void run() {
+                if (!yes.isAttachedToWindow()) return;
+                long left = end - android.os.SystemClock.uptimeMillis();
+                yes.setText(left > 0 ? "Open in " + (left + 999) / 1000 : "Open");
+                if (left > 0) yes.postDelayed(this, 100 + (left - 1) % 1000 / 2); else { yes.setEnabled(true); yes.animate().alpha(1f).setDuration(200).start(); }
+            }
+        });
+        scrim.setOnClickListener(v -> { Pause.answered(prefs.sp, a.key, false); closeSheet(); });
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        lp.setMargins(U.dp(10), 0, U.dp(10), insetBottom + U.dp(10));
+        scrim.addView(card, lp);
+        return scrim;
+    }
+
+    void launchNow(Apps.App a, View v) {
         if (a == null) { U.toast(this, "That app isn't installed anymore"); return; }
         try {
             la.startMainActivity(a.cn, a.user, screenRect(v), launchOptions(v));
@@ -2788,6 +2912,21 @@ public class Launcher extends Activity implements Workspace.Listener {
                 g.addView(n);
             }
         }
+        LinearLayout nx = group(card);
+        LinearLayout nr = new LinearLayout(this);
+        nr.setGravity(Gravity.CENTER_VERTICAL);
+        nr.setMinimumHeight(U.dp(54));
+        TextView nt = U.text(this, 16, pal.fg, U.REGULAR);
+        String todo = Next.get(prefs.sp);
+        nt.setText(todo.isEmpty() ? "Next, I will\u2026" : "Next: " + todo);
+        nt.setSingleLine(true);
+        nt.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        nr.addView(nt, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        ImageView nc = new ImageView(this);
+        nc.setImageDrawable(new Glyph(Glyph.CHEVRON, pal.fg2));
+        nr.addView(nc, new LinearLayout.LayoutParams(U.dp(18), U.dp(18)));
+        nr.setOnClickListener(v -> { closeSheet(); editNext(); });
+        nx.addView(nr);
         LinearLayout g = group(card);
         String mo = motionAllowed() ? prefs.motion() : "calm";
         g.addView(lookRow("Motion", new String[]{"Calm", "Fluid", "Lively"}, "calm".equals(mo) ? 0 : "lively".equals(mo) ? 2 : 1, i -> {

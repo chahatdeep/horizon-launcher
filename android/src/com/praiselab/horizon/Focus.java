@@ -22,8 +22,8 @@ final class Focus {
     static final String[] NAMES = {"Do Not Disturb", "Sleep", "Work", "Workout", "Creativity"};
     static final int[] GLYPHS = {Glyph.MOON, Glyph.BED, Glyph.CASE, Glyph.DUMBBELL, Glyph.BRUSH};
 
-    static final String[] LENGTHS = {"0", "30", "60", "120", "240", "morning"};
-    static final String[] LENGTH_NAMES = {"Until I turn it off", "30 minutes", "1 hour", "2 hours", "4 hours", "Until 7 in the morning"};
+    static final String[] LENGTHS = {"0", "30", "60", "120", "240", "evening", "morning"};
+    static final String[] LENGTH_NAMES = {"Until I turn it off", "30 minutes", "1 hour", "2 hours", "4 hours", "Until 6 in the evening", "Until 7 in the morning"};
     static final String[] LEVELS = {"priority", "alarms", "none", "off"};
     static final String[] LEVEL_NAMES = {"Only people you allow", "Alarms only", "Total silence", "Sound stays on"};
 
@@ -39,7 +39,7 @@ final class Focus {
         return -1;
     }
 
-    static String length(Context c, String id) { return sp(c).getString("len_" + id, "sleep".equals(id) ? "morning" : "0"); }
+    static String length(Context c, String id) { return sp(c).getString("len_" + id, "sleep".equals(id) ? "morning" : "work".equals(id) ? "evening" : "0"); }
     static String level(Context c, String id) { return sp(c).getString("level_" + id, "sleep".equals(id) || "create".equals(id) ? "alarms" : "sport".equals(id) ? "off" : "priority"); }
     static boolean dims(Context c, String id) { return sp(c).getBoolean("dim_" + id, "sleep".equals(id)); }
 
@@ -49,6 +49,7 @@ final class Focus {
         String s = "priority".equals(lv) ? "People you allow" : "alarms".equals(lv) ? "Alarms only" : "none".equals(lv) ? "Total silence" : "Sound on";
         if (dims(c, id) && Settings.System.canWrite(c)) s += ", dim screen";
         if ("morning".equals(len)) s += ", until 7 AM";
+        else if ("evening".equals(len)) s += ", until 6 PM";
         else if (!"0".equals(len)) for (int i = 0; i < LENGTHS.length; i++) if (LENGTHS[i].equals(len)) s += ", " + LENGTH_NAMES[i];
         return s;
     }
@@ -126,12 +127,20 @@ final class Focus {
             if (k.get(Calendar.HOUR_OF_DAY) >= 7) k.add(Calendar.DAY_OF_MONTH, 1);
             k.set(Calendar.HOUR_OF_DAY, 7); k.set(Calendar.MINUTE, 0); k.set(Calendar.SECOND, 0); k.set(Calendar.MILLISECOND, 0);
             end = k.getTimeInMillis();
+        } else if ("evening".equals(len)) {
+            Calendar k = Calendar.getInstance();
+            boolean late = k.get(Calendar.HOUR_OF_DAY) >= 18; // started after six: it ends with the day
+            if (late) k.add(Calendar.DAY_OF_MONTH, 1);
+            k.set(Calendar.HOUR_OF_DAY, late ? 0 : 18); k.set(Calendar.MINUTE, 0); k.set(Calendar.SECOND, 0); k.set(Calendar.MILLISECOND, 0);
+            end = k.getTimeInMillis();
         } else if (!"0".equals(len)) end = now + Long.parseLong(len) * 60000L;
         sp(c).edit().putString("on", id).putLong("since", now).putLong("until", end).remove("wants").apply();
         filter(c, level(c, id));
         dim(c, dims(c, id));
         arm(c, end);
         load(c);
+        String next = sp(c).getString("next_" + id, "");
+        if (!next.isEmpty()) Next.set(new Prefs(c).sp, next);
     }
 
     private static boolean armed;
@@ -153,7 +162,7 @@ final class Focus {
     static void resumed(Context c) { String id = on(c); if (!id.isEmpty() && dims(c, id)) dim(c, true); }
 
     /** The options of every mode, without which one is on: what a backup keeps. */
-    static boolean option(String key) { return key.matches("(len|level|dim|hide|app|apps)_.*"); }
+    static boolean option(String key) { return key.matches("(len|level|dim|hide|app|apps|away|next)_.*"); }
 
     /** An option of the mode that is on was changed. */
     static void changed(Context c, String key) {
@@ -217,7 +226,42 @@ final class Focus {
 
     private static boolean swept;
 
-    static void load(Context c) { String id = on(c); quiet = !id.isEmpty() && hides(c, id); }
+    static void load(Context c) {
+        String id = on(c);
+        quiet = !id.isEmpty() && hides(c, id);
+        java.util.Set<String> chosen = id.isEmpty() ? null : sp(c).getStringSet("away_" + id, null);
+        if (!id.equals(mode) || !java.util.Objects.equals(chosen, away)) Usage.reset();
+        away = chosen == null ? null : new java.util.HashSet<>(chosen);
+        mode = id;
+    }
+
+    private static volatile String mode = "";
+    private static volatile java.util.Set<String> away; // null: nothing chosen for this mode yet
+
+    /** This app is off Home while the mode lasts. Until you choose, Work puts video and games away. */
+    static boolean gone(Apps.App a) {
+        if (a == null || mode.isEmpty()) return false;
+        return away != null ? away.contains(a.key) : "work".equals(mode) && distracts(a);
+    }
+
+    private static final String[] VIDEO = {"youtube", "netflix", "twitch", "hulu", "disney", "prime video", "primevideo", "plex", "tiktok", "moretube", "crunchyroll", "hbo", "peacock", "paramount"};
+
+    static boolean distracts(Apps.App a) {
+        String s = (a.label + " " + a.pkg).toLowerCase(java.util.Locale.ROOT);
+        if (s.contains("music") || s.contains("studio")) return false;
+        if (a.category == android.content.pm.ApplicationInfo.CATEGORY_GAME || a.category == android.content.pm.ApplicationInfo.CATEGORY_VIDEO) return true;
+        for (String v : VIDEO) if (s.contains(v)) return true;
+        return "Games".equals(AppCategories.of(a));
+    }
+
+    /** The apps a mode puts away: yours, or what it starts with. */
+    static java.util.Set<String> awayOf(Context c, Apps all, String id) {
+        java.util.Set<String> s = sp(c).getStringSet("away_" + id, null);
+        if (s != null) return new java.util.HashSet<>(s);
+        s = new java.util.HashSet<>();
+        if ("work".equals(id)) for (Apps.App a : all.all) if (distracts(a)) s.add(a.key);
+        return s;
+    }
 
     private static PendingIntent alarm(Context c) {
         return PendingIntent.getBroadcast(c, 41, new Intent(c, End.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
