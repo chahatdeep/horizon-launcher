@@ -122,8 +122,13 @@
             </intent-filter>
         </activity>
 
-        <!-- Ends a timed focus mode. -->
-        <receiver android:name=".Focus$End" android:exported="false" />
+        <!-- Ends a timed focus mode; also moves "until 7 AM" to the local time when you fly, while Home is not on screen. -->
+        <receiver android:name=".Focus$End" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".BadgeService"

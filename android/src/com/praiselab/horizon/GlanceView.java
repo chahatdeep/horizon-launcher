@@ -122,6 +122,7 @@ final class GlanceView extends HoldFrame {
 
     private static void px(TextView t, float size) { t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size); }
 
+    /** The words do not fit beside the town and the temperature: the town gets the top line, the words up to two lines below. */
     private boolean tight;
 
     /** Puts the pieces where this shape of card wants them; type follows the card's size. */
@@ -131,7 +132,6 @@ final class GlanceView extends HoldFrame {
             if (v.getParent() != null) ((android.view.ViewGroup) v.getParent()).removeView(v);
         outer.removeAllViews();
         boolean square = sizedW < sizedH * 1.35f;
-        tight = !square && sizedW < U.dp(160); // no room for the high and low beside the temperature
         float k = square ? U.clamp(Math.min(sizedH / (float) U.dp(186), sizedW / (float) U.dp(172)), 0.7f, 1.7f)
                 : U.clamp(sizedH / (float) U.dp(88), 0.8f, 1.7f), text = Math.min(k, 1.25f);
         for (TextView t : new TextView[]{nextLine, cond, range, zones[0], zones[1], zones[2]}) px(t, U.dp(13) * text);
@@ -139,7 +139,8 @@ final class GlanceView extends HoldFrame {
         for (TextView t : new TextView[]{place, date}) px(t, U.dp(square ? 16 : 15) * text);
         px(time, timePx = U.dp(square ? 48 : 38) * k);
         zonePx = U.dp(13) * text;
-        px(temp, U.dp(square ? 54 : 42) * k);
+        px(temp, tempPx = U.dp(square ? 54 : 42) * k);
+        condPx = U.dp(13) * text;
         int s = Math.round(U.dp(square ? 23 : 21) * k), line = Math.round(U.dp(2.5f) * k), side = Math.round(U.dp(MARGIN) * Math.min(k, 1.2f));
         temp.setPadding(0, 0, 0, 0);
         temp.setTranslationX(-U.dp(2) * k); // large figures carry space at their left: bring them to the edge of the words
@@ -156,6 +157,24 @@ final class GlanceView extends HoldFrame {
             if (!clock) outer.addView(icon, lp(s, s, 0, 0));
             outer.addView(clock ? nextLine : cond, lp(FILL, WRAP, 0, line));
             outer.addView(clock ? zone : range, lp(FILL, WRAP, 0, line));
+        } else if (!clock && (tight = crowded())) {
+            boolean tall = sizedH > U.dp(130);
+            if (tall) outer.setPadding(side, side, side, side);
+            outer.setOrientation(LinearLayout.VERTICAL);
+            outer.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout top = group(LinearLayout.HORIZONTAL, Gravity.CENTER_VERTICAL), foot = group(LinearLayout.HORIZONTAL, Gravity.CENTER_VERTICAL),
+                    words = group(LinearLayout.VERTICAL, Gravity.END);
+            top.addView(place, lp(0, WRAP, 1, 0));
+            top.addView(icon, lp(s, s, 0, 0));
+            foot.addView(temp, lp(WRAP, WRAP, 0, 0));
+            words.addView(cond, lp(WRAP, WRAP, 0, 0));
+            words.addView(range, lp(WRAP, WRAP, 0, line));
+            LinearLayout.LayoutParams beside = lp(0, WRAP, 1, 0);
+            beside.setMarginStart(U.dp(GAP));
+            foot.addView(words, beside);
+            outer.addView(top, lp(FILL, WRAP, 0, 0));
+            if (tall) outer.addView(new View(l), lp(1, 0, 1, 0));
+            outer.addView(foot, lp(FILL, WRAP, 0, 0));
         } else {
             outer.setOrientation(LinearLayout.HORIZONTAL);
             outer.setGravity(Gravity.CENTER_VERTICAL);
@@ -176,8 +195,37 @@ final class GlanceView extends HoldFrame {
             nextLine.setMaxWidth(Math.round(sizedW * 0.5f));
         }
         wide = !square;
+        if (square) tight = false;
+        if (!clock) { cond.setSingleLine(!tight); if (tight) cond.setMaxLines(2); cond.setGravity(tight ? Gravity.END : Gravity.START); }
         if (clock) showZones();
         showWeather();
+    }
+
+    private static final int GAP = 8;
+    private float tempPx, condPx;
+
+    /** On a crowded card the figures, then the words, get a little smaller; words that still do not fit leave it to the icon. */
+    private boolean wordsFit() {
+        if (!tight) return true;
+        float longest = 0;
+        for (String w : cond.getText().toString().split(" ")) longest = Math.max(longest, cond.getPaint().measureText(w));
+        if (longest <= besideTemp()) return true;
+        px(temp, tempPx * 0.84f);
+        if (longest <= besideTemp()) return true;
+        px(cond, condPx * 0.88f);
+        return longest * 0.88f <= besideTemp();
+    }
+
+    private static float width(TextView t) { return t.getPaint().measureText(t.getText().toString()); }
+
+    /** What the temperature leaves beside it, inside the card. */
+    private float besideTemp() { return sizedW - outer.getPaddingLeft() - outer.getPaddingRight() - U.dp(GAP) - width(temp); }
+
+    /** A wide weather card whose words would push into the town or the temperature. */
+    private boolean crowded() {
+        if (sizedW < U.dp(160)) return true;
+        float words = Math.max(width(cond), l.prefs.sp.getBoolean("wxHiLo", true) ? width(range) : 0);
+        return words > Math.min(besideTemp(), besideTemp() + width(temp) - (place.getVisibility() == VISIBLE ? width(place) : 0));
     }
 
     /** iOS Weather colours: the sky follows the conditions and day / night. */
@@ -309,7 +357,13 @@ final class GlanceView extends HoldFrame {
         range.setText(ask || at < 0 ? "" : detail.substring(at).replaceAll("\\s+L:", " L:"));
         boolean more = sp.getBoolean("wxHiLo", true);
         cond.setVisibility(ask || more && cond.length() > 0 ? VISIBLE : GONE);
-        range.setVisibility(more && !tight && range.length() > 0 ? VISIBLE : GONE);
+        if (clock || sizedW == 0) return;
+        px(temp, tempPx);
+        px(cond, condPx);
+        if (wide && crowded() != tight) { arrange(); return; } // it shows the weather again
+        if (!wordsFit()) cond.setVisibility(GONE);
+        boolean room = !tight || sizedW >= U.dp(160) && width(range) <= besideTemp() && (sizedH > U.dp(130) || width(cond) <= besideTemp());
+        range.setVisibility(more && room && range.length() > 0 ? VISIBLE : GONE);
     }
 
     private String nextEvent() {
