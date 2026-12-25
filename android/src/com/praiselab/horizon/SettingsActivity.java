@@ -41,6 +41,7 @@ import java.util.Set;
 public class SettingsActivity extends Activity {
     private static final List<String> INT_KEYS = java.util.Arrays.asList("cols", "dim", "drawerCols", "dockCount");
     private static final String MAIN = "main", PICK = "pick:", BY_APP = "Badges by app";
+    static final String SECOND_CITY = PICK + "wx2";
 
     private List<Apps.App> appList;
 
@@ -344,6 +345,7 @@ public class SettingsActivity extends Activity {
         toggle(c, "Town name", null, "wxTown", prefs.sp.getBoolean("wxTown", true));
         toggle(c, "Conditions and high / low", null, "wxHiLo", prefs.sp.getBoolean("wxHiLo", true));
         toggle(c, "Animated weather", "Moving sky. Uses some battery", "wxAnimated", prefs.sp.getBoolean("wxAnimated", false));
+        secondCity(c);
         c = group("Clock");
         choice(c, "Clock style", new String[]{"bold", "thin"}, new String[]{"Bold", "Thin"}, "clockWeight", prefs.sp.getString("clockWeight", "bold"));
         toggle(c, "Long date", null, "dateLong", prefs.sp.getBoolean("dateLong", false));
@@ -554,6 +556,7 @@ public class SettingsActivity extends Activity {
         EXTRA.put("Hidden apps", "hide");
         EXTRA.put("Default home app", "launcher");
         EXTRA.put("Check for updates", "update upgrade new version download install");
+        EXTRA.put("Second city", "weather country town another place temperature");
         EXTRA.put("Cities", "second clock time zone world clock");
         EXTRA.put("Weather and clock", "clock time weather at a glance second clock calendar event");
     }
@@ -789,7 +792,126 @@ public class SettingsActivity extends Activity {
         building = was;
     }
 
-    private android.widget.EditText citySearch;
+    private android.widget.EditText citySearch, townSearch;
+
+    // ---------- the weather in a second city ----------
+
+    private static Cloud cloud;
+    /** Goes up with every change of the search: answers to an older one are dropped. */
+    private int townAsk;
+    private String townNote = "";
+
+    /** The second city for the weather: any town on the map, found by its name or its country. */
+    private void secondCity(LinearLayout card) {
+        Town on = Town.chosen(prefs.sp);
+        value(card, "Second city", on == null ? "None" : on.name, () -> { townSearch = null; open(SECOND_CITY); });
+        townAsk++;
+        if (!here().equals(SECOND_CITY)) return;
+        pickTitle = "Second city";
+        String typed = townSearch == null ? "" : townSearch.getText().toString();
+        townSearch = new android.widget.EditText(this);
+        townSearch.setSingleLine(true);
+        townSearch.setHint("City or country");
+        townSearch.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        townSearch.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        townSearch.setText(typed);
+        styleSearch(townSearch);
+        col.addView(townSearch);
+        LinearLayout lists = new LinearLayout(this);
+        lists.setOrientation(LinearLayout.VERTICAL);
+        col.addView(lists);
+        final android.widget.EditText field = townSearch;
+        final Runnable look = () -> lookUp(lists, field);
+        field.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int x, int y, int z) { }
+            @Override public void onTextChanged(CharSequence s, int x, int y, int z) { }
+            @Override public void afterTextChanged(android.text.Editable s) {
+                townAsk++;
+                boolean more = !Town.asks(s.toString()).isEmpty();
+                townNote = more ? "Searching\u2026" : "";
+                townLists(lists, Town.find(s.toString()));
+                lists.removeCallbacks(look);
+                if (more) lists.postDelayed(look, 350); // once you pause, not for every letter
+            }
+        });
+        townNote = "";
+        townLists(lists, Town.find(typed));
+        if (typed.trim().length() > 1) look.run();
+        if (!Town.ready()) new Thread(() -> {
+            Town.load(this);
+            runOnUiThread(() -> { if (lists.isAttachedToWindow() && field == townSearch) { townLists(lists, Town.find(field.getText().toString())); if (field.length() > 1) look.run(); } });
+        }).start();
+    }
+
+    /** Adds the smaller towns, which are not in the app, to what the app's own list found. */
+    private void lookUp(LinearLayout into, android.widget.EditText field) {
+        String typed = field.getText().toString();
+        List<Town.Ask> asks = Town.asks(typed);
+        if (asks.isEmpty()) return;
+        final int mine = ++townAsk;
+        if (cloud == null) cloud = new Cloud(getApplicationContext());
+        final List<List<Town>> got = new ArrayList<>();
+        final int[] state = {asks.size(), 0}; // still out, failed
+        for (Town.Ask a : asks) {
+            List<Town> slot = new ArrayList<>();
+            got.add(slot);
+            cloud.fetchText(a.url(), (ok, body) -> runOnUiThread(() -> {
+                if (mine != townAsk || !into.isAttachedToWindow()) return;
+                try { if (!ok) throw new java.io.IOException(body); slot.addAll(a.read(body)); } catch (Exception e) { state[1]++; }
+                if (--state[0] > 0) return;
+                List<Town> all = Town.find(typed);
+                for (List<Town> l : got) for (Town t : l) {
+                    boolean known = false;
+                    for (Town o : all) if (o.same(t)) { known = true; break; }
+                    if (!known && all.size() < 60) all.add(t);
+                }
+                townNote = state[1] > 0 ? "Smaller towns can't be searched right now. Check the connection."
+                        : all.isEmpty() ? "No town found. Check the spelling, or type its country to see the large cities there." : "";
+                townLists(into, all);
+            }));
+        }
+    }
+
+    private void townLists(LinearLayout into, List<Town> found) {
+        into.removeAllViews();
+        Town on = Town.chosen(prefs.sp);
+        String q = townSearch.getText().toString().trim();
+        if (on != null) townRow(into, cityCard(into, "On Home"), on, true);
+        List<Town> rest = new ArrayList<>();
+        for (Town t : q.isEmpty() ? Town.first() : found) if (on == null || !on.same(t)) rest.add(t);
+        if (!rest.isEmpty()) {
+            String cc = Town.countryOf(q);
+            Card c = cityCard(into, q.isEmpty() ? "Suggestions" : rest.get(0).cc.equals(cc) ? new java.util.Locale("", cc).getDisplayCountry() : "Results");
+            for (Town t : rest) townRow(into, c, t, false);
+        }
+        String n = !townNote.isEmpty() ? townNote : q.isEmpty() || Town.countryOf(q) != null
+                ? "Type a country to see its large cities, or a town and its country, such as \u201cRewa, India\u201d. The search is sent to Open-Meteo. Places from GeoNames." : "";
+        TextView t = U.text(this, 13, ink2, U.REGULAR);
+        t.setText(n);
+        t.setLineSpacing(0, 1.2f);
+        t.setPadding(U.dp(16), U.dp(rest.isEmpty() ? 24 : 10), U.dp(16), 0);
+        into.addView(t);
+    }
+
+    private void townRow(LinearLayout into, Card c, Town t, boolean chosen) {
+        LinearLayout r = rowBase(c, t.name, t.where());
+        r.setTag(null);
+        ImageView m = new ImageView(this);
+        if (chosen) m.setImageDrawable(new Glyph(Glyph.CHECK, blue));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(U.dp(22), U.dp(22));
+        lp.leftMargin = U.dp(10);
+        r.addView(m, lp);
+        r.setContentDescription(t.name + ", " + t.where() + (chosen ? ", on Home. Tap to remove" : ". Tap to show its weather on Home"));
+        press(r);
+        r.setOnClickListener(x -> {
+            prefs.put("wx2", chosen ? "" : t.toString());
+            hideKeyboard();
+            U.toast(this, chosen ? t.name + " removed from Home" : t.name + " is on Home" + (prefs.glance() ? ". Swipe the weather card to switch." : ""));
+            if (chosen) render(); else back();
+        });
+    }
+
+    // ---------- the clock's cities ----------
 
     /** The cities on the clock card: those chosen, and a search over all the others. */
     private void cities(LinearLayout card) {

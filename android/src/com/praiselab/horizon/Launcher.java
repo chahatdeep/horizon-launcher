@@ -95,7 +95,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     FeedView feed;
     FocusPage focus;
     GlanceView glance;
-    private GlanceView clockCard;
+    private GlanceView clockCard, cityCard;
     FolderPopup folder;
     View sheet;
     QuickMenu quick;
@@ -128,11 +128,11 @@ public class Launcher extends Activity implements Workspace.Listener {
         @Override public void onAccuracyChanged(android.hardware.Sensor s, int a) { }
     };
     private Cloud cloud;
-    private String wxText, wxUnits;
-    /** When the weather on Home was read. */
-    private long wxTime;
-    private int wxGlyph;
-    private long wxAt;
+    /** The weather here and in the second city, as last read; when each was last asked for. */
+    private Wx wx, cityWx;
+    private long wxAt, cityAt;
+    /** The town cityWx belongs to. */
+    private String cityOf = "";
     private FolderPanel inlinePanel;
     private long prefStamp = -1;
     private float pagePos, drawerProgress;
@@ -726,7 +726,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     private static final java.util.Set<String> LIGHT = new java.util.HashSet<>(java.util.Arrays.asList(
             "stamp", "swipeAction", "doubleTapAction", "drawerKeyboard", "autoAdd", "locked", "units", "statusBar",
             "folderStyle", "drawerCols", "hidden", "parallaxAmt", "zone2", "npOutput", "npExtras", "npArt", "wxAnimated", "clockWeight", "dateLong", "clockEvents", "clockZone2", "wxTown", "wxHiLo", "wallAsked", "contactsAsked", "filesAsked", "smsAsked",
-            "reloadStore", "tidy", "previews", "wxPlace", "glassG", "motion", "tiltLight"));
+            "reloadStore", "tidy", "previews", "wxPlace", "wxLast", "wx2Last", "glassG", "motion", "tiltLight"));
 
     /** True when only "light" settings changed since the last apply; those are handled without a full rebuild. */
     private boolean lightChange() {
@@ -753,7 +753,7 @@ public class Launcher extends Activity implements Workspace.Listener {
             applyLook();
             updateCards();
             if (prefs.sp.getBoolean("tidy", false)) { prefs.sp.edit().remove("tidy").apply(); anchorHome(); }
-            wxAt = 0;
+            wxAt = cityAt = 0;
             refreshWeather(false); // units may have changed
             if (feed != null) feed.setLook(pal, darkText, prefs.units());
             allApps.restyle();
@@ -766,13 +766,18 @@ public class Launcher extends Activity implements Workspace.Listener {
         shortcutIcons.clear();
         folderIcons.clear();
         tileColors.clear();
-        wxAt = 0; // units or look may have changed
+        wxAt = cityAt = 0; // units or look may have changed
         if (oldCols != cols) reflow(oldCols);
         if (prefs.sp.getBoolean("tidy", false)) { prefs.sp.edit().remove("tidy").apply(); home.post(this::anchorHome); }
         fixDock();
         ensureGlance();
+        final Item city = ensureCity();
         if (root.bar != null) root.bar.hide();
         bind();
+        if (city != null) { // show the card you just asked for
+            Item at = store.byId(city.container) != null ? store.byId(city.container) : city;
+            if (at.container == Item.DESKTOP) workspace.snapTo(homeIndex() + at.screen);
+        }
         allApps.restyle();
         if (feed != null) feed.setLook(pal, darkText, prefs.units());
         if (quick != null) quick.build();
@@ -1053,6 +1058,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         views.clear();
         glance = null;
         clockCard = null;
+        cityCard = null;
         workspace.removeAllViews();
         focus = null;
         if (!prefs.focusPage() && !Focus.on(this).isEmpty()) Focus.stop(this); // without its page a mode could not be turned off
@@ -1138,13 +1144,15 @@ public class Launcher extends Activity implements Workspace.Listener {
     private void updateCards() {
         if (glance != null) glance.update();
         if (clockCard != null) clockCard.update();
+        if (cityCard != null) cityCard.update();
     }
 
     private View glanceView(Item i) {
-        if (GlanceView.isClock(i)) return clockCard = new GlanceView(this, true);
-        glance = new GlanceView(this, false);
+        GlanceView v = new GlanceView(this, i);
+        if (v.clock) return clockCard = v;
+        if (v.city) cityCard = v; else glance = v;
         handler.post(() -> refreshWeather(false));
-        return glance;
+        return v;
     }
 
     View createView(Item i) {
@@ -2383,12 +2391,15 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (i.type == Item.STACK) for (Item c : store.children(i.id)) if (c.widgetId >= 0) { try { host.deleteAppWidgetId(c.widgetId); } catch (Exception ignored) { } }
         boolean glanceGone = i.type == Item.GLANCE;
         if (i.type == Item.STACK) for (Item c : store.children(i.id)) if (c.type == Item.GLANCE) glanceGone = true;
+        boolean cityGone = GlanceView.isCity(i);
+        if (i.type == Item.STACK) for (Item c : store.children(i.id)) if (GlanceView.isCity(c)) cityGone = true;
+        if (cityGone) prefs.sp.edit().remove("wx2").remove("wx2Last").apply(); // the setting follows the card
         store.remove(i);
         // the Horizon Now card removed in any way (dragged to Remove, inside a stack) stays removed: the setting follows
         if (glanceGone) {
             boolean left = false;
-            for (Item k : store.items) if (k.type == Item.GLANCE) left = true;
-            if (!left) prefs.sp.edit().putBoolean("glance", false).apply();
+            for (Item k : store.items) if (k.type == Item.GLANCE && !GlanceView.isCity(k)) left = true;
+            if (!left && !GlanceView.isCity(i)) prefs.sp.edit().putBoolean("glance", false).apply();
         }
     }
 
@@ -2615,6 +2626,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         try {
             Importer im = new Importer(this);
             im.apply(new org.json.JSONObject(Importer.read(f)));
+            ensureCity();
             f.renameTo(new java.io.File(f.getParentFile(), "import-done.json"));
             onPrefsChanged();
             String msg = "Imported " + im.apps + " apps and " + im.folders + " folders from One UI";
@@ -2640,6 +2652,7 @@ public class Launcher extends Activity implements Workspace.Listener {
             if (i.type == Item.WIDGET && i.widgetId >= 0) { try { host.deleteAppWidgetId(i.widgetId); } catch (Exception ignored) { } }
         store.items.clear();
         store.nextId = 1;
+        prefs.sp.edit().remove("wx2").remove("wx2Last").apply(); // its card is gone with the rest
         defaultLayout();
         bind();
     }
@@ -3125,63 +3138,32 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     // ====================================================================== weather on the clock header
 
-    /** Current conditions from Open-Meteo at your approximate location, refreshed at most every 30 minutes. */
+    /** Current conditions from Open-Meteo at your approximate location (and in the second city), refreshed at most every 30 minutes. */
     void refreshWeather(boolean force) {
+        refreshCity(force);
         if (glance == null) return;
         if (checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            glance.setWeather(null, 0, true);
+            glance.setWeather(null, true);
             return;
         }
-        if (wxText != null && !prefs.units().equals(wxUnits)) wxText = null; // the other unit's number
-        if (wxText == null) { // just started: the last weather, if it is still about right, until the new one is here
-            String[] w = prefs.sp.getString("wxLast", "").split("\\|", 5);
-            try {
-                if (w.length == 5 && w[1].equals(prefs.units()) && Math.abs(System.currentTimeMillis() - Long.parseLong(w[0])) < 2 * 3600_000L) {
-                    wxGlyph = Integer.parseInt(w[2]);
-                    wxText = w[3];
-                    wxDetail = w[4];
-                    wxTime = Long.parseLong(w[0]);
-                    wxUnits = w[1];
-                }
-            } catch (NumberFormatException ignored) { }
-        }
-        glance.setWeather(wxText, wxGlyph, false);
-        glance.setWeatherDetail(wxText == null ? "" : wxDetail);
+        final String units = prefs.units();
+        if (wx != null && !units.equals(wx.units)) wx = null; // the other unit's number
+        if (wx == null) wx = Wx.saved(prefs.sp.getString("wxLast", ""), units); // just started: the last weather, if it is still about right, until the new one is here
+        glance.setWeather(wx, false);
         String knownTown = prefs.sp.getString("wxPlace", "");
         if (!knownTown.isEmpty()) glance.setPlace(knownTown); // remembered across restarts
         if (!force && System.currentTimeMillis() - wxAt < 30 * 60_000L) return;
         wxAt = System.currentTimeMillis();
-        handler.removeCallbacks(weatherRetry);
         if (cloud == null) cloud = new Cloud(this);
-        final String units = prefs.units(), unit = "F".equals(units) ? "fahrenheit" : "celsius";
         cloud.locate(fix -> {
             if (fix == null) { runOnUiThread(this::weatherFailed); return; }
-            String u = String.format(java.util.Locale.ROOT,
-                    "https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto&temperature_unit=%s",
-                    fix[0], fix[1], unit);
-            cloud.fetchText(u, (ok, body) -> runOnUiThread(() -> {
+            cloud.fetchText(Wx.url(fix[0], fix[1], units), (ok, body) -> runOnUiThread(() -> {
                 if (!ok) { weatherFailed(); return; }
                 if (!units.equals(prefs.units())) return; // changed meanwhile: the answer in the new unit is on its way
                 try {
-                    org.json.JSONObject c = new org.json.JSONObject(body).getJSONObject("current");
-                    int code = c.optInt("weather_code"), t = (int) Math.round(c.optDouble("temperature_2m"));
-                    boolean day = c.optInt("is_day", 1) == 1;
-                    wxGlyph = code == 0 ? (day ? Glyph.SUN : Glyph.MOON)
-                            : code <= 2 ? (day ? WeatherIcon.PARTLY_DAY : WeatherIcon.PARTLY_NIGHT)
-                            : code == 45 || code == 48 ? WeatherIcon.FOG
-                            : code >= 95 ? Glyph.FLASH
-                            : (code >= 71 && code <= 77) || code == 85 || code == 86 ? WeatherIcon.SNOW
-                            : (code >= 51 && code <= 67) || (code >= 80 && code <= 82) ? Glyph.RAIN : Glyph.CLOUD;
-                    wxText = t + "°";
-                    org.json.JSONObject d = new org.json.JSONObject(body).optJSONObject("daily");
-                    String hl = "";
-                    if (d != null && d.optJSONArray("temperature_2m_max") != null)
-                        hl = "  H:" + Math.round(d.getJSONArray("temperature_2m_max").getDouble(0)) + "°  L:" + Math.round(d.getJSONArray("temperature_2m_min").getDouble(0)) + "°";
-                    wxDetail = condition(code, day) + hl;
-                    wxTime = System.currentTimeMillis();
-                    wxUnits = units;
-                    prefs.sp.edit().putString("wxLast", wxTime + "|" + units + "|" + wxGlyph + "|" + wxText + "|" + wxDetail).apply();
-                    if (glance != null) { glance.setWeather(wxText, wxGlyph, false); glance.setWeatherDetail(wxDetail); }
+                    wx = Wx.read(body, units);
+                    prefs.sp.edit().putString("wxLast", wx.save()).apply();
+                    if (glance != null) glance.setWeather(wx, false);
                 } catch (Exception e) { weatherFailed(); }
             }));
         }, place -> {
@@ -3194,35 +3176,64 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     /** No weather this time (no fix, offline, a bad answer): try again in about a minute, while Home is on screen. */
     private void weatherFailed() {
-        if (wxText != null && Math.abs(System.currentTimeMillis() - wxTime) > 2 * 3600_000L) { // last night's weather is not today's
-            wxText = null;
-            if (glance != null) { glance.setWeather(null, 0, false); glance.setWeatherDetail(""); }
+        if (wx != null && wx.old()) { // last night's weather is not today's
+            wx = null;
+            if (glance != null) glance.setWeather(null, false);
         }
         wxAt = System.currentTimeMillis() - 29 * 60_000L;
+        retryWeather();
+    }
+
+    private void retryWeather() {
         handler.removeCallbacks(weatherRetry);
         handler.postDelayed(weatherRetry, 61_000L);
     }
 
     private final Runnable weatherRetry = () -> { if (resumedNow) refreshWeather(false); };
 
-    private String wxDetail;
+    /** The weather in the city picked in Settings. It needs no location: the town's place on the map is kept with its name. */
+    private void refreshCity(boolean force) {
+        if (cityCard == null) return;
+        final Town t = Town.chosen(prefs.sp);
+        cityCard.setPlace(t == null ? "" : t.name);
+        if (t == null) { cityCard.setWeather(null, true); return; }
+        final String key = t.toString(), units = prefs.units();
+        if (!key.equals(cityOf) || cityWx != null && !units.equals(cityWx.units)) { cityWx = null; cityAt = 0; }
+        cityOf = key;
+        if (cityWx == null) {
+            String[] s = prefs.sp.getString("wx2Last", "").split("\n", 2);
+            if (s.length == 2 && s[0].equals(key)) cityWx = Wx.saved(s[1], units);
+        }
+        cityCard.setWeather(cityWx, false);
+        if (!force && System.currentTimeMillis() - cityAt < 30 * 60_000L) return;
+        cityAt = System.currentTimeMillis();
+        if (cloud == null) cloud = new Cloud(this);
+        cloud.fetchText(Wx.url(t.lat, t.lon, units), (ok, body) -> runOnUiThread(() -> {
+            if (!key.equals(cityOf) || !units.equals(prefs.units())) return; // another city or unit meanwhile: its answer is on its way
+            try {
+                if (!ok) throw new java.io.IOException(body);
+                cityWx = Wx.read(body, units);
+                prefs.sp.edit().putString("wx2Last", key + "\n" + cityWx.save()).apply();
+            } catch (Exception e) {
+                if (cityWx != null && cityWx.old()) cityWx = null;
+                cityAt = System.currentTimeMillis() - 29 * 60_000L;
+                retryWeather();
+            }
+            if (cityCard != null) cityCard.setWeather(cityWx, false);
+        }));
+    }
+
+    /** The second city's forecast; before one is picked, the list to pick it from. */
+    void onCityTap() {
+        Town t = Town.chosen(prefs.sp);
+        if (t == null) { pickCity(); return; }
+        startSafely(new Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, "weather " + t.name + ", " + t.where()));
+    }
+
+    private void pickCity() { startSafely(new Intent(this, SettingsActivity.class).putExtra("section", SettingsActivity.SECOND_CITY)); }
+
     /** Set once the phone has said how tall its bars are (the lower one can be 0, with its gesture hint hidden). */
     private boolean insetsKnown;
-
-    /** WMO weather code in plain words. */
-    private static String condition(int c, boolean day) {
-        if (c == 0) return day ? "Sunny" : "Clear";
-        if (c <= 2) return "Partly cloudy";
-        if (c == 3) return "Cloudy";
-        if (c == 45 || c == 48) return "Fog";
-        if (c >= 51 && c <= 57) return "Drizzle";
-        if (c >= 61 && c <= 67) return "Rain";
-        if (c >= 71 && c <= 77) return "Snow";
-        if (c >= 80 && c <= 82) return "Showers";
-        if (c >= 85 && c <= 86) return "Snow showers";
-        if (c >= 95) return "Thunderstorms";
-        return "Cloudy";
-    }
 
     void onWeatherTap() {
         if (checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
@@ -3295,6 +3306,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     private Object[][] customWidgets() {
         return new Object[][]{
                 {Glyph.SUN, "Weather and clock", (Runnable) this::addClockCard},
+                {Glyph.CLOUD, "Weather in a second city", (Runnable) this::pickCity},
                 {Glyph.MUSIC, "Now Playing", (Runnable) this::addMediaTile},
         };
     }
@@ -3308,7 +3320,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     /** Puts the clock & weather card back at the top of Home (or says where it already is). */
     private void addClockCard() {
         Item weather = null, clock = null;
-        for (Item i : store.items) if (i.type == Item.GLANCE) { if (GlanceView.isClock(i)) clock = i; else weather = i; }
+        for (Item i : store.items) if (i.type == Item.GLANCE && !GlanceView.isCity(i)) { if (GlanceView.isClock(i)) clock = i; else weather = i; }
         if (weather != null && clock != null) { workspace.snapTo(homeIndex()); U.toast(this, "Weather and clock are already on Home"); return; }
         if (weather != null) { addClockBehind(weather); bind(); workspace.snapTo(homeIndex()); return; }
         if (clock != null) { // only the clock is there: it becomes the weather card, with a new clock behind it
@@ -3599,10 +3611,10 @@ public class Launcher extends Activity implements Workspace.Listener {
     /** Clock and date header on or off. Turning it on makes room at the top. */
     private void ensureGlance() {
         Item g = null;
-        for (Item i : store.items) if (i.type == Item.GLANCE) g = i;
+        for (Item i : store.items) if (i.type == Item.GLANCE && !GlanceView.isCity(i)) g = i;
         if (!prefs.glance()) {
             if (g != null) {
-                for (Item i : new ArrayList<>(store.items)) if (i.type == Item.GLANCE) { store.items.remove(i); tidyStack(store.byId(i.container)); }
+                for (Item i : new ArrayList<>(store.items)) if (i.type == Item.GLANCE && !GlanceView.isCity(i)) { store.items.remove(i); tidyStack(store.byId(i.container)); }
                 // close the gap the card left at the top
                 int top = Integer.MAX_VALUE;
                 for (Item i : store.items) if (i.container == Item.DESKTOP && i.screen == 0) top = Math.min(top, i.y);
@@ -3791,10 +3803,45 @@ public class Launcher extends Activity implements Workspace.Listener {
      * bottom right above the dock, where the thumb is. Order is kept in both groups.
      */
     /** The clock card shares the weather's place: it is the next one when you swipe. */
-    private void addClockBehind(Item weather) {
+    private void addClockBehind(Item weather) { addBehind(weather, "clock"); }
+
+    /** The second city's card follows its setting: a new one goes behind the weather, or into the first gap when there is none. Returns a card it added. */
+    private Item ensureCity() {
+        Item have = null, weather = null;
+        for (Item i : store.items) {
+            if (GlanceView.isCity(i)) have = i;
+            else if (i.type == Item.GLANCE && !GlanceView.isClock(i)) weather = i;
+        }
+        boolean want = Town.chosen(prefs.sp) != null;
+        if (want == (have != null)) return null;
+        if (!want) {
+            store.items.remove(have);
+            tidyStack(store.byId(have.container));
+            store.compact();
+            store.save();
+            return null;
+        }
+        if (weather != null) {
+            Item c = addBehind(weather, "city");
+            StackView.remember(this, c.container, store.children(c.container).indexOf(c)); // in front, so you see it arrive
+            return c;
+        }
         Item c = new Item();
         c.type = Item.GLANCE;
-        c.provider = "clock";
+        c.provider = "city";
+        c.spanX = (cols + 1) / 2;
+        c.spanY = 2;
+        c.container = Item.DESKTOP;
+        setSpot(c, findSpot(c, 0));
+        store.add(c);
+        store.save();
+        return c;
+    }
+
+    private Item addBehind(Item weather, String kind) {
+        Item c = new Item();
+        c.type = Item.GLANCE;
+        c.provider = kind;
         Item s = store.byId(weather.container);
         if (s == null || s.type != Item.STACK) {
             s = new Item();
@@ -3811,6 +3858,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         store.add(c);
         StackView.remember(this, s.id, store.children(s.id).indexOf(weather));
         store.save();
+        return c;
     }
 
     /** After cards were taken out of a stack: an empty one goes, one with a single card becomes that card. */

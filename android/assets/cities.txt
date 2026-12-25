@@ -1,0 +1,719 @@
+US|New York|New York|40.71|-74.01
+US|Los Angeles|California|34.05|-118.24
+US|Chicago|Illinois|41.85|-87.65
+US|Houston|Texas|29.76|-95.36
+US|Phoenix|Arizona|33.45|-112.07
+US|Philadelphia|Pennsylvania|39.95|-75.16
+US|San Antonio|Texas|29.42|-98.49
+US|San Diego|California|32.72|-117.16
+US|Dallas|Texas|32.78|-96.81
+US|Austin|Texas|30.27|-97.74
+US|San Jose|California|37.34|-121.89
+US|San Francisco|California|37.77|-122.42
+US|Seattle|Washington|47.61|-122.33
+US|Denver|Colorado|39.74|-104.98
+US|Boulder|Colorado|40.01|-105.27
+US|Colorado Springs|Colorado|38.83|-104.82
+US|Fort Collins|Colorado|40.59|-105.08
+US|Boston|Massachusetts|42.36|-71.06
+US|Washington|District of Columbia|38.90|-77.04
+US|Miami|Florida|25.77|-80.19
+US|Atlanta|Georgia|33.75|-84.39
+US|Las Vegas|Nevada|36.17|-115.14
+US|Portland|Oregon|45.52|-122.68
+US|Detroit|Michigan|42.33|-83.05
+US|Minneapolis|Minnesota|44.98|-93.26
+US|Nashville|Tennessee|36.17|-86.78
+US|New Orleans|Louisiana|29.95|-90.08
+US|Orlando|Florida|28.54|-81.38
+US|Tampa|Florida|27.95|-82.46
+US|Charlotte|North Carolina|35.23|-80.84
+US|Raleigh|North Carolina|35.77|-78.64
+US|Pittsburgh|Pennsylvania|40.44|-80.00
+US|Baltimore|Maryland|39.29|-76.61
+US|Cleveland|Ohio|41.50|-81.70
+US|Columbus|Ohio|39.96|-83.00
+US|Indianapolis|Indiana|39.77|-86.16
+US|Kansas City|Missouri|39.10|-94.58
+US|St. Louis|Missouri|38.63|-90.20
+US|Milwaukee|Wisconsin|43.04|-87.91
+US|Salt Lake City|Utah|40.76|-111.89
+US|Albuquerque|New Mexico|35.08|-106.65
+US|Tucson|Arizona|32.22|-110.93
+US|Sacramento|California|38.58|-121.49
+US|Honolulu|Hawaii|21.31|-157.86
+US|Anchorage|Alaska|61.22|-149.90
+US|College Park|Maryland|38.98|-76.94
+US|Ann Arbor|Michigan|42.28|-83.74
+IN|Delhi|National Capital Territory of Delhi|28.65|77.23
+IN|New Delhi|National Capital Territory of Delhi|28.62|77.21
+IN|Mumbai|Maharashtra|19.07|72.88
+IN|Bengaluru|Karnataka|12.97|77.59
+IN|Hyderabad|Telangana|17.38|78.46
+IN|Chennai|Tamil Nadu|13.09|80.28
+IN|Kolkata|West Bengal|22.56|88.36
+IN|Pune|Maharashtra|18.52|73.86
+IN|Ahmedabad|Gujarat|23.03|72.59
+IN|Jaipur|Rajasthan|26.92|75.79
+IN|Surat|Gujarat|21.20|72.83
+IN|Lucknow|Uttar Pradesh|26.84|80.92
+IN|Kanpur|Uttar Pradesh|26.47|80.35
+IN|Nagpur|Maharashtra|21.15|79.08
+IN|Indore|Madhya Pradesh|22.72|75.83
+IN|Bhopal|Madhya Pradesh|23.25|77.40
+IN|Patna|Bihar|25.59|85.14
+IN|Vadodara|Gujarat|22.30|73.21
+IN|Ludhiana|Punjab|30.91|75.85
+IN|Amritsar|Punjab|31.62|74.88
+IN|Jalandhar|Punjab|31.33|75.58
+IN|Chandigarh|Chandigarh|30.74|76.79
+IN|Gurugram|Haryana|28.46|77.03
+IN|Noida|Uttar Pradesh|28.58|77.33
+IN|Agra|Uttar Pradesh|27.18|78.02
+IN|Varanasi|Uttar Pradesh|25.32|83.01
+IN|Nashik|Maharashtra|20.00|73.79
+IN|Coimbatore|Tamil Nadu|11.01|76.97
+IN|Kochi|Kerala|9.94|76.26
+IN|Thiruvananthapuram|Kerala|8.49|76.95
+IN|Visakhapatnam|Andhra Pradesh|17.68|83.20
+IN|Guwahati|Assam|26.18|91.75
+IN|Bhubaneswar|Odisha|20.27|85.83
+IN|Dehradun|Uttarakhand|30.32|78.03
+IN|Shimla|Himachal Pradesh|31.10|77.17
+IN|Srinagar|Jammu and Kashmir|34.09|74.81
+IN|Jammu|Jammu and Kashmir|32.74|74.86
+IN|Ranchi|Jharkhand|23.34|85.31
+IN|Raipur|Chhattisgarh|21.23|81.63
+IN|Mysuru|Karnataka|12.30|76.64
+IN|Panaji|Goa|15.50|73.83
+CA|Toronto|Ontario|43.65|-79.38
+CA|Montreal|Quebec|45.51|-73.59
+CA|Vancouver|British Columbia|49.25|-123.12
+CA|Calgary|Alberta|51.05|-114.09
+CA|Edmonton|Alberta|53.55|-113.47
+CA|Ottawa|Ontario|45.41|-75.70
+CA|Winnipeg|Manitoba|49.88|-97.15
+CA|Québec|Quebec|46.81|-71.21
+CA|Hamilton|Ontario|43.25|-79.85
+CA|Kitchener|Ontario|43.43|-80.51
+CA|Halifax|Nova Scotia|44.64|-63.58
+CA|Victoria|British Columbia|48.44|-123.35
+CA|Saskatoon|Saskatchewan|52.13|-106.67
+CA|Regina|Saskatchewan|50.45|-104.62
+CA|St. John's|Newfoundland and Labrador|47.56|-52.71
+CA|Banff|Alberta|51.18|-115.57
+MX|Mexico City|Mexico City|19.43|-99.13
+MX|Guadalajara|Jalisco|20.68|-103.35
+MX|Monterrey|Nuevo León|25.68|-100.32
+MX|Puebla|Puebla|19.05|-98.21
+MX|Tijuana|Baja California|32.50|-117.00
+MX|León|Guanajuato|21.12|-101.68
+MX|Cancún|Quintana Roo|21.17|-86.85
+MX|Mérida|Yucatán|20.97|-89.62
+MX|Querétaro|Querétaro|20.59|-100.39
+MX|Oaxaca|Oaxaca|17.06|-96.73
+MX|Acapulco|Guerrero|16.85|-99.91
+GB|London|England|51.51|-0.13
+GB|Birmingham|England|52.48|-1.90
+GB|Manchester|England|53.48|-2.24
+GB|Glasgow|Scotland|55.87|-4.26
+GB|Edinburgh|Scotland|55.95|-3.20
+GB|Liverpool|England|53.41|-2.98
+GB|Leeds|England|53.80|-1.55
+GB|Bristol|England|51.46|-2.60
+GB|Sheffield|England|53.38|-1.47
+GB|Cardiff|Wales|51.48|-3.18
+GB|Belfast|Northern Ireland|54.60|-5.93
+GB|Newcastle upon Tyne|England|54.97|-1.61
+GB|Cambridge|England|52.20|0.12
+GB|Oxford|England|51.75|-1.26
+GB|Aberdeen|Scotland|57.14|-2.10
+GB|Brighton|England|50.83|-0.14
+GB|Southampton|England|50.90|-1.40
+IE|Dublin|Leinster|53.33|-6.25
+IE|Cork|Munster|51.90|-8.47
+IE|Galway|Connacht|53.27|-9.05
+IE|Limerick|Munster|52.66|-8.62
+IE|Waterford|Munster|52.26|-7.11
+FR|Paris|Île-de-France Region|48.85|2.35
+FR|Marseille|Provence-Alpes-Côte d'Azur|43.30|5.38
+FR|Lyon|Auvergne-Rhône-Alpes|45.75|4.85
+FR|Toulouse|Occitanie|43.60|1.44
+FR|Nice|Provence-Alpes-Côte d'Azur|43.70|7.27
+FR|Nantes|Pays de la Loire Region|47.22|-1.55
+FR|Strasbourg|Grand Est|48.58|7.75
+FR|Montpellier|Occitanie|43.61|3.88
+FR|Bordeaux|New Aquitaine|44.84|-0.58
+FR|Lille|Hauts-de-France|50.63|3.06
+FR|Rennes|Brittany Region|48.11|-1.67
+FR|Grenoble|Auvergne-Rhône-Alpes|45.18|5.71
+DE|Berlin|State of Berlin|52.52|13.41
+DE|Hamburg|Free and Hanseatic City of Hamburg|53.55|9.99
+DE|Munich|Bavaria|48.14|11.58
+DE|Cologne|North Rhine-Westphalia|50.93|6.95
+DE|Frankfurt am Main|Hesse|50.12|8.68
+DE|Stuttgart|Baden-Wurttemberg|48.78|9.18
+DE|Düsseldorf|North Rhine-Westphalia|51.22|6.78
+DE|Leipzig|Saxony|51.34|12.37
+DE|Dortmund|North Rhine-Westphalia|51.51|7.47
+DE|Essen|North Rhine-Westphalia|51.46|7.01
+DE|Bremen|Free Hanseatic City of Bremen|53.08|8.81
+DE|Dresden|Saxony|51.05|13.74
+DE|Hanover|Lower Saxony|52.37|9.73
+DE|Nuremberg|Bavaria|49.45|11.08
+DE|Heidelberg|Baden-Wurttemberg|49.41|8.69
+DE|Freiburg im Breisgau|Baden-Wurttemberg|48.00|7.85
+ES|Madrid|Madrid|40.42|-3.70
+ES|Barcelona|Catalonia|41.39|2.16
+ES|Valencia|Valencia|39.47|-0.38
+ES|Seville|Andalusia|37.38|-5.97
+ES|Zaragoza|Aragon|41.66|-0.88
+ES|Málaga|Andalusia|36.72|-4.42
+ES|Bilbao|Basque Country|43.26|-2.93
+ES|Granada|Andalusia|37.19|-3.61
+ES|Palma|Balearic Islands|39.57|2.65
+ES|Alicante|Valencia|38.35|-0.48
+ES|Las Palmas de Gran Canaria|Canary Islands|28.10|-15.42
+PT|Lisbon|Lisbon District|38.73|-9.15
+PT|Porto|Porto District|41.15|-8.61
+PT|Braga|Braga District|41.55|-8.42
+PT|Coimbra|Coimbra District|40.21|-8.42
+PT|Faro|Faro District|37.02|-7.93
+PT|Funchal|Madeira|32.67|-16.93
+IT|Rome|Lazio|41.89|12.51
+IT|Milan|Lombardy|45.46|9.19
+IT|Naples|Campania|40.85|14.27
+IT|Turin|Piedmont|45.07|7.69
+IT|Palermo|Sicily|38.12|13.36
+IT|Genoa|Liguria|44.40|8.94
+IT|Bologna|Emilia-Romagna|44.49|11.34
+IT|Florence|Tuscany|43.78|11.25
+IT|Venice|Veneto|45.44|12.33
+IT|Verona|Veneto|45.44|10.99
+IT|Pisa|Tuscany|43.71|10.40
+IT|Bari|Apulia|41.12|16.87
+IT|Catania|Sicily|37.49|15.07
+CH|Zurich|Canton of Zurich|47.37|8.55
+CH|Geneva|Canton of Geneva|46.20|6.15
+CH|Basel|Canton of Basel-City|47.56|7.57
+CH|Bern|Canton of Bern|46.95|7.45
+CH|Lausanne|Canton of Vaud|46.52|6.63
+CH|Lucerne|Canton of Lucerne|47.05|8.31
+CH|Lugano|Canton Ticino|46.01|8.96
+CH|Interlaken|Canton of Bern|46.68|7.87
+AT|Vienna|State of Vienna|48.21|16.37
+AT|Graz|Styria|47.07|15.44
+AT|Linz|Upper Austria|48.31|14.29
+AT|Salzburg|State of Salzburg|47.80|13.04
+AT|Innsbruck|Tyrol|47.26|11.39
+NL|Amsterdam|North Holland|52.37|4.89
+NL|Rotterdam|South Holland|51.92|4.48
+NL|The Hague|South Holland|52.08|4.30
+NL|Utrecht|Utrecht|52.09|5.12
+NL|Eindhoven|North Brabant|51.44|5.48
+NL|Delft|South Holland|52.01|4.36
+NL|Groningen|Groningen|53.22|6.57
+NL|Maastricht|Limburg|50.85|5.69
+BE|Brussels|Brussels Capital|50.85|4.35
+BE|Antwerp|Flanders|51.22|4.40
+BE|Ghent|Flanders|51.05|3.72
+BE|Bruges|Flanders|51.21|3.22
+BE|Liège|Wallonia|50.63|5.57
+BE|Leuven|Flanders|50.88|4.70
+LU|Luxembourg|Luxembourg|49.61|6.13
+DK|Copenhagen|Capital Region|55.68|12.57
+DK|Aarhus|Central Jutland|56.16|10.21
+DK|Odense|South Denmark|55.40|10.39
+DK|Aalborg|North Denmark|57.05|9.92
+SE|Stockholm|Stockholm County|59.33|18.07
+SE|Gothenburg|Västra Götaland County|57.71|11.97
+SE|Malmö|Skåne County|55.61|13.00
+SE|Uppsala|Uppsala County|59.86|17.64
+SE|Linköping|Östergötland County|58.41|15.62
+SE|Kiruna|Norrbotten County|67.86|20.23
+NO|Oslo|Oslo|59.91|10.75
+NO|Bergen|Vestland|60.39|5.32
+NO|Trondheim|Trøndelag|63.43|10.40
+NO|Stavanger|Rogaland|58.97|5.73
+NO|Tromsø|Troms|69.65|18.96
+FI|Helsinki|Uusimaa|60.17|24.94
+FI|Tampere|Pirkanmaa|61.50|23.79
+FI|Turku|Southwest Finland|60.45|22.27
+FI|Oulu|North Ostrobothnia|65.01|25.47
+FI|Rovaniemi|Lapland|66.50|25.69
+IS|Reykjavik|Capital Region|64.14|-21.90
+IS|Akureyri|Northeast|65.68|-18.09
+GL|Nuuk|Sermersooq|64.18|-51.72
+FO|Tórshavn|Streymoy|62.01|-6.77
+PL|Warsaw|Mazovia|52.23|21.01
+PL|Krakow|Lesser Poland|50.06|19.94
+PL|Wroclaw|Lower Silesia|51.10|17.03
+PL|Lodz|Łódź Voivodeship|51.77|19.47
+PL|Poznan|Greater Poland|52.41|16.93
+PL|Gdansk|Pomerania|54.35|18.65
+CZ|Prague|Prague|50.09|14.42
+CZ|Brno|South Moravian|49.20|16.61
+CZ|Ostrava|Moravian-Silesian Region|49.83|18.28
+CZ|Pilsen|Plzeň Region|49.75|13.38
+SK|Bratislava|Bratislava Region|48.15|17.11
+SK|Košice|Košice Region|48.71|21.26
+HU|Budapest|Budapest|47.50|19.04
+HU|Debrecen|Hajdú-Bihar|47.53|21.62
+HU|Szeged|Csongrád megye|46.25|20.15
+HU|Pécs|Baranya|46.08|18.23
+RO|Bucharest|Bucharest|44.43|26.11
+RO|Cluj-Napoca|Cluj County|46.77|23.60
+RO|Timișoara|Timiș County|45.75|21.23
+RO|Iași|Iași County|47.17|27.60
+RO|Brasov|Brașov County|45.65|25.61
+BG|Sofia|Sofia-Capital|42.70|23.32
+BG|Plovdiv|Plovdiv|42.15|24.75
+BG|Varna|Varna|43.22|27.91
+BG|Burgas|Burgas|42.51|27.47
+GR|Athens|Attica|37.98|23.73
+GR|Thessaloniki|Central Macedonia|40.64|22.93
+GR|Pátrai|West Greece|38.25|21.74
+GR|Heraklion|Crete|35.33|25.14
+GR|Chania|Crete|35.51|24.03
+GR|Rhodes|South Aegean|36.44|28.22
+CY|Nicosia|Nicosia|35.17|33.35
+CY|Limassol|Limassol District|34.68|33.04
+CY|Larnaca|Larnaka|34.92|33.63
+MT|Valletta||35.90|14.51
+MT|Sliema||35.91|14.50
+HR|Zagreb|City of Zagreb|45.81|15.98
+HR|Split|Split-Dalmatia County|43.51|16.44
+HR|Dubrovnik|Dubrovnik-Neretva County|42.64|18.11
+HR|Rijeka|Primorje-Gorski Kotar County|45.33|14.44
+SI|Ljubljana|Ljubljana|46.05|14.51
+SI|Maribor|Urban Municipality of Maribor|46.56|15.65
+BA|Sarajevo|Federation of Bosnia and Herzegovina|43.85|18.36
+BA|Banja Luka|Republika Srpska|44.78|17.21
+BA|Mostar|Federation of Bosnia and Herzegovina|43.34|17.81
+RS|Belgrade|Central Serbia|44.80|20.47
+RS|Novi Sad|Vojvodina|45.25|19.84
+RS|Niš|Central Serbia|43.32|21.90
+ME|Podgorica|Podgorica|42.44|19.26
+ME|Kotor|Kotor|42.42|18.77
+MK|Skopje|Grad Skopje|42.00|21.43
+MK|Ohrid|Ohrid|41.12|20.80
+AL|Tirana|Tirana|41.33|19.82
+AL|Durrës|Durrës County|41.32|19.45
+XK|Pristina|Pristina|42.67|21.17
+EE|Tallinn|Harju|59.44|24.75
+EE|Tartu|Tartu|58.38|26.73
+LV|Riga|Riga|56.95|24.11
+LT|Vilnius|Vilnius|54.69|25.28
+LT|Kaunas|Kaunas|54.90|23.91
+BY|Minsk|Minsk City|53.90|27.57
+UA|Kyiv|Kyiv City|50.45|30.52
+UA|Kharkiv|Kharkiv Oblast|49.98|36.25
+UA|Odesa|Odesa|46.49|30.74
+UA|Dnipro|Dnipropetrovsk Oblast|48.47|35.04
+UA|Lviv|Lviv Oblast|49.84|24.02
+MD|Chișinău|Chișinău Municipality|47.01|28.86
+RU|Moscow|Moscow|55.75|37.62
+RU|St Petersburg|St. Petersburg|59.94|30.31
+RU|Novosibirsk|Novosibirsk Oblast|55.02|82.93
+RU|Yekaterinburg|Sverdlovsk Oblast|56.86|60.62
+RU|Kazan’|Tatarstan Republic|55.79|49.12
+RU|Sochi|Krasnodar Krai|43.60|39.72
+RU|Vladivostok|Primorskiy (Maritime) Kray|43.11|131.87
+MC|Monaco|Municipality of Monaco|43.74|7.42
+AD|Andorra la Vella|Andorra la Vella|42.51|1.52
+SM|San Marino|San Marino|43.94|12.45
+VA|Vatican City||41.90|12.45
+LI|Vaduz|Vaduz|47.14|9.52
+GI|Gibraltar||36.14|-5.35
+TR|Istanbul|Istanbul|41.01|28.95
+TR|Ankara|Ankara|39.92|32.85
+TR|Izmir|İzmir Province|38.41|27.14
+TR|Antalya|Antalya|36.91|30.70
+TR|Bursa|Bursa Province|40.20|29.06
+TR|Adana|Adana|36.99|35.33
+GE|Tbilisi|Tbilisi|41.69|44.83
+GE|Batumi|Adjara|41.64|41.63
+GE|Kutaisi|Imereti|42.27|42.69
+AM|Yerevan|Yerevan|40.18|44.51
+AZ|Baku|Baku City|40.38|49.89
+IL|Jerusalem|Jerusalem|31.77|35.22
+IL|Tel Aviv|Tel Aviv|32.08|34.78
+IL|Haifa|Haifa District|32.81|35.00
+IL|Eilat|Southern District|29.56|34.95
+PS|Gaza|Gaza Strip|31.50|34.47
+PS|Ramallah|West Bank|31.90|35.20
+PS|Hebron|West Bank|31.53|35.09
+JO|Amman|Amman Governorate|31.96|35.95
+JO|Aqaba|Aqaba|29.53|35.01
+LB|Beirut|Beirut|33.89|35.50
+LB|Tripoli|North Lebanon|34.43|35.84
+SY|Damascus|Damascus Governorate|33.51|36.29
+SY|Aleppo|Aleppo Governorate|36.20|37.16
+IQ|Baghdad|Baghdad|33.34|44.40
+IQ|Basra|Basra Governorate|30.51|47.78
+IQ|Erbil|Erbil Governorate|36.19|44.01
+IR|Tehran|Tehran|35.69|51.42
+IR|Mashhad|Razavi Khorasan|36.30|59.61
+IR|Isfahan|Isfahan|32.65|51.67
+IR|Shiraz|Fars|29.61|52.53
+IR|Tabriz|East Azerbaijan Province|38.08|46.29
+SA|Riyadh|Riyadh Region|24.69|46.72
+SA|Jeddah|Mecca Region|21.49|39.19
+SA|Mecca|Mecca Region|21.43|39.83
+SA|Medina|Medina Region|24.47|39.61
+SA|Dammam|Eastern Province|26.43|50.10
+AE|Dubai|Dubai|25.08|55.31
+AE|Abu Dhabi|Abu Dhabi Emirate|24.45|54.40
+AE|Sharjah|Emirate of Sharjah|25.33|55.41
+AE|Al Ain|Abu Dhabi Emirate|24.19|55.76
+QA|Doha|Baladiyat ad Dawhah|25.29|51.53
+KW|Kuwait City|Al Asimah|29.37|47.97
+BH|Manama|Manama|26.23|50.59
+OM|Muscat|Muscat|23.58|58.41
+OM|Salalah|Dhofar|17.02|54.09
+YE|Sanaa|Amanat Alasimah|15.35|44.21
+YE|Aden|Aden|12.78|45.04
+AF|Kabul|Kabul|34.53|69.17
+AF|Kandahar|Kandahar|31.61|65.71
+AF|Herat|Herat|34.35|62.20
+PK|Karachi|Sindh|24.86|67.01
+PK|Lahore|Punjab|31.56|74.35
+PK|Islamabad|Islamabad|33.72|73.04
+PK|Rawalpindi|Punjab|33.60|73.05
+PK|Faisalabad|Punjab|31.42|73.09
+PK|Peshawar|Khyber Pakhtunkhwa|34.01|71.58
+PK|Multan|Punjab|30.20|71.48
+PK|Quetta|Balochistan|30.18|67.00
+BD|Dhaka|Dhaka Division|23.71|90.41
+BD|Chittagong|Chittagong|22.34|91.83
+BD|Sylhet|Sylhet Division|24.90|91.87
+BD|Khulna|Khulna Division|22.81|89.56
+LK|Colombo|Western Province|6.94|79.85
+LK|Kandy|Central Province|7.29|80.63
+LK|Galle|Southern Province|6.05|80.21
+LK|Jaffna|Northern Province|9.67|80.01
+NP|Kathmandu|Bagmati Province|27.70|85.32
+NP|Pokhara|Gandaki Pradesh|28.27|83.97
+BT|Thimphu|Thimphu District|27.47|89.64
+MV|Malé|Kaafu Atoll|4.18|73.51
+KZ|Almaty|Almaty|43.25|76.91
+KZ|Astana|Astana|51.18|71.45
+KZ|Shymkent|Shymkent|42.31|69.60
+UZ|Tashkent|Tashkent|41.26|69.22
+UZ|Samarkand|Samarqand Region|39.65|66.96
+UZ|Bukhara|Bukhara|39.77|64.43
+KG|Bishkek|Bishkek|42.87|74.59
+TJ|Dushanbe|Dushanbe|38.54|68.78
+TM|Ashgabat|Ashgabat|37.95|58.38
+MN|Ulaanbaatar|Ulaanbaatar|47.91|106.88
+CN|Beijing|Beijing Municipality|39.91|116.40
+CN|Shanghai|Shanghai Municipality|31.22|121.46
+CN|Guangzhou|Guangdong|23.12|113.25
+CN|Shenzhen|Guangdong|22.55|114.07
+CN|Chengdu|Sichuan|30.67|104.07
+CN|Chongqing|Chongqing Municipality|29.56|106.56
+CN|Hangzhou|Zhejiang|30.29|120.16
+CN|Wuhan|Hubei|30.58|114.27
+CN|Xi'an|Shaanxi|34.26|108.93
+CN|Nanjing|Jiangsu|32.06|118.78
+CN|Tianjin|Tianjin Municipality|39.14|117.18
+CN|Suzhou|Jiangsu|31.30|120.60
+CN|Qingdao|Shandong|36.06|120.38
+CN|Dalian|Liaoning|38.91|121.60
+CN|Harbin|Heilongjiang|45.75|126.65
+CN|Kunming|Yunnan|25.04|102.72
+CN|Xiamen|Fujian|24.48|118.08
+HK|Hong Kong||22.28|114.17
+MO|Macao||22.20|113.55
+TW|Taipei|Taiwan|25.05|121.53
+TW|Kaohsiung|Kaohsiung|22.62|120.31
+TW|Taichung|Taiwan|24.15|120.68
+TW|Tainan|Taiwan|22.99|120.21
+TW|Hsinchu|Taiwan|24.80|120.97
+JP|Tokyo|Tokyo|35.69|139.69
+JP|Osaka|Osaka|34.69|135.50
+JP|Kyoto|Kyoto|35.02|135.75
+JP|Yokohama|Kanagawa|35.43|139.65
+JP|Nagoya|Aichi|35.18|136.91
+JP|Sapporo|Hokkaido|43.07|141.35
+JP|Fukuoka|Fukuoka|33.60|130.42
+JP|Kobe|Hyōgo|34.69|135.18
+JP|Hiroshima|Hiroshima|34.40|132.45
+JP|Sendai|Miyagi|38.27|140.87
+JP|Nara|Nara|34.69|135.80
+JP|Naha|Okinawa|26.21|127.68
+KR|Seoul|Seoul|37.57|126.98
+KR|Busan|Busan|35.10|129.03
+KR|Incheon|Incheon|37.46|126.71
+KR|Daegu|Daegu|35.87|128.60
+KR|Daejeon|Daejeon|36.35|127.38
+KR|Gwangju|Gwangju|35.15|126.92
+KR|Jeju City|Jeju-do|33.51|126.52
+KP|Pyongyang|Pyongyang|39.03|125.75
+SG|Singapore||1.29|103.85
+MY|Kuala Lumpur|Kuala Lumpur|3.14|101.69
+MY|George Town|Penang|5.41|100.34
+MY|Johor Bahru|Johor|1.47|103.76
+MY|Kota Kinabalu|Sabah|5.97|116.07
+MY|Kuching|Sarawak|1.55|110.33
+MY|Malacca|Melaka|2.20|102.24
+TH|Bangkok|Bangkok|13.75|100.50
+TH|Chiang Mai|Chiang Mai|18.79|98.98
+TH|Phuket|Phuket|7.89|98.40
+TH|Pattaya|Chon Buri|12.93|100.88
+TH|Krabi|Krabi|8.07|98.91
+VN|Hanoi|Hanoi|21.02|105.84
+VN|Ho Chi Minh City|Ho Chi Minh City (HCMC)|10.82|106.63
+VN|Da Nang|Da Nang City|16.07|108.22
+VN|Haiphong|Hai Phong|20.86|106.68
+VN|Nha Trang|Khanh Hoa|12.25|109.19
+VN|Huế|Thừa Thiên Huế Province|16.46|107.60
+KH|Phnom Penh|Phnom Penh|11.56|104.92
+KH|Siem Reap|Siem Reap|13.36|103.86
+LA|Vientiane|Vientiane Prefecture|17.97|102.60
+LA|Luang Prabang|Luang Prabang Province|19.89|102.15
+MM|Yangon|Yangon|16.81|96.16
+MM|Mandalay|Mandalay Region|21.97|96.08
+MM|Nay Pyi Taw|Nay Pyi Taw|19.75|96.13
+ID|Jakarta|Jakarta Special Capital Region|-6.21|106.85
+ID|Surabaya|East Java|-7.25|112.75
+ID|Bandung|West Java|-6.92|107.61
+ID|Medan|North Sumatra|3.58|98.67
+ID|Denpasar|Bali|-8.65|115.22
+ID|Yogyakarta|Special Region of Yogyakarta|-7.80|110.36
+ID|Makassar|South Sulawesi|-5.15|119.43
+ID|Ubud|Bali|-8.51|115.27
+PH|Manila|National Capital Region|14.60|120.98
+PH|Quezon City|National Capital Region|14.65|121.05
+PH|Cebu City|Central Visayas|10.32|123.89
+PH|Davao|Davao Region|7.07|125.61
+PH|Baguio|Cordillera|16.42|120.59
+BN|Bandar Seri Begawan|Brunei-Muara District|4.89|114.94
+TL|Dili|Dili Municipality|-8.56|125.57
+AU|Sydney|New South Wales|-33.87|151.21
+AU|Melbourne|Victoria|-37.81|144.96
+AU|Brisbane|Queensland|-27.47|153.03
+AU|Perth|Western Australia|-31.95|115.86
+AU|Adelaide|South Australia|-34.93|138.60
+AU|Canberra|Australian Capital Territory|-35.28|149.13
+AU|Gold Coast|Queensland|-28.00|153.43
+AU|Hobart|Tasmania|-42.88|147.33
+AU|Darwin|Northern Territory|-12.46|130.84
+AU|Cairns|Queensland|-16.92|145.77
+AU|Alice Springs|Northern Territory|-23.70|133.88
+NZ|Auckland|Auckland|-36.85|174.76
+NZ|Wellington|Wellington Region|-41.29|174.78
+NZ|Christchurch|Canterbury|-43.53|172.63
+NZ|Queenstown|Otago|-45.03|168.66
+NZ|Dunedin|Otago|-45.87|170.50
+NZ|Hamilton|Waikato Region|-37.78|175.28
+FJ|Suva|Central|-18.14|178.43
+FJ|Nadi|Western|-17.80|177.42
+PG|Port Moresby|National Capital|-9.48|147.15
+SB|Honiara|Honiara|-9.43|159.95
+VU|Port Vila|Shefa|-17.74|168.31
+NC|Noumea|South Province|-22.27|166.45
+WS|Apia|Tuamasaga|-13.83|-171.77
+TO|Nuku'alofa|Tongatapu|-21.14|-175.20
+PF|Papeete|Îles du Vent|-17.53|-149.57
+KI|Tarawa|Gilbert Islands|1.33|172.98
+FM|Palikir|Pohnpei State|6.92|158.16
+MH|Majuro|Majuro Atoll|7.09|171.38
+PW|Koror|Koror|7.34|134.47
+NR|Yaren District|Yaren District|-0.55|166.93
+TV|Funafuti|Funafuti|-8.52|179.19
+GU|Hagåtña|Agana Heights|13.47|144.75
+EG|Cairo|Cairo Governorate|30.06|31.25
+EG|Alexandria|Alexandria Governorate|31.20|29.92
+EG|Giza|Giza Governorate|30.01|31.21
+EG|Luxor|Luxor Governorate|25.70|32.64
+EG|Aswān|Aswan Governorate|24.09|32.90
+EG|Hurghada|Red Sea|27.26|33.81
+MA|Casablanca|Casablanca-Settat|33.59|-7.61
+MA|Rabat|Rabat-Salé-Kénitra|34.01|-6.83
+MA|Marrakesh|Marrakesh-Safi|31.63|-8.00
+MA|Fes|Fes-Meknes|34.03|-5.00
+MA|Tangier|Tanger-Tetouan-Al Hoceima|35.77|-5.80
+MA|Agadir|Souss-Massa|30.42|-9.60
+DZ|Algiers|Algiers Province|36.73|3.09
+DZ|Oran|Oran Province|35.70|-0.64
+DZ|Constantine|Constantine Province|36.37|6.61
+TN|Tunis|Tunis Governorate|36.82|10.17
+TN|Sfax|Sfax Governorate|34.74|10.76
+TN|Sousse|Sousse Governorate|35.83|10.64
+LY|Tripoli|Tripoli|32.89|13.19
+LY|Benghazi|Banghazi|32.11|20.07
+SD|Khartoum|Khartoum State|15.55|32.53
+SD|Port Sudan|Red Sea|19.62|37.22
+SS|Juba|Central Equatoria|4.85|31.58
+ET|Addis Ababa|Addis Ababa|9.02|38.75
+ET|Dire Dawa|Dire Dawa|9.59|41.87
+ER|Asmara|Maekel Region|15.34|38.93
+DJ|Djibouti|Djibouti City|11.59|43.15
+SO|Mogadishu|Banaadir|2.04|45.34
+SO|Hargeisa|Woqooyi Galbeed|9.56|44.06
+KE|Nairobi|Nairobi County|-1.28|36.82
+KE|Mombasa|Mombasa County|-4.05|39.66
+KE|Kisumu|Kisumu County|-0.10|34.76
+KE|Nakuru|Nakuru County|-0.31|36.07
+UG|Kampala|Central Region|0.32|32.58
+UG|Entebbe|Central Region|0.06|32.48
+TZ|Dar es Salaam|Dar es Salaam Region|-6.82|39.27
+TZ|Dodoma|Dodoma|-6.17|35.74
+TZ|Zanzibar|Zanzibar Urban/West|-6.16|39.20
+TZ|Arusha|Arusha|-3.37|36.68
+RW|Kigali|Kigali|-1.95|30.06
+BI|Bujumbura|Bujumbura Mairie Province|-3.38|29.36
+CD|Kinshasa|Kinshasa City|-4.33|15.31
+CD|Lubumbashi|Haut-Katanga|-11.66|27.48
+CD|Goma|North Kivu|-1.67|29.23
+CG|Brazzaville|Brazzavile Department|-4.27|15.28
+CG|Pointe-Noire|Pointe-Noire Department|-4.78|11.86
+GA|Libreville|Estuaire|0.39|9.45
+GQ|Malabo|Bioko Norte Province|3.76|8.78
+CM|Douala|Littoral|4.05|9.70
+CM|Yaoundé|Centre|3.87|11.52
+CF|Bangui|Bangui Prefecture|4.36|18.55
+TD|N'Djamena|N’Djaména Region|12.11|15.04
+NE|Niamey|Niamey|13.51|2.11
+NG|Lagos|Lagos|6.45|3.39
+NG|Abuja|FCT|9.06|7.50
+NG|Kano|Kano State|12.00|8.52
+NG|Ibadan|Oyo State|7.38|3.91
+NG|Port Harcourt|Rivers State|4.78|7.01
+BJ|Cotonou|Littoral Department|6.37|2.42
+BJ|Porto-Novo|Ouémé Department|6.50|2.60
+TG|Lomé|Maritime|6.13|1.22
+GH|Accra|Greater Accra Region|5.56|-0.20
+GH|Kumasi|Ashanti Region|6.69|-1.62
+GH|Tamale|Northern Region|9.40|-0.84
+CI|Abidjan|Abidjan Autonomous District|5.35|-4.00
+CI|Yamoussoukro|Lacs District|6.82|-5.28
+BF|Ouagadougou|Centre Region|12.37|-1.53
+ML|Bamako|Bamako|12.61|-7.98
+ML|Timbuktu|Tombouctou|16.77|-3.01
+SN|Dakar|Dakar|14.69|-17.44
+GM|Banjul|City of Banjul|13.45|-16.58
+GM|Serrekunda|City of Banjul|13.44|-16.68
+GW|Bissau|Bissau|11.86|-15.60
+GN|Conakry|Conakry Region|9.54|-13.68
+SL|Freetown|Western Area|8.49|-13.24
+LR|Monrovia|Montserrado County|6.30|-10.80
+MR|Nouakchott||18.09|-15.98
+CV|Praia|Praia Municipality|14.93|-23.51
+CV|Mindelo|São Vicente Municipality|16.89|-24.98
+ST|São Tomé|São Tomé Island|0.34|6.73
+AO|Luanda|Luanda Province|-8.84|13.23
+AO|Huambo|Huambo Province|-12.78|15.74
+ZM|Lusaka|Lusaka Province|-15.41|28.29
+ZM|Livingstone|Southern Province|-17.84|25.85
+ZW|Harare|Harare|-17.83|31.05
+ZW|Bulawayo|Bulawayo|-20.15|28.58
+ZW|Victoria Falls|Matabeleland North|-17.93|25.83
+MW|Lilongwe|Central Region|-13.97|33.79
+MW|Blantyre|Southern Region|-15.78|35.01
+MZ|Maputo|Cidade de Maputo|-25.97|32.58
+MZ|Beira|Sofala|-19.84|34.84
+BW|Gaborone|Gaborone|-24.65|25.91
+BW|Maun|North-West District|-19.98|23.42
+NA|Windhoek|Khomas Region|-22.56|17.08
+NA|Swakopmund|Erongo Region|-22.68|14.53
+ZA|Johannesburg|Gauteng|-26.20|28.04
+ZA|Cape Town|Western Cape|-33.93|18.42
+ZA|Durban|KwaZulu-Natal|-29.86|31.03
+ZA|Pretoria|Gauteng|-25.74|28.19
+ZA|Port Elizabeth|Eastern Cape|-33.96|25.61
+ZA|Bloemfontein|Free State|-29.12|26.21
+ZA|Stellenbosch|Western Cape|-33.93|18.87
+LS|Maseru|Maseru District|-29.32|27.48
+SZ|Mbabane|Hhohho Region|-26.32|31.13
+MG|Antananarivo|Analamanga Region|-18.91|47.54
+MU|Port Louis|Port Louis District|-20.16|57.50
+SC|Victoria|La Rivière Anglaise|-4.62|55.46
+KM|Moroni|Grande Comore|-11.70|43.26
+RE|Saint-Denis|Reunion|-20.88|55.45
+GT|Guatemala City|Guatemala|14.64|-90.51
+GT|Antigua Guatemala|Sacatepéquez|14.56|-90.73
+BZ|Belize City|Belize District|17.50|-88.20
+BZ|Belmopan|Cayo District|17.25|-88.76
+SV|San Salvador|San Salvador Department|13.69|-89.19
+HN|Tegucigalpa|Francisco Morazán Department|14.08|-87.21
+HN|San Pedro Sula|Cortés Department|15.51|-88.03
+NI|Managua|Managua Department|12.13|-86.25
+NI|Granada|Granada Department|11.93|-85.95
+CR|San José|Provincia de San José|9.93|-84.08
+CR|Liberia|Guanacaste Province|10.64|-85.44
+PA|Panama City|Provincia de Panamá|8.99|-79.52
+CU|Havana|Havana|23.13|-82.38
+CU|Santiago de Cuba|Santiago de Cuba Province|20.02|-75.82
+CU|Varadero|Matanzas Province|23.16|-81.24
+JM|Kingston|Kingston|18.00|-76.79
+JM|Montego Bay|Saint James Parish|18.47|-77.92
+HT|Port-au-Prince|Ouest|18.54|-72.34
+DO|Santo Domingo|Nacional|18.47|-69.89
+DO|Santiago de los Caballeros|Santiago Province|19.45|-70.69
+DO|Punta Cana|La Altagracia Province|18.58|-68.40
+PR|San Juan|San Juan|18.47|-66.11
+PR|Ponce|Ponce|18.01|-66.62
+BS|Nassau|New Providence|25.06|-77.34
+BB|Bridgetown|Saint Michael|13.11|-59.62
+TT|Port of Spain|Port of Spain|10.67|-61.52
+TT|San Fernando|San Fernando|10.28|-61.47
+BM|Hamilton||32.34|-64.73
+KY|George Town|George Town|19.29|-81.37
+CW|Willemstad||12.12|-68.89
+AW|Oranjestad||12.52|-70.03
+AG|St John's|Saint John Parish|17.12|-61.84
+DM|Roseau|Saint George Parish|15.30|-61.39
+GD|St. George's|Saint George Parish|12.05|-61.75
+KN|Basseterre|Saint George Basseterre|17.30|-62.72
+LC|Castries|Castries|14.00|-61.01
+VC|Kingstown|Saint George Parish|13.16|-61.23
+CO|Bogotá|Bogota D.C.|4.61|-74.08
+CO|Medellín|Antioquia|6.25|-75.57
+CO|Cali|Valle del Cauca Department|3.43|-76.52
+CO|Barranquilla|Atlántico|10.97|-74.78
+CO|Cartagena|Departamento de Bolívar|10.40|-75.49
+VE|Caracas|Distrito Federal|10.49|-66.88
+VE|Maracaibo|Zulia|10.64|-71.61
+VE|Valencia|Carabobo|10.16|-68.00
+GY|Georgetown|Demerara-Mahaica|6.80|-58.16
+SR|Paramaribo|Paramaribo District|5.87|-55.17
+GF|Cayenne|Guyane|4.94|-52.33
+EC|Quito|Pichincha|-0.23|-78.52
+EC|Guayaquil|Guayas|-2.20|-79.89
+EC|Cuenca|Azuay|-2.90|-79.00
+PE|Lima|Lima Province|-12.04|-77.03
+PE|Cusco|Cuzco Department|-13.53|-71.97
+PE|Arequipa|Arequipa|-16.40|-71.54
+PE|Trujillo|La Libertad|-8.12|-79.03
+BO|La Paz|La Paz Department|-16.50|-68.15
+BO|Santa Cruz de la Sierra|Santa Cruz Department|-17.79|-63.18
+BO|Sucre|Chuquisaca Department|-19.03|-65.26
+BO|Cochabamba|Cochabamba|-17.38|-66.16
+BR|São Paulo|São Paulo|-23.55|-46.64
+BR|Rio de Janeiro|Rio de Janeiro|-22.91|-43.18
+BR|Brasília|Federal District|-15.78|-47.93
+BR|Salvador|Estado de Bahia|-12.98|-38.49
+BR|Fortaleza|Ceará|-3.72|-38.54
+BR|Belo Horizonte|Minas Gerais|-19.92|-43.94
+BR|Manaus|Amazonas|-3.10|-60.02
+BR|Curitiba|Paraná|-25.43|-49.27
+BR|Recife|Pernambuco|-8.05|-34.88
+BR|Porto Alegre|Rio Grande do Sul|-30.03|-51.23
+BR|Florianópolis|Santa Catarina|-27.60|-48.55
+PY|Asunción|Asuncion|-25.29|-57.65
+UY|Montevideo|Montevideo Department|-34.90|-56.19
+UY|Punta del Este|Maldonado|-34.95|-54.93
+AR|Buenos Aires|Buenos Aires F.D.|-34.61|-58.38
+AR|Córdoba|Cordoba|-31.41|-64.19
+AR|Rosario|Santa Fe|-32.95|-60.64
+AR|Mendoza|Mendoza|-32.89|-68.85
+AR|Bariloche|Rio Negro|-41.15|-71.31
+AR|Ushuaia|Tierra del Fuego|-54.81|-68.32
+AR|Salta|Salta|-24.81|-65.42
+CL|Santiago|Santiago Metropolitan|-33.46|-70.65
+CL|Valparaíso|Valparaiso|-33.04|-71.63
+CL|Concepción|Biobio|-36.83|-73.05
+CL|Antofagasta|Antofagasta|-23.65|-70.40
+CL|Punta Arenas|Region of Magallanes|-53.16|-70.91

@@ -12,7 +12,7 @@ Home screen, app library, and the Customize sheet. Some apps, the city and the s
 
 ## Download
 
-Get **Horizon 2.8.4** from the [my-apps releases](https://github.com/chahatdeep/my-apps/releases/tag/horizon-v2.8.4) ([Horizon-2.8.4.apk](https://github.com/chahatdeep/my-apps/releases/download/horizon-v2.8.4/Horizon-2.8.4.apk)). Open it on the phone, allow installs from your browser if Android asks, then press Home and pick Horizon as the default home app. More of my apps: [chahatdeep.github.io/my-apps](https://chahatdeep.github.io/my-apps).
+Get **Horizon 2.8.5** from the [my-apps releases](https://github.com/chahatdeep/my-apps/releases/tag/horizon-v2.8.5) ([Horizon-2.8.5.apk](https://github.com/chahatdeep/my-apps/releases/download/horizon-v2.8.5/Horizon-2.8.5.apk)). Open it on the phone, allow installs from your browser if Android asks, then press Home and pick Horizon as the default home app. More of my apps: [chahatdeep.github.io/my-apps](https://chahatdeep.github.io/my-apps).
 
 ## Build
 
@@ -31,3 +31,5 @@ Requires Android 11 (API 30) or later.
 [MIT](LICENSE)
 
 The interface uses [Inter](https://github.com/rsms/inter) by The Inter Project Authors, under the [SIL Open Font License](android/assets/fonts/OFL.txt).
+
+Weather comes from [Open-Meteo](https://open-meteo.com/). Its place names, and the list in `android/assets/cities.txt`, come from [GeoNames](https://www.geonames.org/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).

@@ -30,8 +30,8 @@ final class GlanceView extends HoldFrame {
     private static final int MARGIN = 16; // Apple's standard widget margin, the same on all four sides
     private final int INK, INK2;
     private final Launcher l;
-    /** This is the clock card, not the weather. */
-    final boolean clock;
+    /** This is the clock card, or the weather in the second city; neither: the weather here. */
+    final boolean clock, city;
     private final TextView date, time, nextLine, place, temp, cond, range;
     /** The other cities, a line each. */
     private final LinearLayout zone;
@@ -44,14 +44,19 @@ final class GlanceView extends HoldFrame {
     private int glyph = -1;
     private String detail = "", town = "";
     private boolean ask;
+    /** It is night there, as the weather service says; the weather here goes by the clock. */
+    private boolean dark;
     private int sizedW, sizedH;
 
     static boolean isClock(Item i) { return i.type == Item.GLANCE && "clock".equals(i.provider); }
 
-    GlanceView(Launcher l, boolean clock) {
+    static boolean isCity(Item i) { return i.type == Item.GLANCE && "city".equals(i.provider); }
+
+    GlanceView(Launcher l, Item item) {
         super(l);
         this.l = l;
-        this.clock = clock;
+        clock = isClock(item);
+        city = isCity(item);
         boolean light = clock && !l.pal.dark; // the sky is always under white type; the clock follows light and dark
         INK = light ? 0xff000000 : 0xffffffff;
         INK2 = light ? 0x99000000 : 0xb8ffffff;
@@ -80,7 +85,7 @@ final class GlanceView extends HoldFrame {
         for (View v : new View[]{time, zone}) v.setOnClickListener(x -> l.startSafely(l.direct(new Intent(AlarmClock.ACTION_SHOW_ALARMS))));
         for (View v : new View[]{date, nextLine}) v.setOnClickListener(x -> l.openOutlookCalendar());
         View side = clock ? null : outer;
-        if (side != null) side.setOnClickListener(x -> l.onWeatherTap());
+        if (side != null) side.setOnClickListener(x -> { if (city) l.onCityTap(); else l.onWeatherTap(); });
         update();
     }
 
@@ -232,7 +237,7 @@ final class GlanceView extends HoldFrame {
     void applyColors() {
         if (clock) return;
         int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        boolean night = hour < 6 || hour >= 19;
+        boolean night = city && this.glyph >= 0 ? dark : hour < 6 || hour >= 19;
         int[] sky;
         int glyph = WeatherIcon.base(this.glyph); // partly cloudy, snow and fog share a sky with their base condition
         // deep enough that small white type stays easy to read on every one of them
@@ -333,27 +338,28 @@ final class GlanceView extends HoldFrame {
         return c.equals("Kolkata") ? "India" : c;
     }
 
-    /** text null: no weather yet; askPermission shows a prompt to turn weather on. */
-    void setWeather(String text, int g, boolean askPermission) {
-        ask = askPermission;
-        temp.setText(ask ? "" : text == null ? "--" : text);
-        glyph = text == null || ask ? -1 : g;
-        temp.setContentDescription(text == null ? null : "Weather " + text);
+    /** w null: no weather yet; askFirst shows a prompt to turn weather on (or to pick the second city). */
+    void setWeather(Wx w, boolean askFirst) {
+        ask = askFirst;
+        temp.setText(ask ? "" : w == null ? "--" : w.text);
+        glyph = w == null || ask ? -1 : w.glyph;
+        dark = w != null && !w.day;
+        detail = w == null ? "" : w.detail.trim();
+        temp.setContentDescription(w == null ? null : "Weather " + w.text);
         showWeather();
         applyColors();
     }
-
-    void setWeatherDetail(String d) { detail = d == null ? "" : d.trim(); showWeather(); }
 
     void setPlace(String p) { town = p == null ? "" : p; showWeather(); }
 
     /** The town, then "Sunny  H:30°  L:13°" on two lines. */
     private void showWeather() {
         android.content.SharedPreferences sp = l.prefs.sp;
-        place.setText(ask ? "Weather" : town.isEmpty() || !sp.getBoolean("wxTown", true) ? "My location" : town);
-        place.setVisibility(ask || sp.getBoolean("wxTown", true) ? VISIBLE : GONE);
+        boolean named = city || sp.getBoolean("wxTown", true); // two cards need their names
+        place.setText(city ? (town.isEmpty() ? "Second city" : town) : ask ? "Weather" : town.isEmpty() || !named ? "My location" : town);
+        place.setVisibility(ask || named ? VISIBLE : GONE);
         int at = detail.indexOf("H:");
-        cond.setText(ask ? "Tap to turn on" : at < 0 ? detail : detail.substring(0, at).trim());
+        cond.setText(ask ? (city ? "Tap to choose" : "Tap to turn on") : at < 0 ? detail : detail.substring(0, at).trim());
         range.setText(ask || at < 0 ? "" : detail.substring(at).replaceAll("\\s+L:", " L:"));
         boolean more = sp.getBoolean("wxHiLo", true);
         cond.setVisibility(ask || more && cond.length() > 0 ? VISIBLE : GONE);

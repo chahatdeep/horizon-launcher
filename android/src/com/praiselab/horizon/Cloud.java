@@ -42,7 +42,7 @@ final class Cloud {
     private static final String AUTHORITY = "https://login.microsoftonline.com/common/oauth2/v2.0/";
     private static final String SCOPES = "offline_access User.Read Tasks.ReadWrite Calendars.Read";
     private static final String GRAPH = "https://graph.microsoft.com/v1.0";
-    private static final String[] FETCH_ALLOW = {"https://news.google.com/", "https://api.open-meteo.com/"};
+    private static final String[] FETCH_ALLOW = {"https://news.google.com/", "https://api.open-meteo.com/", "https://geocoding-api.open-meteo.com/"};
     private static final String KEY_ALIAS = "horizon-ms";
 
     private final Context ctx;
