@@ -258,7 +258,7 @@ public class SettingsActivity extends Activity {
         groups.clear();
         pickTitle = "";
 
-        large = U.text(this, 34, ink, Typeface.create("sans-serif", Typeface.BOLD));
+        large = U.text(this, 34, ink, U.BOLD);
         large.setPadding(U.dp(4), U.dp(4), U.dp(4), U.dp(12));
         col.addView(large);
         if (stack.isEmpty()) col.addView(searchBox());
@@ -275,7 +275,8 @@ public class SettingsActivity extends Activity {
         if (("spatial".equals(prefs.style()) || "glass".equals(prefs.style())) && liquid)
             slider(c, "Glass", "Clear", "Frosted", Math.round(prefs.glass() * 100), v -> prefs.put("glassG", v / 100f));
         note("Your wallpaper, blurred, behind the bottom panel, folders, menus and the app drawer, in the Spatial and Glass styles.");
-        c = group("Size");
+        c = group("Text and size");
+        choice(c, "Font", new String[]{"inter", "system"}, new String[]{"Inter", "The phone's font"}, "font", prefs.font());
         choice(c, "Text size", new String[]{"80", "90", "100", "110", "120"}, new String[]{"Smallest (80%)", "Small (90%)", "Default (100%)", "Large (110%)", "Largest (120%)"}, "textSize", String.valueOf(prefs.textPct()));
         choice(c, "Content size", new String[]{"85", "92", "100", "108"}, new String[]{"Compact (85%)", "Smaller (92%)", "Default (100%)", "Larger (108%)"}, "uiSize", String.valueOf(prefs.uiPct()));
         c = group("Tiles");
@@ -880,7 +881,7 @@ public class SettingsActivity extends Activity {
         else if (pref.equals("iconScale")) prefs.put(pref, Float.parseFloat(k));
         else prefs.put(pref, k);
         if (pref.equals("badgeWho")) BadgeService.refresh();
-        if (pref.equals("textSize") || pref.equals("uiSize")) { recreate(); return; }
+        if (pref.equals("textSize") || pref.equals("uiSize") || pref.equals("font")) { recreate(); return; }
         if (pref.equals("doubleTapAction") && k.equals("lock") && !LockService.ready()) {
             U.toast(this, "Turn on Horizon under Accessibility so it can lock the screen");
             go(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));

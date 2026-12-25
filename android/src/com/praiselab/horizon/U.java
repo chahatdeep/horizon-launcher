@@ -17,13 +17,34 @@ import android.widget.Toast;
 /** Small shared helpers: units, palette (Material You when available), drawing utilities. */
 final class U {
     static float density = 1f;
-    static final Typeface REGULAR = Typeface.create("sans-serif", Typeface.NORMAL);
-    static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
-    static final Typeface LIGHT = Typeface.create("sans-serif-light", Typeface.NORMAL);
+    /** Inter, or the phone's own font if you prefer it (Settings, Appearance). The BIG ones are cut for headings. */
+    static Typeface REGULAR, MEDIUM, LIGHT, BOLD;
+    private static Typeface bigRegular, bigMedium;
+    private static String fonts = "";
 
     private U() { }
 
-    static void init(Context c) { density = c.getResources().getDisplayMetrics().density; }
+    static void init(Context c) {
+        density = c.getResources().getDisplayMetrics().density;
+        String want = new Prefs(c).font();
+        if (want.equals(fonts)) return;
+        boolean own = "inter".equals(want);
+        REGULAR = face(c, own, 14, 400, "sans-serif");
+        MEDIUM = face(c, own, 14, 500, "sans-serif-medium");
+        LIGHT = face(c, own, 32, 300, "sans-serif-light");
+        BOLD = face(c, own, 32, 700, null);
+        bigRegular = own ? face(c, true, 32, 400, "sans-serif") : REGULAR;
+        bigMedium = own ? face(c, true, 32, 500, "sans-serif-medium") : MEDIUM;
+        fonts = want;
+    }
+
+    private static Typeface face(Context c, boolean own, int size, int weight, String phone) {
+        if (own) try {
+            Typeface t = new Typeface.Builder(c.getAssets(), "fonts/inter.ttf").setFontVariationSettings("'wght' " + weight + ", 'opsz' " + size).setWeight(weight).build();
+            if (t != null) return t;
+        } catch (Exception ignored) { }
+        return phone == null ? Typeface.create("sans-serif", Typeface.BOLD) : Typeface.create(phone, Typeface.NORMAL);
+    }
 
     /** A translucent colour laid over an opaque one, as a single opaque colour. */
     static int over(int base, int top) {
@@ -221,7 +242,7 @@ final class U {
         TextView t = new TextView(c);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         t.setTextColor(color);
-        t.setTypeface(tf);
+        t.setTypeface(sp < 20 ? tf : tf == REGULAR ? bigRegular : tf == MEDIUM ? bigMedium : tf);
         t.setIncludeFontPadding(false);
         return t;
     }

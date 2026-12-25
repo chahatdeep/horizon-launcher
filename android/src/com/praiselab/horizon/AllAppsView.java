@@ -330,7 +330,7 @@ final class AllAppsView extends FrameLayout {
         String q = query();
         android.text.SpannableString ss = new android.text.SpannableString(text);
         if (text.toLowerCase(Locale.ROOT).startsWith(q.toLowerCase(Locale.ROOT)))
-            ss.setSpan(new android.text.style.TypefaceSpan(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)), 0, q.length(), 0);
+            ss.setSpan(new android.text.style.TypefaceSpan(U.REGULAR), 0, q.length(), 0);
         t.setText(ss);
         t.setSingleLine(true);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);

@@ -77,6 +77,11 @@ final class Prefs {
         return base.createConfigurationContext(c);
     }
 
+    /** inter (Horizon's own) or system. */
+    String font() { return sp.getString("font", "inter"); }
+    /** Changes when everything has to be laid out again. */
+    int sizeKey() { return textPct() * 1000 + uiPct() + ("inter".equals(font()) ? 0 : 1000000); }
+
     long stamp() { return sp.getLong("stamp", 0); }
 
     Set<String> hidden() { return new HashSet<>(sp.getStringSet("hidden", Collections.emptySet())); }

@@ -147,7 +147,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     @Override
     protected void attachBaseContext(Context base) {
         super.attachBaseContext(Prefs.scaled(base));
-        sizeKey = new Prefs(base).textPct() * 1000 + new Prefs(base).uiPct();
+        sizeKey = new Prefs(base).sizeKey();
         android.content.res.Configuration c = base.getResources().getConfiguration();
         cfgDensity = c.densityDpi;
         cfgNight = c.uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
@@ -501,7 +501,7 @@ public class Launcher extends Activity implements Workspace.Listener {
             cols = prefs.cols(); // the restored layout is already in its own column count: no reflow
             if (outOfGrid()) fixGrid();
         }
-        if (prefs.stamp() != prefStamp && prefs.textPct() * 1000 + prefs.uiPct() != sizeKey) { recreate(); return; }
+        if (prefs.stamp() != prefStamp && prefs.sizeKey() != sizeKey) { recreate(); return; }
         Backup.daily(this);
         if (prefs.stamp() != prefStamp) onPrefsChanged();
         maybeImport();

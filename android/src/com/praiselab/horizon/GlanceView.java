@@ -27,7 +27,6 @@ import java.util.List;
  * at the foot, on the color of the sky. Clock: the day, the time, the next event and the second clock.
  */
 final class GlanceView extends HoldFrame {
-    private static final Typeface THIN = Typeface.create("sans-serif-light", Typeface.NORMAL);
     private static final int MARGIN = 16; // Apple's standard widget margin, the same on all four sides
     private final int INK, INK2;
     private final Launcher l;
@@ -71,7 +70,7 @@ final class GlanceView extends HoldFrame {
         nextLine = label(INK);
         icon = new ImageView(l);
         temp = number();
-        temp.setTypeface(THIN);
+        temp.setTypeface(U.LIGHT);
         temp.setText("--"); // until the first weather arrives
         place = label(INK);
         cond = label(INK);
@@ -219,7 +218,7 @@ final class GlanceView extends HoldFrame {
         Date now = new Date();
         boolean h24 = DateFormat.is24HourFormat(l);
         android.content.SharedPreferences sp = l.prefs.sp;
-        Typeface face = "thin".equals(sp.getString("clockWeight", "bold")) ? THIN : U.MEDIUM;
+        Typeface face = "thin".equals(sp.getString("clockWeight", "bold")) ? U.LIGHT : U.MEDIUM;
         time.setTypeface(face);
         time.setText(DateFormat.format(h24 ? "H:mm" : "h:mm", now));
         time.setContentDescription(DateFormat.getTimeFormat(l).format(now));

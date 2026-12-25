@@ -315,6 +315,10 @@ final class FeedView extends FrameLayout {
                     try { return new WebResourceResponse("text/html", "utf-8", act.getAssets().open("index.html")); }
                     catch (IOException e) { return null; }
                 }
+                if (path.equals("/inter.ttf") && "inter".equals(act.prefs.font())) {
+                    try { return new WebResourceResponse("font/ttf", null, act.getAssets().open("fonts/inter.ttf")); }
+                    catch (IOException e) { return null; }
+                }
                 if (path.equals("/img")) return previews.image(u); // story pictures and site icons, scaled down (WebView thread)
                 return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, new ByteArrayInputStream(new byte[0]));
             }
