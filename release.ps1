@@ -26,6 +26,8 @@ if ($LASTEXITCODE) {
     gh release create $tag "$here\$asset" --repo $repo --title "Horizon $($ver.name)" --notes $notes --latest=false
 } else {
     gh release upload $tag "$here\$asset" --repo $repo --clobber
+    if ($LASTEXITCODE) { throw 'upload failed' }
+    gh release edit $tag --repo $repo --draft=false --latest=false # an upload that failed earlier leaves a draft, which phones cannot download
 }
 if ($LASTEXITCODE) { throw 'release failed' }
 
