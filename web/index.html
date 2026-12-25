@@ -2039,7 +2039,7 @@ document.addEventListener('click', e=>{
 
 /* ---------- sheets ---------- */
 const wrap=$('#sheetwrap'), sheet=$('#sheet');
-function openSheet(html){ sheet.innerHTML = `<div class="grab"></div>${html}`; sheet.style.cssText = wrap.style.cssText = ''; sheet.scrollTop = 0; wrap.hidden=false; still(true); N && N.sheetOpen && N.sheetOpen(true) }
+function openSheet(html){ const at = !wrap.hidden && $('#tlist') && html.includes('id="tlist"') ? sheet.scrollTop : 0; sheet.innerHTML = `<div class="grab"></div>${html}`; sheet.style.cssText = wrap.style.cssText = ''; wrap.hidden=false; sheet.scrollTop = at; still(true); N && N.sheetOpen && N.sheetOpen(true) }
 function closeSheet(){ wrap.hidden=true; still(false); N && N.sheetOpen && N.sheetOpen(false) }
 /** The page under a sheet stays still: a swipe the sheet has no use for used to move it. */
 function still(on){ document.documentElement.classList.toggle('held', on) }
@@ -2186,7 +2186,7 @@ function topicDrag(list){
     const move = m => { const d = Math.max(-from*h, Math.min((rows.length-1-from)*h, m.clientY - y0)); row.style.transform = `translateY(${d}px)`;
       const n = from + Math.round(d/h); if(n === to) return; to = n;
       rows.forEach((r, i) => { if(r !== row) r.style.transform = i > from && i <= to ? `translateY(${-h}px)` : i < from && i >= to ? `translateY(${h}px)` : '' }) };
-    const end = () => { grip.removeEventListener('pointermove', move); grip.onpointerup = grip.onpointercancel = null; row.classList.remove('up');
+    const end = e => { if(e.type === 'pointercancel') to = from; grip.removeEventListener('pointermove', move); grip.onpointerup = grip.onpointercancel = null; row.classList.remove('up');
       if(to !== from){ const t = prefs.topics.splice(from, 1)[0]; prefs.topics.splice(to, 0, t); savePrefs(); renderTopics() } settingsSheet() };
     grip.addEventListener('pointermove', move); grip.onpointerup = grip.onpointercancel = end;
   });
@@ -2209,6 +2209,7 @@ TOPIC_BAR.addEventListener('pointerdown', e => { const b = e.target.closest('[da
 TOPIC_BAR.addEventListener('pointermove', e => { if(holdAt && Math.hypot(e.clientX-holdAt[0], e.clientY-holdAt[1]) > 10) clearTimeout(holdT) });
 ['pointerup','pointercancel'].forEach(k => TOPIC_BAR.addEventListener(k, () => clearTimeout(holdT)));
 TOPIC_BAR.addEventListener('contextmenu', e => e.preventDefault());
+TOPIC_BAR.addEventListener('touchmove', e => { if(held && e.cancelable) e.preventDefault() }, {passive:false}); // its menu is open: the row stays put
 function topicsChanged(){ if(feed){ feed.cand = null; feed.plan = []; feed.end = false; feed.extra.clear() } if(page==='now') loadNews() }
 
 /* ---------- search ---------- */

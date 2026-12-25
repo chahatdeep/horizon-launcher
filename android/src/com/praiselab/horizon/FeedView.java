@@ -63,7 +63,9 @@ final class FeedView extends FrameLayout {
     private VelocityTracker vt;
     private float downX, downY, prevY, pullStartY, offset;
     private int axis; // 0 undecided, 1 vertical, 2 sideways: decided once per touch
-    private boolean pulling, armed, refreshing, sheetOpen, displaced;
+    private boolean pulling, armed, refreshing, displaced;
+    /** A sheet covers the page: Home keeps its hands off, and nothing here pulls or pages. */
+    boolean sheetOpen;
     private int activeId;
     // the page's row of topics scrolls sideways: where it is (page pixels) and which ways it can still go
     private volatile int sideTop, sideBottom;

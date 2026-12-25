@@ -81,6 +81,13 @@ final class Workspace extends ViewGroup {
 
     private boolean inStack;
 
+    /** A sheet or menu opened under this finger (a long press): what the finger still does must not move the pages behind it. */
+    boolean covered() {
+        if (!(getContext() instanceof Launcher)) return false;
+        Launcher l = (Launcher) getContext();
+        return l.sheet != null || (l.feed != null && l.feed.sheetOpen && current == feedPage());
+    }
+
     @Override
     public boolean onInterceptTouchEvent(MotionEvent e) {
         switch (e.getActionMasked()) {
@@ -93,6 +100,7 @@ final class Workspace extends ViewGroup {
                 scrolling = false;
                 break;
             case MotionEvent.ACTION_MOVE:
+                if (!scrolling && covered()) return false;
                 float dx = e.getX() - downX, dy = e.getY() - downY;
                 if (!scrolling && !inStack && feed == null && current == 0 && dx > slop && Math.abs(dx) > Math.abs(dy) * 1.3f
                         && overlay != null && overlay.ready()) {
@@ -142,23 +150,18 @@ final class Workspace extends ViewGroup {
                 downY = e.getY();
                 return true;
             case MotionEvent.ACTION_MOVE:
+                if (!scrolling && covered()) return true;
                 if (!scrolling && Math.abs(e.getX() - downX) > slop && Math.abs(e.getX() - downX) > Math.abs(e.getY() - downY)) {
                     scrolling = true;
                     lastX = e.getX();
                     getParent().requestDisallowInterceptTouchEvent(true);
                 }
-                if (scrolling) {
-                    float d = lastX - e.getX();
-                    int max = (getChildCount() - 1) * w;
-                    float nx = getScrollX() + d;
-                    if (nx < 0 || nx > max) d *= 0.35f; // rubber band at the ends
-                    scrollBy(Math.round(d), 0);
-                    lastX = e.getX();
-                }
+                if (scrolling) follow(e.getX());
                 return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 if (scrolling) {
+                    if (e.getActionMasked() == MotionEvent.ACTION_UP) follow(e.getX()); // where it lifted counts too: after a dropped frame it can be well past the last move
                     vt.computeCurrentVelocity(1000);
                     float v = vt.getXVelocity();
                     flingV = -v; // scroll position moves opposite to the finger
@@ -173,6 +176,14 @@ final class Workspace extends ViewGroup {
                 return true;
         }
         return true;
+    }
+
+    /** The pages move with the finger. */
+    private void follow(float x) {
+        float d = lastX - x, nx = getScrollX() + d;
+        if (nx < 0 || nx > (getChildCount() - 1) * getWidth()) d *= 0.35f; // rubber band at the ends
+        scrollBy(Math.round(d), 0);
+        lastX = x;
     }
 
     private final Spring spring = new Spring(320f, 0.92f, 0.5f); // pixels

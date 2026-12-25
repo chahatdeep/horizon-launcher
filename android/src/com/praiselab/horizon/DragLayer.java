@@ -107,7 +107,7 @@ final class DragLayer extends FrameLayout {
             if (popup != null && !hit(popup, gx, gy)) { closePopup(); gesture = 3; return true; }
             if (l.touchInWidget(gx, gy)) gesture = 4; // scrolling widgets keep vertical swipes
         }
-        if (a == MotionEvent.ACTION_MOVE && gesture == 0 && popup == null && resize == null) {
+        if (a == MotionEvent.ACTION_MOVE && gesture == 0 && !l.workspace.covered() && popup == null && resize == null) {
             float dx = e.getX() - gx, dy = e.getY() - gy;
             if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx) * 1.4f) {
                 if (dy < 0 && l.canSwipeUp(gy)) {
