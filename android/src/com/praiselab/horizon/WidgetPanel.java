@@ -75,6 +75,7 @@ final class WidgetPanel extends ScrollView {
                 .create();
         d.setOnShowListener(x -> { in.requestFocus(); d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE); });
         d.show();
+        l.dialog = d;
     }
 
     private static final String[] SUGGEST = {"com.google.android.apps.tasks", "com.microsoft.todos", "com.spotify.music",

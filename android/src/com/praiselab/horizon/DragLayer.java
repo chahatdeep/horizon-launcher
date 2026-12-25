@@ -47,6 +47,7 @@ final class DragLayer extends FrameLayout {
     private ImageView dragView;
     private int dragW, dragH;
     private float offX, offY, startX, startY, lastX, lastY;
+    private int dragId;
     private Target hover;
     private int gesture; // 0 undecided, 1 drawer drag, 2 swipe-down done, 3 swallowed, 4 left to a widget
     private float gx, gy;
@@ -77,9 +78,12 @@ final class DragLayer extends FrameLayout {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
-        lastX = e.getX();
-        lastY = e.getY();
         int a = e.getActionMasked();
+        // the finger that began a drag keeps it: a palm or a second finger neither moves nor drops the icon
+        if (state == IDLE) dragId = e.getPointerId(a == MotionEvent.ACTION_POINTER_UP && e.getActionIndex() == 0 ? 1 : 0);
+        int p = Math.max(0, e.findPointerIndex(dragId));
+        lastX = e.getX(p);
+        lastY = e.getY(p);
         if (a == MotionEvent.ACTION_DOWN) finger = true;
         boolean r = super.dispatchTouchEvent(e);
         if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) finger = false;
@@ -92,7 +96,7 @@ final class DragLayer extends FrameLayout {
         if (state != IDLE) {
             // a finger that lifts without moving after a long press: this lift is the first event taken over here, and
             // it never reaches onTouchEvent. Missed, the icon stayed picked up and the next touch dragged it.
-            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) onDrag(e);
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL || a == MotionEvent.ACTION_POINTER_UP) onDrag(e);
             return true;
         }
         if (a == MotionEvent.ACTION_DOWN) {
@@ -199,8 +203,11 @@ final class DragLayer extends FrameLayout {
     }
 
     private void onDrag(MotionEvent e) {
-        float x = e.getX(), y = e.getY();
-        switch (e.getActionMasked()) {
+        int p = e.findPointerIndex(dragId), a = e.getActionMasked();
+        if (a == MotionEvent.ACTION_POINTER_UP && p == e.getActionIndex()) { gesture = 3; a = MotionEvent.ACTION_UP; } // let go; the other finger does nothing more
+        p = Math.max(0, p);
+        float x = e.getX(p), y = e.getY(p);
+        switch (a) {
             case MotionEvent.ACTION_MOVE:
                 if (state == PENDING) {
                     if (Math.hypot(x - startX, y - startY) < slop * 1.5f) return;

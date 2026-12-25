@@ -68,6 +68,14 @@ final class TileView extends View {
         this.label = label == null ? "" : label;
         this.pal = pal;
         bg = tileColor;
+        restyle();
+        setTag(item);
+        setContentDescription(this.label);
+    }
+
+    /** Its colors and card, which depend on its size: also after a resize. */
+    void restyle() {
+        if (item == null || pal == null) return;
         fg = pal.colorTiles ? 0xffffffff : pal.tileFg;
         fg2 = pal.colorTiles ? 0xd9ffffff : pal.tileFg2;
         boolean auto = "auto".equals(new Prefs(getContext()).tileOpacity());
@@ -77,8 +85,6 @@ final class TileView extends View {
             fg = U.cardInk(pal, !wallShadow);
             fg2 = U.cardInk2(pal, !wallShadow);
         }
-        setTag(item);
-        setContentDescription(this.label);
         invalidate();
     }
 
@@ -221,7 +227,7 @@ final class TileView extends View {
         c.drawPath(shape, edge);
     }
 
-    private boolean small() { return item == null || (item.spanX == 1 && item.spanY == 1); }
+    boolean small() { return item == null || (item.spanX == 1 && item.spanY == 1); }
     private boolean wide() { return item != null && item.spanX >= 3 && item.spanY <= 2; }
 
     private void drawApp(Canvas c) {
@@ -282,7 +288,7 @@ final class TileView extends View {
         float wx = r.left + pad + big.measureText(calDay) + U.dp(8);
         c.drawText(calWeek, wide() ? wx : r.left + pad, wide() ? dy : dy + U.dp(20), tp);
         pv.setTextSize(sp(13));
-        String ev = calEvent == null || calEvent.isEmpty() ? "No more events today" : calEvent;
+        String ev = calEvent == null || calEvent.isEmpty() ? "Nothing in the next 7 days" : calEvent;
         float top = wide() ? dy + U.dp(10) : dy + U.dp(30);
         int lines = (int) ((r.bottom - pad - top) / pv.getFontSpacing());
         multi(c, ev, pv, r.left + pad, top, r.width() - pad * 2, Math.max(1, Math.min(wide() ? 2 : 3, lines)));

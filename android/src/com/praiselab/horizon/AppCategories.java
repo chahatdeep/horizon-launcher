@@ -4,7 +4,7 @@ import android.content.pm.ApplicationInfo;
 
 import java.util.Locale;
 
-/** Sorts apps into drawer categories: Android's own app category first, then well-known names. */
+/** Sorts apps into drawer categories: games by Android's own category, then well-known names, then Android's category. */
 final class AppCategories {
     static final String[] ORDER = {"Social", "Work", "Money", "Shopping", "Travel", "Media", "Games", "Photos", "News", "Health", "Home", "Tools", "Other"};
 
@@ -23,11 +23,25 @@ final class AppCategories {
             {"Tools", "calculator", "clock", "files", "my files", "settings", "browser", "chrome", "brave", "firefox", "edge", "samsung internet", "contacts", "phone", "dialer", "recorder", "notes", "level", "meter", "scanner", "translate", "apk", "assistant", "bixby", "analytics", "vpn", "airtel", "t-life", "carrier", "store", "galaxy", "play store", "tool"},
     };
 
+    /** Short words that also sit inside others (ring in string, duo in Duolingo): only on their own. */
+    private static final java.util.Set<String> WHOLE = new java.util.HashSet<>(java.util.Arrays.asList("duo", "word", "coin", "ring", "max", "pay", "tv", "edge", "mint", "nest", "hue", "fit", "skin", "calm", "level", "times", "united", "target", "canvas"));
+
+    private static boolean has(String hay, String w) {
+        boolean whole = WHOLE.contains(w);
+        if (!whole && w.length() > 4) return hay.contains(w);
+        for (int i = hay.indexOf(w); i >= 0; i = hay.indexOf(w, i + 1)) {
+            boolean start = i == 0 || !Character.isLetter(hay.charAt(i - 1)), end = i + w.length() == hay.length() || !Character.isLetter(hay.charAt(i + w.length()));
+            if (start && (end || !whole)) return true;
+        }
+        return false;
+    }
+
     static String of(Apps.App a) {
-        String hay = (a.label + " " + a.pkg).toLowerCase(Locale.ROOT);
+        if (a.category == ApplicationInfo.CATEGORY_GAME) return "Games";
+        String hay = (" " + a.label + " " + a.pkg).toLowerCase(Locale.ROOT);
         for (String[] group : WORDS)
             for (int k = 1; k < group.length; k++)
-                if (hay.contains(group[k])) return group[0];
+                if (has(hay, group[k])) return group[0];
         switch (a.category) {
             case ApplicationInfo.CATEGORY_GAME: return "Games";
             case ApplicationInfo.CATEGORY_AUDIO:

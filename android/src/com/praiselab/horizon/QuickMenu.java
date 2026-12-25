@@ -1444,6 +1444,7 @@ final class QuickMenu extends FrameLayout {
             } else held = false;
             if (!allowed()) { if (moved) askWrite("adjust brightness"); return; }
             describe();
+            if (kind == LIGHT && moved) later(); // the Auto button beside it: a brightness of your own ends automatic
             if (pull != 0) back.start(pull, 0f, 0f, this::stretch, null);
         }
 

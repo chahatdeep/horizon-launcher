@@ -56,8 +56,12 @@ final class Media {
             allowed = true;
             pick(msm.getActiveSessions(cn));
         } catch (SecurityException e) {
+            boolean had = allowed || current != null;
             allowed = false;
-            changed();
+            for (Watch w : watched) try { w.m.unregisterCallback(w); } catch (Exception ignored) { }
+            watched.clear();
+            current = null;
+            if (had) changed();
         }
     }
 

@@ -451,6 +451,8 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
     public void onMedia() {
         MediaController m = Media.current;
         MediaMetadata md = m != null ? m.getMetadata() : null;
+        length = md != null ? md.getLong(MediaMetadata.METADATA_KEY_DURATION) : 0;
+        at = m != null ? m.getPlaybackState() : null;
         String t = md != null ? md.getString(MediaMetadata.METADATA_KEY_TITLE) : null;
         if (t == null && md != null && md.getDescription().getTitle() != null) t = md.getDescription().getTitle().toString(); // some apps give only a title for display
         boolean has = t != null;
@@ -534,11 +536,13 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         output.setText("This phone");
     }
 
+    // from the last change the player announced: asking it on every move of the finger brought the cover along each time
+    private PlaybackState at;
+    private long length;
+
     private void progress() {
-        MediaController m = Media.current;
-        PlaybackState s = m != null ? m.getPlaybackState() : null;
-        MediaMetadata md = m != null ? m.getMetadata() : null;
-        long dur = md != null ? md.getLong(MediaMetadata.METADATA_KEY_DURATION) : 0;
+        PlaybackState s = at;
+        long dur = length;
         if (s == null || dur <= 0) { seek.set(0); tL.setText(""); tR.setText(""); return; }
         long pos = s.getPosition();
         if (s.getState() == PlaybackState.STATE_PLAYING)
@@ -663,8 +667,7 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
                 case MotionEvent.ACTION_UP:
                     dragging = false;
                     MediaController m = Media.current;
-                    MediaMetadata md = m != null ? m.getMetadata() : null;
-                    long dur = md != null ? md.getLong(MediaMetadata.METADATA_KEY_DURATION) : 0;
+                    long dur = length;
                     if (m != null && dur > 0) {
                         m.getTransportControls().seekTo((long) (v * dur));
                         performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);

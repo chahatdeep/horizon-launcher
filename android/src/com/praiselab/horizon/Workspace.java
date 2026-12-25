@@ -85,7 +85,7 @@ final class Workspace extends ViewGroup {
     boolean covered() {
         if (!(getContext() instanceof Launcher)) return false;
         Launcher l = (Launcher) getContext();
-        return l.sheet != null || (l.feed != null && l.feed.sheetOpen && current == feedPage());
+        return l.sheet != null || l.root.popup != null || (l.feed != null && l.feed.sheetOpen && current == feedPage());
     }
 
     @Override

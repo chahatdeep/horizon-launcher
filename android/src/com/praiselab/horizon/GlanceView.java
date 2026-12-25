@@ -330,6 +330,8 @@ final class GlanceView extends HoldFrame {
         String sel = CalendarContract.Instances.VISIBLE + "=1 AND " + CalendarContract.Instances.ALL_DAY + "=0 AND "
                 + CalendarContract.Instances.END + ">" + now;
         try (Cursor c = l.getContentResolver().query(b.build(), proj, sel, null, CalendarContract.Instances.BEGIN + " ASC")) {
+            Object[] running = null;
+            boolean settled = false; // the running event has gone on for a quarter of an hour
             while (c != null && c.moveToNext()) {
                 if (c.getInt(4) == CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED) continue;
                 long id = c.getLong(0);
@@ -337,15 +339,22 @@ final class GlanceView extends HoldFrame {
                 if (title.toLowerCase(java.util.Locale.ROOT).startsWith("canceled") || title.toLowerCase(java.util.Locale.ROOT).startsWith("cancelled")) continue;
                 long begin = c.getLong(2);
                 long mins = (begin - now) / 60_000L;
+                if (begin <= now) { // under way: it gives way to a meeting that starts within the hour
+                    running = new Object[]{"Now · " + title, id}; // the one that began last
+                    settled = now - begin > 15 * 60_000L;
+                    continue;
+                }
+                if (running != null && (!settled || mins >= 60)) return running;
                 String clock = DateFormat.getTimeFormat(l).format(new Date(begin));
                 Calendar bc = Calendar.getInstance();
                 bc.setTimeInMillis(begin);
                 long days = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.now(), java.time.Instant.ofEpochMilli(begin).atZone(java.time.ZoneId.systemDefault()).toLocalDate());
-                String when = begin <= now ? "Now" : mins < 60 ? "In " + Math.max(1, mins) + " min"
+                String when = mins < 60 ? "In " + Math.max(1, mins) + " min"
                         : days == 0 ? "Today " + clock : days == 1 ? "Tomorrow " + clock
                         : DateFormat.format("EEE", bc) + " " + clock;
                 return new Object[]{when + " · " + title, id};
             }
+            if (running != null) return running;
         } catch (Exception ignored) { }
         return new Object[]{"", -1L};
     }

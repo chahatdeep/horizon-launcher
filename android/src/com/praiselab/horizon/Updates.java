@@ -101,6 +101,18 @@ final class Updates {
     // ---------- the offer ----------
 
     private void offer(Updater.Info info) {
+        if (updating && offerCard != null) { // on its way already: the same card again, with its progress (a new one had a dead button)
+            View scrim = (View) offerCard.getParent();
+            if (offering() || scrim == null) return;
+            if (scrim.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) scrim.getParent()).removeView(scrim);
+            scrim.setAlpha(1f);
+            offerCard.setAlpha(1f);
+            offerCard.setScaleX(1f);
+            offerCard.setScaleY(1f);
+            offerCard.setTranslationY(0);
+            l.showSheet(scrim);
+            return;
+        }
         U.Pal p = l.pal;
         LinearLayout card = card("Update available", "Horizon " + info.name + " is ready (you have " + Updater.installedName(l) + ")");
         if (info.notes != null && !info.notes.isEmpty()) card.addView(notes(info.notes, p));

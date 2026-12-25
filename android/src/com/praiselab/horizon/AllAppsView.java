@@ -680,9 +680,9 @@ final class AllAppsView extends FrameLayout {
             claudeSet = true;
             ((ImageView) box.getChildAt(box.getChildCount() - 1)).setImageDrawable(l.claudeIcon());
         }
-        String q = query().toLowerCase(Locale.ROOT);
+        String q = query().toLowerCase(Locale.ROOT), pq = Cities.plain(q).trim(), sq = pq.replace(" ", ""); // "you tube" and "cafe" find YouTube and Café
         Set<String> hidden = l.prefs.hidden();
-        List<Apps.App> starts = new ArrayList<>(), contains = new ArrayList<>();
+        List<Apps.App> starts = new ArrayList<>(), words = new ArrayList<>(), contains = new ArrayList<>();
         boolean lib = q.isEmpty() && !list;
         library.setVisibility(lib ? VISIBLE : GONE);
         library.recentStrip.setVisibility(lib ? VISIBLE : GONE);
@@ -693,10 +693,13 @@ final class AllAppsView extends FrameLayout {
         for (Apps.App a : l.apps.all) {
             if (hidden.contains(a.key)) continue;
             if (cat != null && !cat.equals(catOf(a))) continue;
-            String lab = a.label.toLowerCase(Locale.ROOT);
-            if (q.isEmpty() || lab.startsWith(q)) starts.add(a);
-            else if (lab.contains(q) || lab.replace(" ", "").contains(q)) contains.add(a);
+            if (q.isEmpty()) { starts.add(a); continue; }
+            String lab = a.label.toLowerCase(Locale.ROOT), pl = Cities.plain(a.label).trim(), sl = pl.replace(" ", "");
+            if (lab.startsWith(q) || !sq.isEmpty() && sl.startsWith(sq)) starts.add(a);
+            else if (!pq.isEmpty() && (" " + pl).contains(" " + pq)) words.add(a);
+            else if (lab.contains(q) || !sq.isEmpty() && sl.contains(sq)) contains.add(a);
         }
+        starts.addAll(words);
         starts.addAll(contains);
         shown = starts;
         adapter.rebuildSections();

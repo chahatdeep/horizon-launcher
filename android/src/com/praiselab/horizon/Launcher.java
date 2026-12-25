@@ -336,7 +336,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         };
         la.registerCallback(appsCallback, handler);
         Badges.listener = this::refreshBadges;
-        if (Badges.allowed(this)) Media.start(this);
+        Media.start(this); // also learns that notification access was taken away
 
         wallpaperListener = (colors, which) -> {
             if ((which & WallpaperManager.FLAG_SYSTEM) == 0) return;
@@ -512,7 +512,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         refreshWeather(false);
         if (feed != null && workspace.current == workspace.feedPage()) feed.refresh(); // otherwise it refreshes when you swipe to it
         if (feed != null && !feed.warmed()) warmFeedSoon(); // Android took it down while you were away: ready again before you swipe
-        if (Badges.allowed(this)) Media.start(this);
+        Media.start(this); // also learns that notification access was taken away
         if (focus != null) focus.resumed(); else { Focus.check(this); focusChanged(); }
         showNext();
         updateSystemBars();
@@ -546,9 +546,11 @@ public class Launcher extends Activity implements Workspace.Listener {
         setIntent(intent);
         if (Intent.ACTION_MAIN.equals(intent.getAction()) && intent.hasCategory(Intent.CATEGORY_HOME)) {
             if (gfeed != null) gfeed.close();
-            boolean alreadyHome = hasWindowFocus();
+            boolean asked = dialog != null && dialog.isShowing(), alreadyHome = hasWindowFocus() || asked; // a dialog of ours has the focus
+            if (asked) dialog.dismiss();
+            dialog = null;
             if (feed != null) feed.closeSheet(); // a sheet left open on the left page doesn't wait there for you
-            boolean closed = closeAllOverlays(alreadyHome);
+            boolean closed = closeAllOverlays(alreadyHome) || asked;
             if (inlineFolder != null) { closed = true; if (alreadyHome) closeInlineFolder(); else quietCloseInline(); }
             if (!closed && alreadyHome) {
                 if (workspace.current != homeIndex()) workspace.snapTo(homeIndex());
@@ -584,6 +586,9 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (homeScroll.getScrollY() > 0) { homeScroll.smoothScrollTo(0, 0); return; }
         if (!isDefaultHome()) super.onBackPressed();
     }
+
+    /** The question that is open over Home; Home closes it. */
+    android.app.Dialog dialog;
 
     /** Home closes every open layer (a menu over the drawer, the drawer, ...), not only the top one. */
     private boolean closeAllOverlays(boolean animate) {
@@ -660,10 +665,14 @@ public class Launcher extends Activity implements Workspace.Listener {
         boolean picked = prefs.sp.contains("wallSource") ? "user".equals(prefs.sp.getString("wallSource", "")) : prefs.sp.getBoolean("parallaxImage", false);
         int id = -1;
         try { id = WallpaperManager.getInstance(this).getWallpaperId(WallpaperManager.FLAG_SYSTEM); } catch (Exception ignored) { }
+        boolean live = false;
+        try { live = WallpaperManager.getInstance(this).getWallpaperInfo() != null; } catch (Exception ignored) { }
+        if (live && !picked) { off = true; if (f.exists()) f.delete(); } // a live wallpaper shows itself; a still copy would cover it
         boolean had = f.exists();
+        boolean copied = prefs.sp.contains("wallSource");
         if (!off && !picked && (!had || id != prefs.sp.getInt("wallId", -2)) && copyWallpaper(f)) {
             prefs.sp.edit().putString("wallSource", "auto").putInt("wallId", id).apply();
-            if (!had) { prefs.put("parallax", true); onPrefsChanged(); }
+            if (!had && !copied) { prefs.put("parallax", true); onPrefsChanged(); }
             else wallpaper.load(prefs.parallax()); // the phone's wallpaper changed: Home shows the new one
         }
         else if (!f.exists() && !off && prefs.parallax() && !prefs.sp.getBoolean("wallAsked", false)) askForWallpaper();
@@ -864,6 +873,7 @@ public class Launcher extends Activity implements Workspace.Listener {
             root.bar.setPadding(U.dp(12), insetTop + U.dp(10), U.dp(12), U.dp(10));
             allApps.setInsets(insetTop, insetBottom);
             allApps.setIme(ins.getInsets(WindowInsets.Type.ime()).bottom);
+            if (folder != null) folder.setIme(ins.getInsets(WindowInsets.Type.ime()).bottom);
             if (feed != null) { feed.setInsets(insetTop, insetBottom); feed.setIme(ins.getInsets(WindowInsets.Type.ime()).bottom); }
             applyPadding();
             return ins;
@@ -1696,11 +1706,13 @@ public class Launcher extends Activity implements Workspace.Listener {
             t.setLive(badgeFor(i), mode, text);
             if (i.type == Item.APP && CALENDARS.contains(i.pkg)) {
                 if (day == null) {
+                    boolean ask = calendarOff();
                     Date now = new Date();
                     day = String.valueOf(DateFormat.format("d", now));
                     week = String.valueOf(DateFormat.format("EEEE", now));
-                    cal = (String) GlanceView.next(this)[0];
+                    cal = ask ? "Tap to show your events" : null;
                 }
+                if (cal == null && !t.small()) cal = (String) GlanceView.next(this)[0]; // a small tile has no room for it: no need to look it up
                 t.setCalendar(day, week, cal);
             }
         }
@@ -1708,11 +1720,22 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     // ====================================================================== clicks
 
+    private boolean calAsked;
+
+    private boolean calendarOff() { return checkSelfPermission(android.Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED; }
+
     void onItemClick(View v) {
         Item i = (Item) v.getTag();
         if (i == null) return;
         switch (i.type) {
-            case Item.APP: launchApp(apps.get(i.key()), v); break;
+            case Item.APP:
+                if (v instanceof TileView && !((TileView) v).small() && CALENDARS.contains(i.pkg) && calendarOff() && !calAsked) {
+                    calAsked = true; // once; after that the tile opens the calendar either way
+                    requestPermissions(new String[]{android.Manifest.permission.READ_CALENDAR}, REQ_CAL);
+                    break;
+                }
+                launchApp(apps.get(i.key()), v);
+                break;
             case Item.SHORTCUT: startPinnedShortcut(i, v); break;
             case Item.FOLDER: {
                 // medium and large folders open the tapped app straight away, like iOS large folders
@@ -1939,6 +1962,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         home.requestLayout();
         for (WidgetPanel p : panels) { p.grid.expand = true; p.grid.requestLayout(); }
         if (from == DragLayer.FROM_DRAWER) allApps.animateTo(0f);
+        if (from == DragLayer.FROM_HOME && inlineFolder != null) quietCloseInline(); // it would stay behind when its folder moves or goes
         // from a folder: it stays open so the app can be moved around inside it; leaving the card takes it out
         if (from == DragLayer.FROM_FOLDER) {
             folderDrag = folder != null ? folder : inlinePanel;
@@ -2279,9 +2303,10 @@ public class Launcher extends Activity implements Workspace.Listener {
         r.run();
     }
 
-    /** As whenIdle, and not while you have a folder, a menu or a resize outline open: a rebuild would close it. */
+    /** As whenIdle, and not while you swipe, or have a folder, a menu or a resize outline open: a rebuild would end it. */
     private void whenCalm(Runnable r) {
-        if (resumedNow && (folder != null || inlineFolder != null || root.popup != null || root.resize != null)) handler.postDelayed(() -> whenCalm(r), 1000);
+        if (resumedNow && (folder != null || inlineFolder != null || root.popup != null || root.resize != null
+                || workspace.touching() || !workspace.settled())) handler.postDelayed(() -> whenCalm(r), 1000);
         else whenIdle(r);
     }
 
@@ -2497,6 +2522,7 @@ public class Launcher extends Activity implements Workspace.Listener {
             if (v.getParent() instanceof ViewGroup) glide((ViewGroup) v.getParent());
             CellLayout.LP lp = (CellLayout.LP) v.getLayoutParams();
             lp.x = x; lp.y = y; lp.sx = sx; lp.sy = sy;
+            if (v instanceof TileView) ((TileView) v).restyle();
             v.requestLayout();
             v.invalidate();
         }
@@ -2622,7 +2648,10 @@ public class Launcher extends Activity implements Workspace.Listener {
     private void place(Item it, boolean isNew) { place(it, isNew, 0); }
 
     /** Puts an item in the first gap on the given Home page, else on a later page, else on a new page, and shows it. */
-    private void place(Item it, boolean isNew, int page) {
+    private void place(Item it, boolean isNew, int page) { place(it, isNew, page, true); }
+
+    /** show false: it came by itself (an app you installed), so the page you are on stays. */
+    private void place(Item it, boolean isNew, int page, boolean show) {
         it.container = Item.DESKTOP;
         setSpot(it, findSpot(it, page));
         if (isNew) store.add(it);
@@ -2630,8 +2659,8 @@ public class Launcher extends Activity implements Workspace.Listener {
         CellLayout g = homeAt(it.screen);
         glide(g); // the new tile fades in
         addItemView(g, it);
-        workspace.snapTo(homeIndex() + it.screen);
-        if (it.screen == 0) {
+        if (show) workspace.snapTo(homeIndex() + it.screen);
+        if (show && it.screen == 0) {
             final int row = it.y;
             homeScroll.post(() -> homeScroll.smoothScrollTo(0, Math.max(0, home.getPaddingTop() + row * home.cellH - homeScroll.getHeight() / 3)));
         }
@@ -3600,7 +3629,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         for (Item i : store.items) if (pkg.equals(i.pkg) && i.user == serial) return;
         for (Apps.App a : apps.all) {
             if (!a.pkg.equals(pkg) || a.serial != serial) continue;
-            place(Item.app(a), true);
+            place(Item.app(a), true, 0, false);
             return;
         }
     }

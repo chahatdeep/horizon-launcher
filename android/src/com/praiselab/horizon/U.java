@@ -257,7 +257,8 @@ final class U {
 
     static Bitmap snapshot(View v) {
         Bitmap b = Bitmap.createBitmap(Math.max(1, v.getWidth()), Math.max(1, v.getHeight()), Bitmap.Config.ARGB_8888);
-        v.draw(new Canvas(b));
+        try { v.draw(new Canvas(b)); }
+        catch (RuntimeException e) { b.eraseColor(0x66808080); } // a widget that only the graphics chip can draw
         return b;
     }
 

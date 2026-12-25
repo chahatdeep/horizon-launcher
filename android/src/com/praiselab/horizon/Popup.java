@@ -41,7 +41,7 @@ final class Popup extends LinearLayout {
                 CharSequence lab = si.getShortLabel() != null ? si.getShortLabel() : si.getLongLabel();
                 View row = row(l.apps.shortcutIcon(si), null, String.valueOf(lab), p.fg);
                 row.setOnClickListener(v -> { l.root.closePopup(); l.startShortcut(si, anchor); });
-                row.setOnLongClickListener(v -> { l.root.closePopup(); l.pinShortcutToHome(si); return true; });
+                if (!l.prefs.locked()) row.setOnLongClickListener(v -> { l.root.closePopup(); l.pinShortcutToHome(si); return true; });
                 any = true;
             }
             if (!any && !l.apps.canShortcuts()) {

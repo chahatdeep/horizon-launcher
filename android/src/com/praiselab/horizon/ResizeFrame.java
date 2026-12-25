@@ -84,6 +84,8 @@ final class ResizeFrame extends View {
         setSystemGestureExclusionRects(now);
     }
 
+    private int pid;
+
     int handleAt(float x, float y) {
         float[][] k = knobs();
         int best = -1;
@@ -120,7 +122,12 @@ final class ResizeFrame extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
-        switch (e.getActionMasked()) {
+        int a = e.getActionMasked();
+        if (a == MotionEvent.ACTION_DOWN) pid = e.getPointerId(0);
+        int p = e.findPointerIndex(pid); // the finger on the handle; any other one is ignored
+        if (a == MotionEvent.ACTION_POINTER_UP && p == e.getActionIndex()) a = MotionEvent.ACTION_UP;
+        p = Math.max(0, p);
+        switch (a) {
             case MotionEvent.ACTION_DOWN:
                 handle = handleAt(e.getX(), e.getY());
                 if (handle < 0) return false;
@@ -131,7 +138,7 @@ final class ResizeFrame extends View {
             case MotionEvent.ACTION_MOVE:
                 if (handle < 0) return false;
                 if (handle == MINUS) return true;
-                int dx = Math.round((e.getX() - sx) / cl.cellW), dy = Math.round((e.getY() - sy) / cl.cellH);
+                int dx = Math.round((e.getX(p) - sx) / cl.cellW), dy = Math.round((e.getY(p) - sy) / cl.cellH);
                 int nx = ox, ny = oy, nsx = osx, nsy = osy;
                 if (handle == LEFT) { nx = Math.min(ox + osx - minX, Math.max(0, ox + dx)); nsx = osx + (ox - nx); }
                 if (handle == RIGHT) nsx = Math.max(minX, Math.min(cl.cols - ox, osx + dx));
@@ -155,6 +162,7 @@ final class ResizeFrame extends View {
                     item.x = nx; item.y = ny; item.spanX = nsx; item.spanY = nsy;
                     Launcher.glide(cl); // the card grows to its new size instead of jumping
                     followTarget();
+                    if (target instanceof TileView) ((TileView) target).restyle();
                     CellLayout.LP lp = (CellLayout.LP) target.getLayoutParams();
                     lp.x = nx; lp.y = ny; lp.sx = nsx; lp.sy = nsy;
                     target.requestLayout();
@@ -167,7 +175,7 @@ final class ResizeFrame extends View {
             case MotionEvent.ACTION_CANCEL:
                 if (handle == MINUS) {
                     handle = -1;
-                    if (e.getActionMasked() == MotionEvent.ACTION_UP && Math.hypot(e.getX() - sx, e.getY() - sy) < U.dp(24)) {
+                    if (a == MotionEvent.ACTION_UP && Math.hypot(e.getX(p) - sx, e.getY(p) - sy) < U.dp(24)) {
                         performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                         l.removeCard(target, item);
                     }

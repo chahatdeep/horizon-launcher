@@ -114,7 +114,7 @@ final class Cities {
         return a.size() > 40 ? a.subList(0, 40) : a;
     }
 
-    private static String plain(String s) {
+    static String plain(String s) {
         return java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", " ");
     }
 }

@@ -31,6 +31,7 @@ final class Badges {
 
     static void publish(Map<String, Integer> m, Map<String, String> p) {
         main.post(() -> {
+            if (counts.equals(m) && previews.equals(p)) return; // nothing to draw again
             counts.clear();
             counts.putAll(m);
             previews.clear();

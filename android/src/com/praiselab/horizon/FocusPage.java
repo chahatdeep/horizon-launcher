@@ -120,6 +120,7 @@ final class FocusPage extends FrameLayout {
         IntentFilter f = new IntentFilter(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED);
         f.addAction(Intent.ACTION_TIME_TICK);
         f.addAction(Intent.ACTION_TIME_CHANGED);
+        f.addAction(Intent.ACTION_TIMEZONE_CHANGED);
         f.addAction(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED);
         l.registerReceiver(changes, f);
         update(false);

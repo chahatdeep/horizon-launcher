@@ -23,6 +23,9 @@ import java.util.function.Consumer;
 final class Ask {
     private Ask() { }
 
+    /** Over Home: the Home button closes it. */
+    static void known(Activity a, Dialog d) { if (a instanceof Launcher) ((Launcher) a).dialog = d; }
+
     /** A rounded card over the keyboard. Saving nothing clears the line. */
     static void line(Activity a, boolean dark, String title, String hint, String now, Consumer<String> save) {
         int ink = dark ? 0xffffffff : 0xff000000, blue = dark ? 0xff0a84ff : 0xff007aff;
@@ -62,6 +65,7 @@ final class Ask {
         d.getWindow().setLayout(Math.min(a.getResources().getDisplayMetrics().widthPixels - U.dp(40), U.dp(420)), WindowManager.LayoutParams.WRAP_CONTENT);
         d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         d.show();
+        known(a, d);
         e.requestFocus();
     }
 
@@ -88,7 +92,7 @@ final class Ask {
         String[] names = new String[all.size()];
         boolean[] in = new boolean[all.size()];
         for (int i = 0; i < names.length; i++) { names[i] = all.get(i).label; in[i] = on.contains(all.get(i).key); }
-        new AlertDialog.Builder(a, dark ? android.R.style.Theme_DeviceDefault_Dialog_Alert : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+        known(a, new AlertDialog.Builder(a, dark ? android.R.style.Theme_DeviceDefault_Dialog_Alert : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
                 .setTitle(title)
                 .setMultiChoiceItems(names, in, (d, w, yes) -> in[w] = yes)
                 .setPositiveButton("Done", (d, w) -> {
@@ -97,6 +101,6 @@ final class Ask {
                     save.accept(out);
                 })
                 .setNegativeButton("Cancel", null)
-                .show();
+                .show());
     }
 }

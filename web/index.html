@@ -859,6 +859,7 @@ function sampleMs(){
     {id:'ms1',ms:true,url:'',title:'Sample Outlook: office hours',begin:t0+D+13*H,end:t0+D+14*H,allDay:false,loc:'Room 312',color:OUTLOOK_BLUE}];
 }
 const msTicked = new Map(); // when a To Do task was ticked here
+const msAdded = new Map(); // and when one was added (Infinity: still on its way)
 async function syncMs(force){
   if(!ms.on || msSyncing) return;
   if(ms.mock){ if(!MSTASKS.length || force) sampleMs(); renderTasks(); renderAgenda(); return }
@@ -875,6 +876,7 @@ async function syncMs(force){
     }
     tasks.sort((a,b)=>(b.imp-a.imp) || ((a.due||9e15)-(b.due||9e15)));
     MSTASKS = tasks.filter(t => !(msTicked.get(t.id) > began)); // ticked while this was loading: the answer is from before
+    MSTASKS = [...msAdded].filter(([t, at]) => at > began && !(msTicked.get(t.id) > began) && !tasks.some(x => x.id === t.id)).map(([t]) => t).reverse().concat(MSTASKS); // and added
     MSLISTS = lists.map(l=>({id:l.id, name:l.displayName, def:l.wellknownListName==='defaultList'}));
     const s = new Date(todayStart()).toISOString(), e = new Date(todayStart()+8*864e5).toISOString();
     const cv = await graph('GET', `/me/calendarView?startDateTime=${s}&endDateTime=${e}&$top=100&$orderby=start/dateTime&$select=subject,start,end,isAllDay,location,webLink,isCancelled`);
@@ -964,8 +966,9 @@ $('#addTask').addEventListener('submit', async e=>{
   const tmp = {id:'tmp'+Date.now(), listId:list?list.id:'', list:list?list.name:'Tasks', t:v, imp:false, due:0};
   MSTASKS.unshift(tmp); renderTasks();
   if(ms.mock) return;
-  try{ const r = await graph('POST', `/me/todo/lists/${encodeURIComponent(tmp.listId)}/tasks`, {title:v}); tmp.id = r.id; store.set('hz-ms-tasks', MSTASKS) }
-  catch(err){ MSTASKS = MSTASKS.filter(x=>x!==tmp); renderTasks(); toast('Couldn’t add to To Do. Check your connection.') }
+  msAdded.set(tmp, Infinity);
+  try{ const r = await graph('POST', `/me/todo/lists/${encodeURIComponent(tmp.listId)}/tasks`, {title:v}); MSTASKS = MSTASKS.filter(x => x === tmp || x.id !== r.id); tmp.id = r.id; msAdded.set(tmp, Date.now()); store.set('hz-ms-tasks', MSTASKS); renderTasks() }
+  catch(err){ msAdded.delete(tmp); MSTASKS = MSTASKS.filter(x=>x!==tmp); renderTasks(); if(!$('#taskInput').value) $('#taskInput').value = v; toast('Couldn’t add to To Do. Check your connection.') }
 });
 $('#tasks').addEventListener('click', async e=>{
   const ck=e.target.closest('[data-tk]'), del=e.target.closest('[data-del]'), mt=e.target.closest('[data-mt]');
@@ -986,7 +989,7 @@ const TOPIC_PRESETS = [['top','Top stories'],['TECHNOLOGY','Technology'],['SCIEN
 const TOPIC_IDEAS = ['artificial intelligence','space','climate','movies','music','cars','gaming','startups','photography','drones','travel','food'];
 /* what you type: "technology" is Google's own section, not a search for the word */
 const topicOf = v => { const k = v.trim().replace(/\s+/g, ' ').toLowerCase(), p = TOPIC_PRESETS.find(x => x[1].toLowerCase() === k || x[0].toLowerCase() === k); return p ? p[0] : k };
-const topicLabel = t => (TOPIC_PRESETS.find(p=>p[0]===t) || [t, t.replace(/\b\w/g, c=>c.toUpperCase())])[1];
+const topicLabel = t => (TOPIC_PRESETS.find(p=>p[0]===t) || [t, t.replace(/(^|[\s-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase())])[1];
 let topic = '*'; // For you: your topics mixed
 function feedUrl(t){
   const tail = 'hl=en-US&gl=US&ceid=US:en';
@@ -1223,7 +1226,7 @@ function settle(slot, pv){
   i.onload = () => { const a = i.naturalWidth, b = i.naturalHeight;
     if(a >= 200 && b >= 100){ slot.img = i; slot.w = w; slot.form = a >= Math.min(480, w) && a/b >= 1.2 ? 'big' : 'thumb' }
     done() };
-  i.onerror = done;
+  i.onerror = () => { F.pics.delete(pic); slot.lost = true; if(slot.item) slot.item.lost = true; done() }; // offline, or you had left: asked again later
   i.src = imgUrl(pic, w, pv.alt);
 }
 /** The preview came after its card was shown as text. Below the screen the card takes its picture; one you are looking at keeps its shape. */
@@ -1255,7 +1258,7 @@ function cardEl(it, img){
     if(img) img.classList.add('on');
     else { img = new Image(); img.alt = ''; img.decoding = 'async'; img.referrerPolicy = 'no-referrer'; const i = img;
       i.onload = () => i.classList.add('on');
-      i.onerror = () => { it.form = 'text'; if(it.el === el && el.parentNode) el.replaceWith(cardEl(it)) }; // no longer there: a text card, never an empty picture
+      i.onerror = () => { it.form = 'text'; it.lost = true; if(feed) feed.pics.delete(pv.image); if(it.el === el && el.parentNode) el.replaceWith(cardEl(it)) }; // no longer there: a text card, never an empty picture
       i.src = imgUrl(pv.image, picWidth(), pv.alt) }
     box.appendChild(img);
   }
@@ -1263,11 +1266,11 @@ function cardEl(it, img){
   return el;
 }
 function add(F, x){ // x: a prepared slot, or a saved item
-  const it = x.F ? {s:x.s, form:x.form, pv:slim(x.pv)} : x; if(x.F) x.item = it;
+  const it = x.F ? {s:x.s, form:x.form, pv:slim(x.pv), lost:x.lost} : x; if(x.F) x.item = it;
   if(it.form !== 'text' && !(it.pv && httpsUrl(it.pv.image))) it.form = 'text';
   F.items.push(it);
   const el = cardEl(it, x.F && x.w === picWidth() ? x.img : null);
-  if(!x.F && it.form === 'text' && !(it.pv && it.pv.image) && it.s.id && N && N.preview) look4({s:it.s, F, ready:true, at:Date.now(), form:'text', pv:null, img:null, item:it}); // kept without a picture last time: there may be one now
+  if(!x.F && it.form === 'text' && it.s.id && N && N.preview) look4({s:it.s, F, ready:true, at:Date.now(), form:'text', pv:null, img:null, item:it}); // kept without a picture last time: there may be one now
   if(F.sk) el.classList.add('in'); // it takes a skeleton's place on screen
   F.el.appendChild(el);
 }
@@ -1355,7 +1358,7 @@ function openFeed(t){
   else if(sv && Array.isArray(sv.items)){
     F.at = sv.at || 0;
     F.saved = sv.items.filter(x => x && x.s && typeof x.s.title === 'string' && visible(x.s) && !learn.gone[keyOf(x.s)] && !inTops(F, x.s, terms(x.s.title)));
-    F.saved.forEach(x => { F.titles.push(terms(x.s.title)); if(x.pv && x.pv.image) F.pics.set(x.pv.image, 1) });
+    F.saved.forEach(x => { F.titles.push(terms(x.s.title)); if(x.form !== 'text' && x.pv && x.pv.image) F.pics.set(x.pv.image, 1) });
   }
   nxt = null; mount(F); fill(F);
 }
@@ -1373,7 +1376,8 @@ function renew(t, fresh, asked){
   return new Promise(res => { F.res = res; fill(F); if(asked) setTimeout(() => { if(nxt === F) offerNext(F); else res(F) }, 4500) }); // replaced meanwhile (another topic, size or source): done all the same
 }
 function offerNext(F){
-  if(F.quiet && vis){ F.set = true; $('#newPill').hidden = false; return }
+  if(vis && (F.quiet || scrollY > 200 || !wrap.hidden)){ F.set = true; if(F.res){ F.res(F); F.res = null } // you are reading: a button, not a jump to the top
+    $('#newPill').hidden = false; return }
   showNext(F);
 }
 function showNext(F){
@@ -1434,6 +1438,7 @@ function ages(){ feed && feed.items.forEach(({s, el}) => { const x = el.querySel
 /** Another size: the same stories drawn again. */
 function redraw(){
   if(!feed) return; nxt = null; $('#newPill').hidden = true;
+  feed.items = feed.items.filter(x => visible(x.s) && !learn.gone[keyOf(x.s)]); feed.vp = 0; // the ones you turned down don't come back
   feed.el.className = 'news' + (size('stories')==='compact' ? ' compact' : '');
   feed.el.replaceChildren(...feed.items.map(it => cardEl(it))); $('#newsTail')._h = null; fill(feed);
 }
@@ -1452,11 +1457,19 @@ hz.left = () => {
   setTimeout(() => { if(vis) return; if(glOpen){ glOpen = ''; applyLayout() } if(nxt && nxt.set) showNext(nxt) }, 600); // once the swipe has settled
 };
 hz.previewsResume = () => { // previews queued when Horizon left the screen were dropped: ask again
-  WAIT.forEach((w, k) => { w.forEach(x => { x.at = Date.now() }); const s = w[0] && w[0].s; if(s && N) N.preview(k, s.link) }); queueFill();
+  WAIT.forEach((w, k) => { w.forEach(x => { x.at = Date.now() }); const s = w[0] && w[0].s; if(s && N) N.preview(k, s.link) }); regain(); queueFill();
 };
+/** Pictures that didn't load while you were offline or away get another try. */
+function regain(){
+  const F = feed; if(!F || !N) return;
+  F.plan.forEach(x => { if(x.lost && !x.img && x.pv){ x.lost = false; x.ready = false; x.at = Date.now(); settle(x, x.pv) } });
+  F.items.forEach(it => { if(it.lost && it.form === 'text' && it.pv){ it.lost = false; settle({s:it.s, F, ready:true, at:Date.now(), form:'text', pv:null, img:null, item:it}, it.pv) } });
+}
+addEventListener('online', regain);
 
 /* a story's actions */
 function gone(it, text, undo){ // the card gives way to one line, with a way back
+  if(!it.el || it.el.closest('#tops')){ renderTops(true); queueFill(); toast(text, 'Undo', () => { undo(); renderTops(true); saveFeed(feed) }); return } // in Top stories the next one moves up
   const old = it.el, el = document.createElement('article'); el.className = old.className.replace(/ f-\w+| in\b/g, '') + ' gone'; el._it = it; it.el = el;
   el.innerHTML = `<div class="scgone"><span>${esc(text)}</span><button class="act">Undo</button></div>`;
   el.querySelector('button').onclick = e => { e.stopPropagation(); undo(); el.replaceWith(cardEl(it)); saveFeed(feed) };
@@ -1502,7 +1515,7 @@ function storyMenu(it){
     if(n === 'hide'){
       if(!hiddenSrc.includes(s.src)) hiddenSrc.push(s.src); store.set('hz-hidden-src', hiddenSrc);
       const F = feed, off = F.items.filter(x => x !== it && x.s.src === s.src); off.forEach(x => x.el.remove());
-      F.items = F.items.filter(x => !off.includes(x)); F.saved = F.saved.filter(x => visible(x.s)); F.vp = 0; nxt = null; $('#newPill').hidden = true; rerank();
+      F.items = F.items.filter(x => !off.includes(x)); F.saved = F.saved.filter(x => visible(x.s)); F.vp = 0; nxt = null; $('#newPill').hidden = true; rerank(); if(topsOn.slice(0, 4).some(x => x !== it && x.s.src === s.src)) renderTops(true);
       gone(it, `Stories from ${s.src} are hidden.`, () => { hiddenSrc = hiddenSrc.filter(x => x !== s.src); store.set('hz-hidden-src', hiddenSrc); rerank() });
     }
     if(n === 'share') shareStory(it);
@@ -1558,6 +1571,10 @@ function renderTops(force){
   const lead = {s:l[0].s, pv:l[0].pv, form:'big'}, a = cardEl(lead); a.classList.remove('card'); box.appendChild(a);
   l.slice(1, 4).forEach(x => box.appendChild(lrow(x)));
   speakUi();
+  const F = feed; if(!F || !topsFor(F.t)) return; // a headline up here is not also a card you haven't come to yet
+  const twice = x => inTops(F, x.s, terms(x.s.title)), off = F.items.filter(x => !x.v && x.el && twice(x));
+  if(off.length){ off.forEach(x => x.el.remove()); F.items = F.items.filter(x => !off.includes(x)); F.vp = 0 }
+  F.plan = F.plan.filter(x => !twice(x)); F.saved = F.saved.filter(x => !twice(x)); queueFill();
 }
 function speakUi(){
   const b = $('#tops [data-a="listen"]'); if(b) b.innerHTML = speaking >= 0 ? STOPI + 'Stop' : PLAYI + 'Listen';
@@ -1631,11 +1648,11 @@ function library(tab){
     follows.forEach(n => { const r = document.createElement('div'), x = [...COV.values()].flat().find(y => y.s.src === n); r.className = 'lr fo'; r.dataset.src = n; r.innerHTML = `<button class="lr-o"><span class="lr-t">${esc(n)}</span></button>${rm('Unfollow')}`; r.firstElementChild.prepend(avatar(n, x && x.pv)); box.appendChild(r) });
   }
   sheet.onclick = e => {
-    const t = e.target.closest('[data-lib]'), f = e.target.closest('.fo');
+    const t = e.target.closest('[data-lib]'), f = e.target.closest('.fo'), again = () => { const y = sheet.scrollTop; library(tab); sheet.scrollTop = y }; // the list stays where you were
     if(t){ library(t.dataset.lib); return }
     if(e.target.closest('[data-clear]')){ READ = []; store.set('hz-news-read', READ); library('read'); return }
-    if(f){ if(e.target.closest('[data-rm]')){ follow(f.dataset.src, false); library('follow') } else sourceSheet(f.dataset.src); return }
-    onRow(it => { if(tab === 'saved'){ SAVED = SAVED.filter(x => keyOf(x.s) !== keyOf(it.s)); store.set('hz-news-saved', SAVED) } else { READ = READ.filter(x => keyOf(x.s) !== keyOf(it.s)); store.set('hz-news-read', READ) } library(tab) })(e);
+    if(f){ if(e.target.closest('[data-rm]')){ follow(f.dataset.src, false); again() } else sourceSheet(f.dataset.src); return }
+    onRow(it => { if(tab === 'saved'){ SAVED = SAVED.filter(x => keyOf(x.s) !== keyOf(it.s)); store.set('hz-news-saved', SAVED) } else { READ = READ.filter(x => keyOf(x.s) !== keyOf(it.s)); store.set('hz-news-read', READ) } again() })(e);
   };
 }
 document.addEventListener('click', e => { if(e.target.closest('#libBtn')) library('saved') });
@@ -2109,7 +2126,7 @@ function settingsSheet(){
     <form class="addt" id="topicAdd" autocomplete="off"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><input id="topicInput" maxlength="60" placeholder="Add any topic, team or person" aria-label="Add a story topic" enterkeyhint="done"></form>
     <div class="slabel">Suggestions</div><div class="choice ideas">${ideas.map(t=>`<button data-add="${esc(t)}">${esc(topicLabel(t))}</button>`).join('')}</div>${hiddenHtml}
     ${Object.keys(learn.src).length || Object.keys(learn.w).length ? `<div class="slabel">What you like</div><div class="sub" style="padding:0 6px">Stories follow what you open, like and turn down. That is kept only on this phone.</div><button class="opt" data-forget="1">${SV.del}Start over</button>` : ''}
-    ${ms.on || store.get('hz-ms-at', 0) ? `<div class="slabel">Microsoft account${ms.on ? '' : ' · sign-in expired'}</div>${msSection()}` : ''}`);
+    ${ms.on || store.get('hz-ms-at', 0) || (N && N.msGetClientId && N.msGetClientId()) ? `<div class="slabel">Microsoft account${ms.on || !store.get('hz-ms-at', 0) ? '' : ' · sign-in expired'}</div>${msSection()}` : ''}`);
   else openSheet(`<h2>${FEED ? 'Now page' : 'Home screen'}</h2><div class="sub">${FEED ? 'Look and theme are set in Horizon settings.' : 'Changes apply right away.'}</div>
     ${FEED ? '' : `<div class="slabel">Background</div>${ch('env', envs)}
     <div class="slabel">Appearance</div>${ch('theme', [['system','Match phone'],['light','Light'],['dark','Dark']])}
@@ -2210,7 +2227,7 @@ TOPIC_BAR.addEventListener('pointermove', e => { if(holdAt && Math.hypot(e.clien
 ['pointerup','pointercancel'].forEach(k => TOPIC_BAR.addEventListener(k, () => clearTimeout(holdT)));
 TOPIC_BAR.addEventListener('contextmenu', e => e.preventDefault());
 TOPIC_BAR.addEventListener('touchmove', e => { if(held && e.cancelable) e.preventDefault() }, {passive:false}); // its menu is open: the row stays put
-function topicsChanged(){ if(feed){ feed.cand = null; feed.plan = []; feed.end = false; feed.extra.clear() } if(page==='now') loadNews() }
+function topicsChanged(){ if(feed){ feed.cand = null; const now = sources(feed.t); feed.plan = feed.plan.filter(x => now.includes(x.s.t)); feed.end = false; feed.extra.clear() } if(page==='now') loadNews() }
 
 /* ---------- search ---------- */
 const q=$('#q'), res=$('#results'), resIn=$('#resultsIn'); let topAction=null;

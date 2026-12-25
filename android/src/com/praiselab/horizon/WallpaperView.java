@@ -32,12 +32,17 @@ final class WallpaperView extends View {
 
     static File file(Context c) { return new File(c.getFilesDir(), "parallax.jpg"); }
 
+    private long read;
+
     boolean active() { return bmp != null; }
 
     /** Loads the saved image (or clears it). Returns true if one is shown. */
     boolean load(boolean enabled) {
-        bmp = null;
         File f = file(getContext());
+        long stamp = enabled && f.exists() ? f.lastModified() ^ f.length() << 20 ^ getResources().getDisplayMetrics().widthPixels : 0;
+        if (stamp == read && (bmp != null) == (stamp != 0)) return bmp != null; // the same picture: reading it again made Home pause at every rebuild
+        read = stamp;
+        bmp = null;
         if (enabled && f.exists()) {
             try {
                 // never hold more than ~1.3x the screen in memory, whatever size the image was saved at

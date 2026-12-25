@@ -120,27 +120,51 @@ final class Focus {
     static boolean needsAccess(Context c, String id) { return !"off".equals(level(c, id)) && !allowed(c); }
 
     static void start(Context c, String id) {
-        long now = System.currentTimeMillis(), end = 0;
-        String len = length(c, id);
+        begin(c, id);
+        String next = sp(c).getString("next_" + id, "");
+        if (!next.isEmpty()) Next.set(new Prefs(c).sp, next);
+    }
+
+    /** When a mode that began at this moment ends, by the clock where the phone is now (0: it has no end). */
+    private static long end(String len, long from) {
+        long end = 0;
         if ("morning".equals(len)) {
             Calendar k = Calendar.getInstance();
+            k.setTimeInMillis(from);
             if (k.get(Calendar.HOUR_OF_DAY) >= 7) k.add(Calendar.DAY_OF_MONTH, 1);
             k.set(Calendar.HOUR_OF_DAY, 7); k.set(Calendar.MINUTE, 0); k.set(Calendar.SECOND, 0); k.set(Calendar.MILLISECOND, 0);
             end = k.getTimeInMillis();
         } else if ("evening".equals(len)) {
             Calendar k = Calendar.getInstance();
+            k.setTimeInMillis(from);
             boolean late = k.get(Calendar.HOUR_OF_DAY) >= 18; // started after six: it ends with the day
             if (late) k.add(Calendar.DAY_OF_MONTH, 1);
             k.set(Calendar.HOUR_OF_DAY, late ? 0 : 18); k.set(Calendar.MINUTE, 0); k.set(Calendar.SECOND, 0); k.set(Calendar.MILLISECOND, 0);
             end = k.getTimeInMillis();
-        } else if (!"0".equals(len)) end = now + Long.parseLong(len) * 60000L;
-        sp(c).edit().putString("on", id).putLong("since", now).putLong("until", end).remove("wants").apply();
+        } else if (!"0".equals(len)) end = from + Long.parseLong(len) * 60000L;
+        return end;
+    }
+
+    private static void begin(Context c, String id) {
+        long now = System.currentTimeMillis(), end = end(length(c, id), now);
+        sp(c).edit().putString("on", id).putString("zone", java.util.TimeZone.getDefault().getID()).putString("ran", length(c, id)).putLong("began", now).putLong("since", now).putLong("until", end).remove("wants").apply();
         filter(c, level(c, id));
         dim(c, dims(c, id));
         arm(c, end);
         load(c);
-        String next = sp(c).getString("next_" + id, "");
-        if (!next.isEmpty()) Next.set(new Prefs(c).sp, next);
+    }
+
+    /** You flew: "until 7 AM" is 7 AM where you are now. */
+    private static void moved(Context c) {
+        String zone = java.util.TimeZone.getDefault().getID(), was = sp(c).getString("zone", ""), len = sp(c).getString("ran", "");
+        if (was.isEmpty() || was.equals(zone)) return;
+        SharedPreferences.Editor e = sp(c).edit().putString("zone", zone);
+        if ("morning".equals(len) || "evening".equals(len)) {
+            long end = end(len, sp(c).getLong("began", since(c)));
+            e.putLong("until", end);
+            arm(c, end);
+        }
+        e.apply();
     }
 
     private static boolean armed;
@@ -167,7 +191,7 @@ final class Focus {
     /** An option of the mode that is on was changed. */
     static void changed(Context c, String key) {
         String id = on(c);
-        if (key.startsWith("len_")) start(c, id);
+        if (key.startsWith("len_")) begin(c, id); // the "Next" line you may have ticked off stays away
         else if (key.startsWith("level_")) { sp(c).edit().putLong("since", System.currentTimeMillis()).apply(); filter(c, level(c, id)); }
         else if (key.startsWith("dim_")) dim(c, dims(c, id));
         load(c);
@@ -212,6 +236,7 @@ final class Focus {
     static void check(Context c) {
         String id = on(c);
         if (!id.isEmpty()) {
+            moved(c);
             long now = System.currentTimeMillis(), end = until(c);
             if (end > 0 && now >= end) stop(c);
             else if (!"off".equals(level(c, id)) && now - since(c) > 3000 && !silent(c)) stop(c);

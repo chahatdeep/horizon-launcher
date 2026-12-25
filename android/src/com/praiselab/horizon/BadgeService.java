@@ -14,10 +14,16 @@ import java.util.Map;
  */
 public class BadgeService extends NotificationListenerService {
     @Override public void onListenerConnected() { self = this; recount(); Media.start(this); }
-    @Override public void onNotificationPosted(StatusBarNotification sbn, RankingMap rankingMap) { recount(); }
-    @Override public void onNotificationRemoved(StatusBarNotification sbn, RankingMap rankingMap) { recount(); }
-    @Override public void onNotificationRankingUpdate(RankingMap rankingMap) { recount(); }
-    @Override public void onListenerDisconnected() { self = null; Badges.publish(new HashMap<>(), new HashMap<>()); }
+    @Override public void onNotificationPosted(StatusBarNotification sbn, RankingMap rankingMap) { soon(); }
+    @Override public void onNotificationRemoved(StatusBarNotification sbn, RankingMap rankingMap) { soon(); }
+    @Override public void onNotificationRankingUpdate(RankingMap rankingMap) { soon(); }
+    @Override public void onListenerDisconnected() { self = null; main.removeCallbacks(count); Badges.publish(new HashMap<>(), new HashMap<>()); }
+
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable count = this::recount;
+
+    /** A download's notification changes many times a second: counted at most every quarter second. */
+    private void soon() { if (!main.hasCallbacks(count)) main.postDelayed(count, 250); }
 
     private static BadgeService self;
 

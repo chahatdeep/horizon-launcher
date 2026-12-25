@@ -61,20 +61,53 @@ public class AddItemActivity extends Activity {
             try { bound = awm.bindAppWidgetIdIfAllowed(id, info.getProfile(), info.provider, null); } catch (Exception ignored) { }
             Bundle extras = new Bundle();
             extras.putInt(AppWidgetManager.EXTRA_APPWIDGET_ID, id);
-            if (!bound || !req.accept(extras)) {
-                host.deleteAppWidgetId(id);
-                U.toast(this, "Couldn't add that widget");
-                finish();
+            if (!bound) { // Android asks once whether Horizon may show widgets
+                asking = () -> { if (req.isValid() && req.accept(extras)) addWidget(info, id, apps); else refuse(host, id); };
+                refused = () -> refuse(host, id);
+                try {
+                    startActivityForResult(new android.content.Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
+                            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, info.getProfile()), 1);
+                } catch (Exception e) { refuse(host, id); }
                 return;
             }
-            it.type = Item.WIDGET;
-            it.widgetId = id;
-            it.provider = info.provider.flattenToString();
-            it.pkg = info.provider.getPackageName();
-            it.user = apps.serial(info.getProfile());
-            it.spanX = 4;
-            it.spanY = 2;
+            if (!req.accept(extras)) { refuse(host, id); return; }
+            addWidget(info, id, apps);
+            return;
         }
+        add(it);
+    }
+
+    private Runnable asking, refused;
+
+    @Override
+    protected void onActivityResult(int code, int result, android.content.Intent data) {
+        super.onActivityResult(code, result, data);
+        Runnable r = result == RESULT_OK ? asking : refused;
+        asking = refused = null;
+        if (r != null) r.run(); else finish();
+    }
+
+    private void refuse(AppWidgetHost host, int id) {
+        host.deleteAppWidgetId(id);
+        U.toast(this, "Couldn't add that widget");
+        finish();
+    }
+
+    private void addWidget(AppWidgetProviderInfo info, int id, Apps apps) {
+        Item it = new Item();
+        it.type = Item.WIDGET;
+        it.widgetId = id;
+        it.provider = info.provider.flattenToString();
+        it.pkg = info.provider.getPackageName();
+        it.user = apps.serial(info.getProfile());
+        it.spanX = 4;
+        it.spanY = 2;
+        add(it);
+    }
+
+    private void add(Item it) {
         if (Launcher.current != null) {
             Launcher.current.addPinnedItem(it);
         } else {

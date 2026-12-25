@@ -223,6 +223,15 @@ final class FolderPopup extends FrameLayout implements FolderView {
         return true;
     }
 
+    /** The keyboard covers a folder low on the screen: the card moves up until its name can be seen. */
+    void setIme(int bottom) {
+        int over = bottom <= 0 ? 0 : Math.max(0, card.getTop() + title.getBottom() + U.dp(24) - (getHeight() - bottom));
+        if (over == raised) return;
+        raised = over;
+        android.animation.ObjectAnimator.ofInt(this, "scrollY", getScrollY(), over).setDuration(220).start();
+    }
+    private int raised;
+
     void leaveAt(float velocity) { leave(true, velocity); }
 
     @Override public android.graphics.Rect cardRect() { return U.rectIn(card, l.root); }

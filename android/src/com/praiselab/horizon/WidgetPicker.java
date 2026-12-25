@@ -109,7 +109,11 @@ final class WidgetPicker extends FrameLayout {
         find.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
-            @Override public void afterTextChanged(Editable s) { render(s.toString().trim().toLowerCase(Locale.ROOT)); }
+            @Override public void afterTextChanged(Editable s) {
+                main.removeCallbacks(typed);
+                typed = () -> render(s.toString().trim().toLowerCase(Locale.ROOT));
+                main.postDelayed(typed, 120);
+            }
         });
     }
 
@@ -137,7 +141,12 @@ final class WidgetPicker extends FrameLayout {
         for (String k : keys) groups.put(k, tmp.get(k));
     }
 
+    private Runnable typed = () -> { };
+    private int round;
+    private final Map<AppWidgetProviderInfo, Drawable> seen = new java.util.HashMap<>(); // previews already read
+
     private void render(String q) {
+        round++;
         list.removeAllViews();
         U.Pal p = l.pal;
         int shown = 0;
@@ -192,12 +201,16 @@ final class WidgetPicker extends FrameLayout {
         prev.setPadding(U.dp(8), U.dp(8), U.dp(8), U.dp(8));
         t.addView(prev, new LinearLayout.LayoutParams(U.dp(168), U.dp(112)));
         int dpi = l.getResources().getDisplayMetrics().densityDpi;
-        io.execute(() -> {
+        int mine = round;
+        Drawable have = seen.get(w);
+        if (have != null) prev.setImageDrawable(have);
+        else io.execute(() -> {
+            if (mine != round) return; // you typed on: this tile is gone, the ones you look for come first
             Drawable d = null;
             try { d = w.loadPreviewImage(l, dpi); } catch (Exception ignored) { }
             if (d == null) try { d = w.loadIcon(l, dpi); } catch (Exception ignored) { }
             final Drawable fd = d;
-            main.post(() -> { if (fd != null) prev.setImageDrawable(fd); });
+            main.post(() -> { if (fd != null) { seen.put(w, fd); prev.setImageDrawable(fd); } });
         });
         TextView name = U.text(l, 14, p.fg, U.MEDIUM);
         name.setText(w.loadLabel(l.getPackageManager()));
@@ -218,6 +231,7 @@ final class WidgetPicker extends FrameLayout {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        main.removeCallbacks(typed);
         io.shutdownNow();
     }
 }
