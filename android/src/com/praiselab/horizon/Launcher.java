@@ -2927,7 +2927,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         r1.addView(tile(Symbol.STACK, "My widgets", this::showCustomWidgets));
         r1.addView(tile(Symbol.NOTE, "Now Playing", this::addMediaTile));
         r1.addView(tile(Symbol.PHOTO, "Wallpaper", () -> startSafely(Intent.createChooser(new Intent(Intent.ACTION_SET_WALLPAPER), "Set wallpaper"))));
-        r1.addView(tile(Symbol.PALETTE, "Style", () -> startSafely(new Intent(this, SettingsActivity.class).putExtra("section", "Look"))));
+        r1.addView(tile(Symbol.PALETTE, "Style", () -> startSafely(new Intent(this, SettingsActivity.class).putExtra("section", SettingsActivity.APPEARANCE))));
         card.addView(r1);
 
         if (Glass.look) {

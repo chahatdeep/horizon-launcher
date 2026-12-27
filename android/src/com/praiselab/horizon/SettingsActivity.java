@@ -41,7 +41,7 @@ import java.util.Set;
 public class SettingsActivity extends Activity {
     private static final List<String> INT_KEYS = java.util.Arrays.asList("cols", "dim", "drawerCols", "dockCount");
     private static final String MAIN = "main", PICK = "pick:", BY_APP = "Badges by app";
-    static final String SECOND_CITY = PICK + "wx2";
+    static final String SECOND_CITY = PICK + "wx2", APPEARANCE = "Appearance";
 
     private List<Apps.App> appList;
 
@@ -266,7 +266,7 @@ public class SettingsActivity extends Activity {
 
         mainList();
 
-        building = "Appearance";
+        building = APPEARANCE;
         Card c = group("Look");
         choice(c, "Style", U.STYLES, U.STYLE_NAMES, "style", prefs.style());
         choice(c, "Mode", U.MODES, U.MODE_NAMES, "mode", prefs.mode());
@@ -442,11 +442,26 @@ public class SettingsActivity extends Activity {
         action(c, "Reset Home layout", dark ? 0xffff453a : 0xffff3b30, this::confirmReset);
         note("Starts over with the suggested tiles, folders and widgets.");
 
+        if (!stack.isEmpty() && !exists(here())) { // a name no screen has: show the one above it, never an empty page
+            stack.remove(stack.size() - 1);
+            if (!scrolls.isEmpty()) scrolls.remove(scrolls.size() - 1);
+            if (stack.isEmpty()) direct = false;
+            startAt = 0;
+            render();
+            return;
+        }
         String title = stack.isEmpty() ? "Settings" : here().startsWith(PICK) ? pickTitle : here();
         large.setText(title);
         buildBar(title);
         applyFilter();
         scroll.post(() -> { scroll.scrollTo(0, y); barFollows(); });
+    }
+
+    /** Whether the open screen was drawn: a picker names itself, any other screen has a group. */
+    private boolean exists(String name) {
+        if (name.startsWith(PICK)) return !pickTitle.isEmpty();
+        for (Group g : groups) if (g.page.equals(name)) return true;
+        return false;
     }
 
     private void mainList() {
@@ -476,7 +491,7 @@ public class SettingsActivity extends Activity {
 
         c = group(null);
         c.inset = 65;
-        topic(c, "Appearance", Symbol.PALETTE, 0xff0a84ff, name(U.MODES, U.MODE_NAMES, prefs.mode()));
+        topic(c, APPEARANCE, Symbol.PALETTE, 0xff0a84ff, name(U.MODES, U.MODE_NAMES, prefs.mode()));
         topic(c, "App icons", Symbol.APPS, 0xff5e5ce6, prefs.darkIcons() ? name(new String[]{"gold", "silver", "wallpaper"}, new String[]{"Gold", "Silver", "Wallpaper"}, prefs.iconInk()) : null);
         topic(c, "Wallpaper", Symbol.PHOTO, 0xff32ade6, null);
         c = group(null);
