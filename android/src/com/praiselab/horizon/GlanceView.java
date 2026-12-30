@@ -167,6 +167,7 @@ final class GlanceView extends HoldFrame {
         if (clock) { layClock(); return; }
         final int WRAP = LinearLayout.LayoutParams.WRAP_CONTENT, FILL = LinearLayout.LayoutParams.MATCH_PARENT;
         free(icon, temp, place, cond, range, name2, temp2, icon2);
+        outer.removeAllViews();
         boolean square = sizedW < sizedH * 1.35f;
         // the second city: a line across the foot, or a column at the end of a low wide card with room for it
         boolean two = town2 != null && !city, foot = two && (square || sizedH > U.dp(130)), aside = two && !foot && sizedW >= U.dp(330);
