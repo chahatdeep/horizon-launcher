@@ -41,6 +41,7 @@ final class GlanceView extends HoldFrame {
     /** The clock's design (setting "clockCard"), its dial, and the calendar design's head. */
     private static final int DIGITS = 0, CALENDAR = 1, DIAL = 2;
     private final int design;
+    private final ClockLook colors;
     /** The time in digits as well: in place of the calendar's dial, or on the large one. */
     private final boolean digital;
     private final ClockDial dial;
@@ -75,14 +76,14 @@ final class GlanceView extends HoldFrame {
         String look = l.prefs.clockCard();
         design = !clock ? DIGITS : look.startsWith("calendar") ? CALENDAR : look.startsWith("dial") ? DIAL : DIGITS;
         digital = look.endsWith("Digits");
-        boolean light = design != DIGITS && !l.pal.dark; // the sky is always under white type; the dials follow light and dark
+        colors = clock ? new ClockLook(l, l.prefs, l.pal.dark) : null;
+        boolean light = clock && colors.light; // the sky is always under white type
         INK = light ? 0xff000000 : 0xffffffff;
         INK2 = light ? 0x99000000 : 0xb8ffffff;
         Sq.clip(this, U.dp(U.R_CARD));
         sky = new WeatherSky(l);
         sky.onTick = this::tickIcon;
-        if (design != DIGITS) setBackgroundColor(light ? 0xffffffff : 0xff1c1c1e);
-        else if (!clock) addView(sky, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        if (!clock) addView(sky, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         outer = new LinearLayout(l);
         addView(outer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         date = label(INK);
@@ -99,9 +100,9 @@ final class GlanceView extends HoldFrame {
         event.addView(evBar, new LinearLayout.LayoutParams(U.dp(3), LinearLayout.LayoutParams.MATCH_PARENT));
         event.addView(words, beside);
         cities = group(LinearLayout.VERTICAL, Gravity.START);
-        dial = design == DIGITS || design == CALENDAR && digital ? null : new ClockDial(l, !light, design == DIAL);
-        weekday = label(light ? 0xffff3b30 : 0xffff6961);
-        if (design == CALENDAR && digital) date.setTextColor(weekday.getCurrentTextColor());
+        dial = design == DIGITS || design == CALENDAR && digital ? null : new ClockDial(l, colors, design == DIAL);
+        weekday = label(clock ? colors.day(false) : INK);
+        if (design == CALENDAR && digital || clock && colors.accent != 0) date.setTextColor(weekday.getCurrentTextColor());
         dayNumber = number();
         dayNumber.setTypeface(U.LIGHT);
         dayNumber.setLetterSpacing(-0.04f);
@@ -390,37 +391,24 @@ final class GlanceView extends HoldFrame {
             dial.setDigits(design == DIAL && digital ? time.getText().toString() : "");
             dial.setContentDescription(time.getContentDescription() + ", " + DateFormat.format("EEEE, MMM d", now));
         }
-        paintEvent();
-        if (clock && design == DIGITS) setBackground(hourSky());
-        if (clock) layClock(); else showWeather();
+        if (clock) {
+            paintEvent();
+            setBackground(colors.background());
+            layClock();
+        } else showWeather();
         applyColors();
     }
 
     private boolean wide;
 
-    /** The event sits in a block of its calendar's color, as in Apple's Calendar; on the colored sky it is frosted instead. */
+    /** The event sits in a block of its calendar's color, as in Apple's Calendar; on a colored card it is frosted instead. */
     private void paintEvent() {
-        boolean sky = design == DIGITS, dark = l.pal.dark;
+        boolean frosted = colors.frosted, dark = !colors.light;
         int far = dark ? 0xffffff : 0x000000;
         evBar.setBackground(U.round(eventColor, 1.5f));
-        event.setBackground(U.round(sky ? 0x26ffffff : U.alpha(eventColor, dark ? 0.2f : 0.16f), 12));
-        evTitle.setTextColor(sky ? 0xffffffff : U.over(eventColor, U.alpha(far, dark ? 0.72f : 0.6f)));
-        evWhen.setTextColor(sky ? 0xd0ffffff : U.over(eventColor, U.alpha(far, dark ? 0.35f : 0.4f)));
-    }
-
-    /** Hour, then the sky's color at the top, the middle and the foot; deep enough for white type at every hour. */
-    private static final int[][] SKY = {{0, 0xff0f1533, 0xff3a3f78, 0xff7a5a86}, {5, 0xff0f1533, 0xff3a3f78, 0xff7a5a86}, {7, 0xff2a3f86, 0xff6a5c98, 0xffa86a62}, {9, 0xff1a58a8, 0xff2c6cb6, 0xff3f80c0},
-            {16, 0xff1a5199, 0xff2f69ab, 0xff4a7fb4}, {18, 0xff2b3a78, 0xff6d5a94, 0xffa8665f}, {20, 0xff0f1533, 0xff3a3f78, 0xff7a5a86}, {24, 0xff0f1533, 0xff3a3f78, 0xff7a5a86}};
-
-    private static android.graphics.drawable.Drawable hourSky() {
-        Calendar c = Calendar.getInstance();
-        float h = c.get(Calendar.HOUR_OF_DAY) + c.get(Calendar.MINUTE) / 60f;
-        int i = 0;
-        while (i < SKY.length - 2 && h >= SKY[i + 1][0]) i++;
-        float f = (h - SKY[i][0]) / (SKY[i + 1][0] - SKY[i][0]);
-        int[] at = new int[3];
-        for (int k = 0; k < 3; k++) at[k] = U.over(SKY[i][k + 1], U.alpha(SKY[i + 1][k + 1], f));
-        return new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, at);
+        event.setBackground(U.round(frosted ? dark ? 0x26ffffff : 0x17000000 : U.alpha(eventColor, dark ? 0.2f : 0.16f), 12));
+        evTitle.setTextColor(frosted ? INK : U.over(eventColor, U.alpha(far, dark ? 0.72f : 0.6f)));
+        evWhen.setTextColor(frosted ? U.alpha(INK, 0.8f) : U.over(eventColor, U.alpha(far, dark ? 0.35f : 0.4f)));
     }
 
     private static void free(View... all) {
@@ -702,7 +690,7 @@ final class GlanceView extends HoldFrame {
         eventId = (Long) r[1];
         int c = r.length > 2 ? (Integer) r[2] | 0xff000000 : INK2;
         // a dark calendar color would be lost on the dark card
-        eventColor = r.length > 2 && (l.pal.dark || design == DIGITS) && Color.luminance(c) < 0.2f ? lighter(c) : c;
+        eventColor = r.length > 2 && INK == 0xffffffff && Color.luminance(c) < 0.2f ? lighter(c) : c;
         return (String) r[0];
     }
 

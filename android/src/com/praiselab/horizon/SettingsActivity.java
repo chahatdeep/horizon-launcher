@@ -40,7 +40,7 @@ import java.util.Set;
  */
 public class SettingsActivity extends Activity {
     private static final List<String> INT_KEYS = java.util.Arrays.asList("cols", "dim", "drawerCols", "dockCount");
-    private static final String MAIN = "main", PICK = "pick:", BY_APP = "Badges by app";
+    private static final String MAIN = "main", PICK = "pick:", BY_APP = "Badges by app", COLORS = "Clock colors";
     static final String SECOND_CITY = PICK + "wx2", APPEARANCE = "Appearance";
 
     private List<Apps.App> appList;
@@ -352,12 +352,14 @@ public class SettingsActivity extends Activity {
         String design = prefs.clockCard();
         choice(c, "Clock design", new String[]{"digits", "calendar", "calendarDigits", "dial", "dialDigits"},
                 new String[]{"Light digits", "Calendar and dial", "Calendar and digits", "Full dial", "Full dial and digits"}, "clockCard", design);
+        value(c, "Clock colors", prefs.sp.getString("clockBg", "auto").equals("auto") && prefs.sp.getString("clockAccent", "auto").equals("auto") && prefs.sp.getInt("clockClear", 0) == 0 ? "Automatic" : "Custom", () -> open(COLORS));
         if (design.equals("digits") || design.equals("calendarDigits")) choice(c, "Digits", new String[]{"thin", "bold"}, new String[]{"Thin", "Bold"}, "digitWeight", prefs.sp.getString("digitWeight", "thin"));
         if (design.equals("digits")) toggle(c, "Long date", null, "dateLong", prefs.sp.getBoolean("dateLong", false));
         toggle(c, "Weather on the clock", null, "clockWeather", prefs.sp.getBoolean("clockWeather", true));
         toggle(c, "Upcoming meetings", null, "clockEvents", prefs.sp.getBoolean("clockEvents", true));
         toggle(c, "World clocks", "The time in other cities, under yours", "clockZone2", prefs.sp.getBoolean("clockZone2", true));
         if (prefs.sp.getBoolean("clockZone2", true)) cities(c);
+        if (here().equals(COLORS)) clockColors();
 
         building = "Now Playing";
         c = group(null);
@@ -1030,6 +1032,95 @@ public class SettingsActivity extends Activity {
             go(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         }
         render();
+    }
+
+    /** Background, transparency, accent and dial face of the clock card, under a small sample of it. */
+    private void clockColors() {
+        building = COLORS;
+        android.content.SharedPreferences sp = prefs.sp;
+        ClockLook look = new ClockLook(this, prefs, U.dark(this));
+        Card c = group(null);
+        LinearLayout stage = new LinearLayout(this), sample = new LinearLayout(this), words = new LinearLayout(this);
+        stage.setGravity(Gravity.CENTER);
+        stage.setPadding(0, U.dp(18), 0, U.dp(18));
+        // what a see-through card would lie on
+        stage.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, dark ? new int[]{0xff2a2a30, 0xff0d0d10} : new int[]{0xffc9d3e2, 0xff93a3bb}));
+        sample.setGravity(Gravity.CENTER_VERTICAL);
+        sample.setPadding(U.dp(18), U.dp(14), U.dp(16), U.dp(14));
+        sample.setBackground(look.background());
+        Sq.clip(sample, U.dp(U.R_CARD));
+        words.setOrientation(LinearLayout.VERTICAL);
+        java.util.Date now = new java.util.Date();
+        TextView day = U.text(this, 15, look.accent != 0 || !prefs.clockCard().equals("digits") ? look.day(false) : look.ink(), U.MEDIUM), time = U.text(this, 44, look.ink(), U.LIGHT);
+        day.setText(android.text.format.DateFormat.format("EEE, MMM d", now));
+        time.setText(android.text.format.DateFormat.format(android.text.format.DateFormat.is24HourFormat(this) ? "H:mm" : "h:mm", now));
+        words.addView(day);
+        words.addView(time);
+        sample.addView(words, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        sample.addView(new ClockDial(this, look, false), new LinearLayout.LayoutParams(U.dp(72), U.dp(72)));
+        stage.addView(sample, new LinearLayout.LayoutParams(U.dp(260), LinearLayout.LayoutParams.WRAP_CONTENT));
+        c.addView(stage);
+
+        c = group("Background");
+        String paper = sp.getString("clockBg", ClockLook.AUTO);
+        swatches(c, "clockBg", ClockLook.PAPERS, ClockLook.PAPER_NAMES, paper);
+        if (paper.equals(ClockLook.CUSTOM)) {
+            slider(c, "Color", "Red", "Pink", sp.getInt("clockHue", 58), v -> { prefs.put("clockHue", v); render(); });
+            slider(c, "Brightness", "Dark", "Light", sp.getInt("clockTone", 35), v -> { prefs.put("clockTone", v); render(); });
+        }
+        slider(c, "Transparency", "Solid", "Clear", sp.getInt("clockClear", 0), v -> { prefs.put("clockClear", Math.min(v, 90)); render(); });
+        note("Text turns black or white by itself to stay readable.");
+        c = group("Accent");
+        swatches(c, "clockAccent", ClockLook.ACCENTS, ClockLook.ACCENT_NAMES, sp.getString("clockAccent", ClockLook.AUTO));
+        note("Colors the date and the second hand.");
+        c = group("Dial");
+        choice(c, "Clock face", new String[]{"auto", "white", "black"}, new String[]{"Automatic", "White", "Black"}, "clockFace", sp.getString("clockFace", "auto"));
+        c = group(null);
+        action(c, "Reset clock colors", blue, () -> {
+            sp.edit().remove("clockBg").remove("clockHue").remove("clockTone").remove("clockClear").remove("clockAccent").remove("clockFace").putLong("stamp", System.nanoTime()).apply(); // the stamp tells Home
+            render();
+        });
+    }
+
+    /** Round color samples, the chosen one with a ring around it and its name on top. */
+    private void swatches(LinearLayout card, String pref, String[] keys, String[] names, String current) {
+        LinearLayout all = rowBase(card, name(keys, names, current), null);
+        View head = all.getChildAt(0);
+        all.removeAllViews();
+        all.setOrientation(LinearLayout.VERTICAL);
+        all.setGravity(Gravity.START);
+        all.setPadding(U.dp(12), U.dp(14), U.dp(12), U.dp(12));
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hp.setMargins(U.dp(4), 0, 0, U.dp(6));
+        all.addView(head, hp);
+        final int each = 7;
+        LinearLayout line = null;
+        for (int i = 0; i < keys.length; i++) {
+            if (i % each == 0) all.addView(line = new LinearLayout(this));
+            final String k = keys[i];
+            boolean on = k.equals(current);
+            GradientDrawable dot = new GradientDrawable(), ring = new GradientDrawable();
+            dot.setShape(GradientDrawable.OVAL);
+            ring.setShape(GradientDrawable.OVAL);
+            if (k.equals(ClockLook.AUTO)) { dot.setOrientation(GradientDrawable.Orientation.TL_BR); dot.setColors(new int[]{0xff3a3f78, 0xff7a5a86, 0xffa86a62}); }
+            else if (k.equals(ClockLook.CUSTOM) && !on) {
+                dot.setGradientType(GradientDrawable.SWEEP_GRADIENT);
+                dot.setColors(new int[]{0xffff453a, 0xffffd60a, 0xff30d158, 0xff40c8e0, 0xff0a84ff, 0xffbf5af2, 0xffff453a});
+            } else dot.setColor(pref.equals("clockAccent") && k.equals(ClockLook.WALLPAPER) ? getColor(android.R.color.system_accent1_400) : ClockLook.paper(this, prefs.sp, k));
+            dot.setStroke(Math.max(1, U.dp(0.7f)), dark ? 0x40ffffff : 0x26000000);
+            ring.setColor(0);
+            if (on) ring.setStroke(U.dp(2.5f), blue);
+            LayerDrawable both = new LayerDrawable(new Drawable[]{ring, dot});
+            both.setLayerInset(1, U.dp(5), U.dp(5), U.dp(5), U.dp(5));
+            View v = new View(this);
+            v.setBackground(both);
+            android.widget.FrameLayout cell = new android.widget.FrameLayout(this);
+            cell.addView(v, new android.widget.FrameLayout.LayoutParams(U.dp(42), U.dp(42), Gravity.CENTER));
+            cell.setContentDescription(names[i] + (on ? ", selected" : ""));
+            cell.setOnClickListener(x -> { if (!on) choose(pref, k); });
+            line.addView(cell, new LinearLayout.LayoutParams(0, U.dp(48), 1));
+        }
+        for (int i = keys.length; i % each != 0; i++) line.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
     }
 
     private interface Percent { void set(int v); }

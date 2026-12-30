@@ -9,8 +9,10 @@ import java.util.Calendar;
 
 /** An analog clock face like the iPhone's: ticks, rounded hands and an orange second hand that moves only while it can be seen. */
 final class ClockDial extends View {
-    private static final int ORANGE = 0xffff9f0a, RED = 0xffff3b30;
-    private final int face, ink, quiet;
+    private static final int ORANGE = 0xffff9f0a;
+    private final int face, ink, quiet, second, red;
+    /** The card around the dial has black type. */
+    private final boolean light;
     private final boolean figures;
     private String day = "", digits = "", degrees = "";
     private WeatherIcon sky;
@@ -20,9 +22,13 @@ final class ClockDial extends View {
     private final Runnable tick = this::beat;
     private boolean running;
 
-    /** white: a white face, for a dark card; figures: 1 to 12 and the day on it (the large one). */
-    ClockDial(Context c, boolean white, boolean figures) {
+    /** figures: 1 to 12 and the day on it (the large one). */
+    ClockDial(Context c, ClockLook look, boolean figures) {
         super(c);
+        boolean white = look.whiteFace;
+        light = look.light;
+        second = look.accent == 0 ? ORANGE : look.accent;
+        red = look.day(true);
         face = white ? 0xffffffff : 0xff1c1c1e;
         ink = white ? 0xff111111 : 0xffffffff;
         quiet = white ? 0xff96969a : 0xff8e8e93;
@@ -38,7 +44,7 @@ final class ClockDial extends View {
     void setCard(int margin, int glyph, String t) {
         this.margin = margin;
         sky = glyph < 0 ? null : new WeatherIcon(glyph);
-        if (sky != null) sky.onLight = face != 0xffffffff; // a dark face is on a light card
+        if (sky != null) sky.onLight = light;
         degrees = t;
         invalidate();
     }
@@ -98,14 +104,14 @@ final class ClockDial extends View {
                 p.setTextSize(s * 0.1f);
                 c.drawText(digits, x, y + r * mid, p);
             }
-            p.setColor(RED);
+            p.setColor(red);
             p.setTextSize(s * (both ? 0.056f : 0.066f));
             c.drawText(day, x, y + r * (both ? mid + 0.145f : 0.37f), p);
         }
         hand(c, x, y, hr * 30, r * 0.50f, s, r);
         hand(c, x, y, min * 6, r * 0.80f, s, r);
-        ray(c, x, y, sec * 6, -r * 0.18f, r * 0.86f, s * 0.009f, ORANGE);
-        p.setColor(ORANGE);
+        ray(c, x, y, sec * 6, -r * 0.18f, r * 0.86f, s * 0.009f, second);
+        p.setColor(second);
         c.drawCircle(x, y, s * 0.022f, p);
         p.setColor(face);
         c.drawCircle(x, y, s * 0.009f, p);
@@ -121,7 +127,7 @@ final class ClockDial extends View {
         sky.setBounds(Math.round(x - ox - half), Math.round(y - oy - half), Math.round(x - ox + half), Math.round(y - oy + half));
         sky.draw(c);
         p.setTypeface(U.MEDIUM);
-        p.setColor(face == 0xffffffff ? 0xffffffff : 0xff000000);
+        p.setColor(light ? 0xff000000 : 0xffffffff);
         p.setTextSize(Math.min(free * 0.42f, r * 0.17f));
         c.drawText(degrees, x + ox, y - oy - (p.ascent() + p.descent()) / 2f, p);
     }
