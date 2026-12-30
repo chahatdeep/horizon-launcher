@@ -725,7 +725,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     /** Settings that never change how Home is drawn: applied without rebuilding every tile and widget. */
     private static final java.util.Set<String> LIGHT = new java.util.HashSet<>(java.util.Arrays.asList(
             "stamp", "swipeAction", "doubleTapAction", "drawerKeyboard", "autoAdd", "locked", "units", "statusBar",
-            "folderStyle", "drawerCols", "hidden", "parallaxAmt", "zone2", "npOutput", "npExtras", "npArt", "wxAnimated", "digitWeight", "dateLong", "clockEvents", "clockZone2", "wxTown", "wxHiLo", "wallAsked", "contactsAsked", "filesAsked", "smsAsked",
+            "folderStyle", "drawerCols", "hidden", "parallaxAmt", "zone2", "npOutput", "npExtras", "npArt", "wxAnimated", "digitWeight", "clockWeather", "dateLong", "clockEvents", "clockZone2", "wxTown", "wxHiLo", "wallAsked", "contactsAsked", "filesAsked", "smsAsked",
             "reloadStore", "tidy", "previews", "wxPlace", "wxLast", "wx2Last", "glassG", "motion", "tiltLight"));
 
     /** True when only "light" settings changed since the last apply; those are handled without a full rebuild. */
@@ -1150,8 +1150,7 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     private View glanceView(Item i) {
         GlanceView v = new GlanceView(this, i);
-        if (v.clock) return clockCard = v;
-        if (v.city) cityCard = v; else glance = v;
+        if (v.clock) clockCard = v; else if (v.city) cityCard = v; else glance = v;
         handler.post(() -> refreshWeather(false));
         return v;
     }
@@ -3148,17 +3147,17 @@ public class Launcher extends Activity implements Workspace.Listener {
     /** Current conditions from Open-Meteo at your approximate location (and in the second city), refreshed at most every 30 minutes. */
     void refreshWeather(boolean force) {
         refreshCity(force);
-        if (glance == null) return;
+        if (glance == null && clockCard == null) return;
         if (checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            glance.setWeather(null, true);
+            showWeather(null, true);
             return;
         }
         final String units = prefs.units();
         if (wx != null && !units.equals(wx.units)) wx = null; // the other unit's number
         if (wx == null) wx = Wx.saved(prefs.sp.getString("wxLast", ""), units); // just started: the last weather, if it is still about right, until the new one is here
-        glance.setWeather(wx, false);
+        showWeather(wx, false);
         String knownTown = prefs.sp.getString("wxPlace", "");
-        if (!knownTown.isEmpty()) glance.setPlace(knownTown); // remembered across restarts
+        if (glance != null && !knownTown.isEmpty()) glance.setPlace(knownTown); // remembered across restarts
         if (!force && System.currentTimeMillis() - wxAt < 30 * 60_000L) return;
         wxAt = System.currentTimeMillis();
         if (cloud == null) cloud = new Cloud(this);
@@ -3170,22 +3169,28 @@ public class Launcher extends Activity implements Workspace.Listener {
                 try {
                     wx = Wx.read(body, units);
                     prefs.sp.edit().putString("wxLast", wx.save()).apply();
-                    if (glance != null) glance.setWeather(wx, false);
+                    showWeather(wx, false);
                 } catch (Exception e) { weatherFailed(); }
             }));
         }, place -> {
             String town = place == null ? "" : String.valueOf(place).trim();
             if (town.isEmpty()) return; // no name for this spot: keep the town we know
             prefs.sp.edit().putString("wxPlace", town).apply();
-            if (glance != null) runOnUiThread(() -> glance.setPlace(town));
+            runOnUiThread(() -> { if (glance != null) glance.setPlace(town); });
         });
+    }
+
+    /** On the weather card, and small on the clock. */
+    private void showWeather(Wx w, boolean ask) {
+        if (glance != null) glance.setWeather(w, ask);
+        if (clockCard != null) clockCard.setWeather(w, ask);
     }
 
     /** No weather this time (no fix, offline, a bad answer): try again in about a minute, while Home is on screen. */
     private void weatherFailed() {
         if (wx != null && wx.old()) { // last night's weather is not today's
             wx = null;
-            if (glance != null) glance.setWeather(null, false);
+            showWeather(null, false);
         }
         wxAt = System.currentTimeMillis() - 29 * 60_000L;
         retryWeather();

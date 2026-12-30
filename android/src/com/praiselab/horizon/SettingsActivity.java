@@ -350,9 +350,11 @@ public class SettingsActivity extends Activity {
             choice(c, "Show second city", new String[]{"one", "own"}, new String[]{"On the weather card", "On its own card"}, "wx2Card", prefs.cityApart() ? "own" : "one");
         c = group("Clock");
         String design = prefs.clockCard();
-        choice(c, "Clock design", new String[]{"digits", "calendar", "dial"}, new String[]{"Light digits", "Calendar and dial", "Full dial"}, "clockCard", design);
-        if (design.equals("digits")) choice(c, "Digits", new String[]{"thin", "bold"}, new String[]{"Thin", "Bold"}, "digitWeight", prefs.sp.getString("digitWeight", "thin"));
+        choice(c, "Clock design", new String[]{"digits", "calendar", "calendarDigits", "dial", "dialDigits"},
+                new String[]{"Light digits", "Calendar and dial", "Calendar and digits", "Full dial", "Full dial and digits"}, "clockCard", design);
+        if (design.equals("digits") || design.equals("calendarDigits")) choice(c, "Digits", new String[]{"thin", "bold"}, new String[]{"Thin", "Bold"}, "digitWeight", prefs.sp.getString("digitWeight", "thin"));
         if (design.equals("digits")) toggle(c, "Long date", null, "dateLong", prefs.sp.getBoolean("dateLong", false));
+        toggle(c, "Weather on the clock", null, "clockWeather", prefs.sp.getBoolean("clockWeather", true));
         toggle(c, "Upcoming meetings", null, "clockEvents", prefs.sp.getBoolean("clockEvents", true));
         toggle(c, "World clocks", "The time in other cities, under yours", "clockZone2", prefs.sp.getBoolean("clockZone2", true));
         if (prefs.sp.getBoolean("clockZone2", true)) cities(c);
