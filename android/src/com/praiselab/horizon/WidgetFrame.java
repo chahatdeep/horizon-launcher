@@ -171,6 +171,8 @@ final class WidgetFrame extends HoldFrame {
         }
     }
 
+    private static final String COLUMNS = "semAppWidgetColumnSpan", ROWS = "semAppWidgetRowSpan";
+
     private void updateSize() {
         float d = U.density; // Horizon's dp: widgets draw with Horizon's content size, so report sizes in the same units
         int wd = Math.round((getWidth() - getPaddingLeft() - getPaddingRight()) / d);
@@ -188,7 +190,20 @@ final class WidgetFrame extends HoldFrame {
             } else {
                 hv.updateAppWidgetSize(o, wd, hd, wd, hd);
             }
+            // Samsung's widgets choose their layout by grid cells, as its own Home counts them, and draw the smallest without.
+            // Sent apart: Android passes the options above on only when the size itself has changed.
+            AppWidgetManager m = AppWidgetManager.getInstance(getContext());
+            Bundle had = m.getAppWidgetOptions(hv.getAppWidgetId()), n = new Bundle();
+            n.putInt(COLUMNS, cells(getWidth()));
+            n.putInt(ROWS, cells(getHeight()));
+            if (had.getInt(COLUMNS) != n.getInt(COLUMNS) || had.getInt(ROWS) != n.getInt(ROWS)) m.updateAppWidgetOptions(hv.getAppWidgetId(), n);
         } catch (Exception ignored) { }
+    }
+
+    /** How many cells of a usual four-column Home a side covers: half the screen is 2, all of it 4. */
+    private int cells(int px) {
+        android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+        return Math.max(1, Math.round(px / (Math.min(m.widthPixels, m.heightPixels) * 0.225f)));
     }
 
     /** Widgets with their own scrolling lists keep vertical swipes instead of opening the app drawer. */
