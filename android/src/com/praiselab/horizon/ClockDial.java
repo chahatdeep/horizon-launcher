@@ -1,0 +1,102 @@
+package com.praiselab.horizon;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.view.View;
+
+import java.util.Calendar;
+
+/** An analog clock face like the iPhone's: ticks, rounded hands and an orange second hand that moves only while it can be seen. */
+final class ClockDial extends View {
+    private static final int ORANGE = 0xffff9f0a, RED = 0xffff3b30;
+    private final int face, ink, quiet;
+    private final boolean figures;
+    private String day = "";
+    private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.Rect seen = new android.graphics.Rect();
+    private final Runnable tick = this::beat;
+    private boolean running;
+
+    /** white: a white face, for a dark card; figures: 1 to 12 and the day on it (the large one). */
+    ClockDial(Context c, boolean white, boolean figures) {
+        super(c);
+        face = white ? 0xffffffff : 0xff1c1c1e;
+        ink = white ? 0xff111111 : 0xffffffff;
+        quiet = white ? 0xff96969a : 0xff8e8e93;
+        this.figures = figures;
+        p.setTextAlign(Paint.Align.CENTER);
+        p.setStrokeCap(Paint.Cap.ROUND);
+    }
+
+    void setDay(String s) { if (!s.equals(day)) day = s; invalidate(); }
+
+    private void beat() {
+        if (!running) return;
+        if (getGlobalVisibleRect(seen)) invalidate(); // on another page nothing needs drawing
+        postDelayed(tick, 1000 - System.currentTimeMillis() % 1000);
+    }
+
+    @Override
+    public void onVisibilityAggregated(boolean visible) {
+        super.onVisibilityAggregated(visible);
+        removeCallbacks(tick);
+        running = visible;
+        if (visible) beat();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        running = false;
+        removeCallbacks(tick);
+    }
+
+    @Override
+    protected void onDraw(Canvas c) {
+        float s = Math.min(getWidth(), getHeight()), r = s / 2f, x = getWidth() / 2f, y = getHeight() / 2f;
+        if (s <= 0) return;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(face);
+        c.drawCircle(x, y, r, p);
+        for (int i = 0; i < 60; i++) {
+            boolean hour = i % 5 == 0;
+            ray(c, x, y, i * 6, r * 0.94f, r * (hour ? 0.86f : 0.90f), s * (hour ? 0.012f : 0.007f), hour ? ink : quiet);
+        }
+        if (figures) {
+            p.setTypeface(U.MEDIUM);
+            p.setColor(ink);
+            p.setTextSize(s * 0.105f);
+            float drop = -(p.ascent() + p.descent()) / 2f;
+            for (int i = 1; i <= 12; i++) {
+                double a = Math.toRadians(i * 30);
+                c.drawText(String.valueOf(i), x + r * 0.69f * (float) Math.sin(a), y - r * 0.69f * (float) Math.cos(a) + drop, p);
+            }
+            p.setColor(RED);
+            p.setTextSize(s * 0.066f);
+            c.drawText(day, x, y + r * 0.37f, p);
+        }
+        Calendar now = Calendar.getInstance();
+        float sec = now.get(Calendar.SECOND), min = now.get(Calendar.MINUTE) + sec / 60f, hr = now.get(Calendar.HOUR) + min / 60f;
+        hand(c, x, y, hr * 30, r * 0.50f, s, r);
+        hand(c, x, y, min * 6, r * 0.80f, s, r);
+        ray(c, x, y, sec * 6, -r * 0.18f, r * 0.86f, s * 0.009f, ORANGE);
+        p.setColor(ORANGE);
+        c.drawCircle(x, y, s * 0.022f, p);
+        p.setColor(face);
+        c.drawCircle(x, y, s * 0.009f, p);
+    }
+
+    private void hand(Canvas c, float x, float y, float deg, float to, float s, float r) {
+        ray(c, x, y, deg, 0, r * 0.18f, s * 0.014f, ink);
+        ray(c, x, y, deg, r * 0.18f, to, s * 0.036f, ink);
+    }
+
+    private void ray(Canvas c, float x, float y, float deg, float from, float to, float w, int color) {
+        double a = Math.toRadians(deg);
+        float sin = (float) Math.sin(a), cos = (float) Math.cos(a);
+        p.setStrokeWidth(w);
+        p.setColor(color);
+        c.drawLine(x + from * sin, y - from * cos, x + to * sin, y - to * cos, p);
+    }
+}

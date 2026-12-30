@@ -24,7 +24,8 @@ import java.util.List;
 
 /**
  * Two cards of one family. Weather: the town, a large thin temperature, and the conditions with the day's high and low
- * at the foot, on the color of the sky. Clock: the day, the time, the next event and the second clock.
+ * at the foot, on the color of the sky. Clock, in one of three designs: light digits on the color of the hour, a
+ * calendar with a small dial, or one large dial; the first two carry the next event and the other cities.
  */
 final class GlanceView extends HoldFrame {
     private static final int MARGIN = 16; // Apple's standard widget margin, the same on all four sides
@@ -32,10 +33,16 @@ final class GlanceView extends HoldFrame {
     private final Launcher l;
     /** This is the clock card, or the weather in the second city; neither: the weather here. */
     final boolean clock, city;
-    private final TextView date, time, nextLine, place, temp, cond, range;
-    /** The other cities, a line each. */
-    private final LinearLayout zone;
-    private final TextView[] zones = new TextView[Cities.MAX];
+    private final TextView date, time, place, temp, cond, range;
+    /** On the clock: the next event, its title and time beside its calendar's color, and the other cities as rows. */
+    private final LinearLayout event, cities;
+    private final TextView evTitle, evWhen;
+    private final View evBar;
+    /** The clock's design (setting "clockCard"), its dial, and the calendar design's head. */
+    private static final int DIGITS = 0, CALENDAR = 1, DIAL = 2;
+    private final int design;
+    private final ClockDial dial;
+    private final TextView weekday, dayNumber;
     private final ImageView icon;
     /** The second city, small on this card: its name (null: none), figures and symbol, and what a tap opens. */
     private String town2;
@@ -63,22 +70,37 @@ final class GlanceView extends HoldFrame {
         this.l = l;
         clock = isClock(item);
         city = isCity(item);
-        boolean light = clock && !l.pal.dark; // the sky is always under white type; the clock follows light and dark
+        String look = l.prefs.clockCard();
+        design = !clock ? DIGITS : look.equals("calendar") ? CALENDAR : look.equals("dial") ? DIAL : DIGITS;
+        boolean light = design != DIGITS && !l.pal.dark; // the sky is always under white type; the dials follow light and dark
         INK = light ? 0xff000000 : 0xffffffff;
         INK2 = light ? 0x99000000 : 0xb8ffffff;
         Sq.clip(this, U.dp(U.R_CARD));
         sky = new WeatherSky(l);
         sky.onTick = this::tickIcon;
-        if (clock) setBackground(light ? U.round(0xffffffff, U.R_CARD) : NowPlayingCard.plain());
-        else addView(sky, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        if (design != DIGITS) setBackgroundColor(light ? 0xffffffff : 0xff1c1c1e);
+        else if (!clock) addView(sky, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         outer = new LinearLayout(l);
         addView(outer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         date = label(INK);
         time = number();
-        zone = new LinearLayout(l);
-        zone.setOrientation(LinearLayout.VERTICAL);
-        for (int i = 0; i < zones.length; i++) zone.addView(zones[i] = label(INK2), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        nextLine = label(INK);
+        evTitle = label(INK);
+        evWhen = label(INK2);
+        evBar = new View(l);
+        event = group(LinearLayout.HORIZONTAL, Gravity.CENTER_VERTICAL);
+        LinearLayout words = group(LinearLayout.VERTICAL, Gravity.START);
+        words.addView(evTitle, lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 0, 0));
+        words.addView(evWhen, lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 0, U.dp(1)));
+        LinearLayout.LayoutParams beside = lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1, 0);
+        beside.setMarginStart(U.dp(7));
+        event.addView(evBar, new LinearLayout.LayoutParams(U.dp(3), LinearLayout.LayoutParams.MATCH_PARENT));
+        event.addView(words, beside);
+        cities = group(LinearLayout.VERTICAL, Gravity.START);
+        dial = design == DIGITS ? null : new ClockDial(l, !light, design == DIAL);
+        weekday = label(light ? 0xffff3b30 : 0xffff6961);
+        dayNumber = number();
+        dayNumber.setTypeface(U.LIGHT);
+        dayNumber.setLetterSpacing(-0.04f);
         icon = new ImageView(l);
         temp = number();
         temp.setTypeface(U.LIGHT);
@@ -91,8 +113,9 @@ final class GlanceView extends HoldFrame {
         icon2 = new ImageView(l);
 
         // the clock opens Alarms, the date and the event the calendar, the weather the weather app
-        for (View v : new View[]{time, zone}) v.setOnClickListener(x -> l.startSafely(l.direct(new Intent(AlarmClock.ACTION_SHOW_ALARMS))));
-        for (View v : new View[]{date, nextLine}) v.setOnClickListener(x -> l.openOutlookCalendar());
+        for (View v : new View[]{time, cities}) v.setOnClickListener(x -> l.startSafely(l.direct(new Intent(AlarmClock.ACTION_SHOW_ALARMS))));
+        if (dial != null) dial.setOnClickListener(x -> l.startSafely(l.direct(new Intent(AlarmClock.ACTION_SHOW_ALARMS))));
+        for (View v : new View[]{date, event, weekday, dayNumber}) v.setOnClickListener(x -> l.openOutlookCalendar());
         View side = clock ? null : outer;
         if (side != null) side.setOnClickListener(x -> { if (city) l.onCityTap(); else l.onWeatherTap(); });
         update();
@@ -141,30 +164,25 @@ final class GlanceView extends HoldFrame {
 
     /** Puts the pieces where this shape of card wants them; type follows the card's size. */
     private void arrange() {
+        if (clock) { layClock(); return; }
         final int WRAP = LinearLayout.LayoutParams.WRAP_CONTENT, FILL = LinearLayout.LayoutParams.MATCH_PARENT;
-        for (View v : new View[]{date, time, zone, nextLine, icon, temp, place, cond, range, name2, temp2, icon2})
-            if (v.getParent() != null) ((android.view.ViewGroup) v.getParent()).removeView(v);
-        outer.removeAllViews();
+        free(icon, temp, place, cond, range, name2, temp2, icon2);
         boolean square = sizedW < sizedH * 1.35f;
         // the second city: a line across the foot, or a column at the end of a low wide card with room for it
-        boolean two = town2 != null && !clock && !city, foot = two && (square || sizedH > U.dp(130)), aside = two && !foot && sizedW >= U.dp(330);
+        boolean two = town2 != null && !city, foot = two && (square || sizedH > U.dp(130)), aside = two && !foot && sizedW >= U.dp(330);
         int footH = foot ? U.dp(square ? 40 : 44) : 0, high = sizedH - (square ? 0 : footH);
         float k = square ? U.clamp(Math.min(sizedH / (float) U.dp(186), sizedW / (float) U.dp(172)), 0.7f, 1.7f)
                 : U.clamp(high / (float) U.dp(88), 0.8f, 1.7f), text = Math.min(k, 1.25f);
         reserve = 0;
         px(name2, U.dp(13) * text);
         px(temp2, U.dp(foot ? 16 : 19) * text);
-        for (TextView t : new TextView[]{nextLine, cond, range, zones[0], zones[1], zones[2]}) px(t, U.dp(13) * text);
-        zone.setGravity(square ? Gravity.START : Gravity.END);
-        for (TextView t : new TextView[]{place, date}) px(t, U.dp(square ? 16 : 15) * text);
-        px(time, timePx = U.dp(square ? 48 : 38) * k);
-        zonePx = U.dp(13) * text;
+        for (TextView t : new TextView[]{cond, range}) px(t, U.dp(13) * text);
+        px(place, U.dp(square ? 16 : 15) * text);
         px(temp, tempPx = U.dp(square ? 54 : 42) * k);
         condPx = U.dp(13) * text;
         int s = Math.round(U.dp(square ? 23 : 21) * k), line = Math.round(U.dp(2.5f) * k), side = Math.round(U.dp(MARGIN) * Math.min(k, 1.2f));
         temp.setPadding(0, 0, 0, 0);
         temp.setTranslationX(-U.dp(2) * k); // large figures carry space at their left: bring them to the edge of the words
-        time.setTranslationX(-U.dp(2) * k);
         icon.setTranslationX(square && !foot ? -U.dp(2) : 0);
         outer.setPadding(side, square ? side : 0, side, square ? side : 0);
         outer.setBaselineAligned(false);
@@ -192,13 +210,13 @@ final class GlanceView extends HoldFrame {
                 top.addView(place, lp(0, WRAP, 1, 0));
                 top.addView(icon, lp(s, s, 0, 0));
                 outer.addView(top, lp(FILL, WRAP, 0, 0));
-            } else outer.addView(clock ? date : place, lp(FILL, WRAP, 0, 0));
-            outer.addView(clock ? time : temp, lp(WRAP, WRAP, 0, clock ? line : 0));
+            } else outer.addView(place, lp(FILL, WRAP, 0, 0));
+            outer.addView(temp, lp(WRAP, WRAP, 0, 0));
             outer.addView(new View(l), lp(1, 0, 1, 0));
-            if (!clock && !foot) outer.addView(icon, lp(s, s, 0, 0));
-            outer.addView(clock ? nextLine : cond, lp(FILL, WRAP, 0, line));
-            outer.addView(clock ? zone : range, lp(FILL, WRAP, 0, line));
-        } else if (!clock && (tight = crowded())) {
+            if (!foot) outer.addView(icon, lp(s, s, 0, 0));
+            outer.addView(cond, lp(FILL, WRAP, 0, line));
+            outer.addView(range, lp(FILL, WRAP, 0, line));
+        } else if (tight = crowded()) {
             boolean tall = high > U.dp(130);
             if (tall && !foot) outer.setPadding(side, side, side, side);
             outer.setOrientation(LinearLayout.VERTICAL);
@@ -220,11 +238,11 @@ final class GlanceView extends HoldFrame {
             outer.setOrientation(LinearLayout.HORIZONTAL);
             outer.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout left = group(LinearLayout.VERTICAL, Gravity.START), right = group(LinearLayout.VERTICAL, Gravity.END);
-            left.addView(clock ? date : place, lp(WRAP, WRAP, 0, 0));
-            left.addView(clock ? time : temp, lp(WRAP, WRAP, 0, 0));
-            if (!clock) right.addView(icon, lp(s, s, 0, 0));
-            right.addView(clock ? nextLine : cond, lp(WRAP, WRAP, 0, line));
-            right.addView(clock ? zone : range, lp(WRAP, WRAP, 0, line));
+            left.addView(place, lp(WRAP, WRAP, 0, 0));
+            left.addView(temp, lp(WRAP, WRAP, 0, 0));
+            right.addView(icon, lp(s, s, 0, 0));
+            right.addView(cond, lp(WRAP, WRAP, 0, line));
+            right.addView(range, lp(WRAP, WRAP, 0, line));
             boolean tall = high > U.dp(130); // two rows: the halves sit in opposite corners instead of floating midway
             if (tall) {
                 if (!foot) outer.setPadding(side, side, side, side);
@@ -233,13 +251,13 @@ final class GlanceView extends HoldFrame {
             }
             outer.addView(left, lp(0, tall ? FILL : WRAP, 1, 0));
             outer.addView(right, lp(WRAP, tall ? FILL : WRAP, 0, 0));
-            nextLine.setMaxWidth(Math.round(sizedW * 0.5f));
         }
         if (foot || aside) second(foot, side, text);
         wide = !square;
         if (square) tight = false;
-        if (!clock) { cond.setSingleLine(!tight); if (tight) cond.setMaxLines(2); cond.setGravity(tight ? Gravity.END : Gravity.START); }
-        if (clock) showZones();
+        cond.setSingleLine(!tight);
+        if (tight) cond.setMaxLines(2);
+        cond.setGravity(tight ? Gravity.END : Gravity.START);
         showWeather();
     }
 
@@ -350,66 +368,235 @@ final class GlanceView extends HoldFrame {
         Date now = new Date();
         boolean h24 = DateFormat.is24HourFormat(l);
         android.content.SharedPreferences sp = l.prefs.sp;
-        Typeface face = "thin".equals(sp.getString("clockWeight", "bold")) ? U.LIGHT : U.MEDIUM;
-        time.setTypeface(face);
+        boolean thin = !"bold".equals(sp.getString("digitWeight", "thin"));
+        time.setTypeface(thin ? U.LIGHT : U.MEDIUM);
+        time.setLetterSpacing(thin ? -0.05f : -0.03f);
         time.setText(DateFormat.format(h24 ? "H:mm" : "h:mm", now));
         time.setContentDescription(DateFormat.getTimeFormat(l).format(now));
         String next = nextEvent();
-        boolean events = sp.getBoolean("clockEvents", true), longDate = sp.getBoolean("dateLong", false);
+        hasEvent = !next.isEmpty() && sp.getBoolean("clockEvents", true);
+        boolean longDate = sp.getBoolean("dateLong", false);
         date.setText(DateFormat.format(longDate ? "EEEE, MMM d" : "EEE, MMM d", now));
-        nextLine.setText(next.startsWith("Today ") ? next.substring(6) : next); // a time alone means today
-        nextLine.setVisibility(events && !next.isEmpty() ? VISIBLE : GONE);
-        showWeather();
-        if (clock) showZones();
+        int dot = next.indexOf(" \u00b7 ");
+        String when = dot < 0 ? "" : next.substring(0, dot);
+        evWhen.setText(when.startsWith("Today ") ? when.substring(6) : when); // a time alone means today
+        evTitle.setText(dot < 0 ? next : next.substring(dot + 3));
+        dayNumber.setText(DateFormat.format("d", now));
+        if (dial != null) {
+            dial.setDay(DateFormat.format("EEE d", now).toString());
+            dial.setContentDescription(time.getContentDescription() + ", " + DateFormat.format("EEEE, MMM d", now));
+        }
+        paintEvent();
+        if (clock && design == DIGITS) setBackground(hourSky());
+        if (clock) layClock(); else showWeather();
         applyColors();
     }
 
     private boolean wide;
 
-    /** As many of the chosen cities as this size of card has room for, at least one. */
-    private void showZones() {
-        android.content.SharedPreferences sp = l.prefs.sp;
-        List<Cities> list = Cities.chosen(sp);
-        int gap = U.dp(3), row = zones[0].getLineHeight() + gap, room = sizedH - outer.getPaddingTop() - outer.getPaddingBottom() - U.dp(6);
-        if (!wide) room -= date.getLineHeight() + time.getLineHeight();
-        if (nextLine.getVisibility() == VISIBLE) room -= nextLine.getLineHeight() + gap;
-        int fit = sizedH == 0 ? 1 : Math.max(1, room / Math.max(1, row));
-        // Beside your own time the lines first say "+1" for tomorrow, then both get a little smaller; only a name is ever cut.
-        int n = Math.min(Math.min(fit, zones.length), list.size());
-        boolean shown = sp.getBoolean("clockZone2", true);
-        float space = sizedW - outer.getPaddingLeft() - outer.getPaddingRight();
-        px(time, timePx);
-        for (TextView t : zones) px(t, zonePx);
-        float room1 = beside(space, true), widest = 0;
-        boolean brief = false;
-        for (int i = 0; i < n; i++) if (zones[i].getPaint().measureText(line(list.get(i), false)) > room1) brief = true;
-        for (int i = 0; i < n; i++) widest = Math.max(widest, zones[i].getPaint().measureText(line(list.get(i), brief)));
-        room1 = beside(space, false);
-        if (shown && wide && sizedW > 0 && widest > room1) { px(time, timePx * 0.84f); room1 = beside(space, false); }
-        if (sizedW > 0 && widest > room1) for (TextView t : zones) px(t, zonePx * Math.max(0.86f, room1 / widest * 0.99f));
-        for (int i = 0; i < zones.length; i++) {
-            zones[i].setVisibility(i < n ? VISIBLE : GONE);
-            if (i >= n) continue;
-            String all = line(list.get(i), brief), name = list.get(i).name, rest = all.substring(name.length());
-            android.text.TextPaint p = zones[i].getPaint();
-            zones[i].setText(sizedW > 0 && p.measureText(all) > room1 ? TextUtils.ellipsize(name, p, Math.max(0, room1 - p.measureText(rest) - 1), TextUtils.TruncateAt.END) + rest : all);
+    /** The event sits in a block of its calendar's color, as in Apple's Calendar; on the colored sky it is frosted instead. */
+    private void paintEvent() {
+        boolean sky = design == DIGITS, dark = l.pal.dark;
+        int far = dark ? 0xffffff : 0x000000;
+        evBar.setBackground(U.round(eventColor, 1.5f));
+        event.setBackground(U.round(sky ? 0x26ffffff : U.alpha(eventColor, dark ? 0.2f : 0.16f), 12));
+        evTitle.setTextColor(sky ? 0xffffffff : U.over(eventColor, U.alpha(far, dark ? 0.72f : 0.6f)));
+        evWhen.setTextColor(sky ? 0xd0ffffff : U.over(eventColor, U.alpha(far, dark ? 0.35f : 0.4f)));
+    }
+
+    /** Hour, then the sky's color at the top, the middle and the foot; deep enough for white type at every hour. */
+    private static final int[][] SKY = {{0, 0xff0f1533, 0xff3a3f78, 0xff7a5a86}, {5, 0xff0f1533, 0xff3a3f78, 0xff7a5a86}, {7, 0xff2a3f86, 0xff6a5c98, 0xffa86a62}, {9, 0xff1a58a8, 0xff2c6cb6, 0xff3f80c0},
+            {16, 0xff1a5199, 0xff2f69ab, 0xff4a7fb4}, {18, 0xff2b3a78, 0xff6d5a94, 0xffa8665f}, {20, 0xff0f1533, 0xff3a3f78, 0xff7a5a86}, {24, 0xff0f1533, 0xff3a3f78, 0xff7a5a86}};
+
+    private static android.graphics.drawable.Drawable hourSky() {
+        Calendar c = Calendar.getInstance();
+        float h = c.get(Calendar.HOUR_OF_DAY) + c.get(Calendar.MINUTE) / 60f;
+        int i = 0;
+        while (i < SKY.length - 2 && h >= SKY[i + 1][0]) i++;
+        float f = (h - SKY[i][0]) / (SKY[i + 1][0] - SKY[i][0]);
+        int[] at = new int[3];
+        for (int k = 0; k < 3; k++) at[k] = U.over(SKY[i][k + 1], U.alpha(SKY[i + 1][k + 1], f));
+        return new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, at);
+    }
+
+    private static void free(View... all) {
+        for (View v : all) if (v != null && v.getParent() != null) ((android.view.ViewGroup) v.getParent()).removeView(v);
+    }
+
+    private boolean hasEvent, fitEvent;
+    private int fitLines, fitCities;
+
+    /** What of the event (its title in full, up to three lines) and the cities goes into this height with at least so much to spare; returns the spare. */
+    private int fit(int high, float least, int width, int most) {
+        CharSequence title = evTitle.getText();
+        int inside = width - event.getPaddingLeft() - event.getPaddingRight() - U.dp(3) - U.dp(7), room;
+        int frame = event.getPaddingTop() + event.getPaddingBottom() + U.dp(1);
+        fitEvent = hasEvent;
+        fitLines = Math.max(1, Math.min(3, android.text.StaticLayout.Builder.obtain(title, 0, title.length(), evTitle.getPaint(), Math.max(1, inside)).build().getLineCount()));
+        fitCities = Math.min(most, l.prefs.sp.getBoolean("clockZone2", true) ? Cities.chosen(l.prefs.sp).size() : 0);
+        while (true) {
+            room = high - (fitEvent ? fitLines * evTitle.getLineHeight() + evWhen.getLineHeight() + frame : 0) - (fitCities > 0 ? U.dp(7) + fitCities * rowH : 0);
+            if (room >= least || fitCities == 0 && !fitEvent) return room;
+            if (fitEvent && fitLines > 2) fitLines--;
+            else if (fitCities > 1 || fitCities == 1 && !fitEvent) fitCities--;
+            else if (fitLines > 1) fitLines--;
+            else if (fitCities > 0) fitCities--;
+            else fitEvent = false;
         }
-        zone.setVisibility(sp.getBoolean("clockZone2", true) && !list.isEmpty() ? VISIBLE : GONE);
     }
 
-    private float timePx, zonePx;
+    private int rowH;
 
-    /** The width left for the cities: the whole card, or what your own time (and the date over it) leaves. */
-    private float beside(float space, boolean andDate) {
-        if (!wide) return space;
-        float mine = time.getPaint().measureText(time.getText().toString());
-        if (andDate) mine = Math.max(mine, date.getPaint().measureText(date.getText().toString()));
-        return space - U.dp(10) - mine;
+    /** Puts the clock's pieces where its design and this shape of card want them; the type follows the card's size. */
+    private void layClock() {
+        if (sizedH == 0) return;
+        final int WRAP = LinearLayout.LayoutParams.WRAP_CONTENT, FILL = LinearLayout.LayoutParams.MATCH_PARENT;
+        free(date, time, event, cities, dial, weekday, dayNumber);
+        outer.removeAllViews();
+        boolean square = sizedW < sizedH * 1.35f, tall = sizedH > U.dp(130);
+        float k = square ? U.clamp(Math.min(sizedH / (float) U.dp(186), sizedW / (float) U.dp(172)), 0.7f, 1.7f) : U.clamp(sizedH / (float) U.dp(88), 0.8f, 1.7f), text = Math.min(k, 1.25f);
+        int side = Math.round(U.dp(MARGIN) * Math.min(k, 1.2f)), edge = square || tall ? side : U.dp(9), pad = U.dp(square || tall ? 8 : 5);
+        if (design == DIAL && square) {
+            int d = Math.min(sizedW, sizedH) - 2 * Math.round(U.dp(14) * Math.min(k, 1.2f));
+            outer.setPadding(0, 0, 0, 0);
+            outer.setGravity(Gravity.CENTER);
+            outer.addView(dial, lp(d, d, 0, 0));
+            return;
+        }
+        px(date, U.dp(square ? 16 : 15) * text);
+        px(evTitle, U.dp(13) * text);
+        px(evWhen, U.dp(12) * text);
+        event.setPadding(U.dp(8), pad, U.dp(8), pad);
+        float small = U.dp(13) * text;
+        rowH = Math.round(small * 1.75f);
+        outer.setPadding(side, edge, side, edge);
+        outer.setBaselineAligned(false);
+        int width = sizedW - 2 * side, high = sizedH - 2 * edge, gap = U.dp(8);
+        if (square) {
+            outer.setOrientation(LinearLayout.VERTICAL);
+            outer.setGravity(Gravity.START);
+            if (design == DIGITS) {
+                float full = digits(width, U.dp(72) * k);
+                int whole = time.getLineHeight(), room = fit(high - date.getLineHeight() - gap, whole * 0.5f, width, Cities.MAX);
+                if (room < whole) digits(width, full * Math.max(0.4f, room / (float) whole));
+                outer.addView(date, lp(FILL, WRAP, 0, 0));
+                outer.addView(time, lp(WRAP, WRAP, 0, 0));
+            } else {
+                int whole = Math.round(width * 0.435f), room = fit(high - gap, whole * 0.6f, width, Cities.MAX), d = Math.min(whole, Math.max(room, Math.round(whole * 0.4f)));
+                LinearLayout top = group(LinearLayout.HORIZONTAL, Gravity.TOP);
+                top.addView(day(width - d - gap, d), lp(0, WRAP, 1, 0));
+                top.addView(dial, lp(d, d, 0, 0));
+                outer.addView(top, lp(FILL, WRAP, 0, 0));
+            }
+            outer.addView(new View(l), lp(1, 0, 1, 0));
+            if (fitEvent) outer.addView(event, lp(FILL, WRAP, 0, 0));
+            if (fitCities > 0) outer.addView(cities, lp(FILL, WRAP, 0, U.dp(7)));
+        } else {
+            outer.setOrientation(LinearLayout.HORIZONTAL);
+            outer.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout left = group(LinearLayout.VERTICAL, Gravity.START), right = group(LinearLayout.VERTICAL, Gravity.START);
+            int d = Math.round(Math.min(high, width * 0.44f)), rest = width - d - side; // beside the dial
+            if (design != DIGITS && rest < U.dp(110)) { // two cells wide: the day beside the dial
+                fit(0, 0, 1, 0);
+                outer.addView(dial, lp(d, d, 0, 0));
+                LinearLayout.LayoutParams p = lp(0, WRAP, 1, 0);
+                p.setMarginStart(U.dp(10));
+                outer.addView(day(width - d - U.dp(10), high), p);
+                weekday.setText(DateFormat.format("EEE", new Date()));
+                return;
+            }
+            boolean both = design != DIGITS || width >= U.dp(230);
+            int col = design != DIGITS ? rest : both ? Math.round(width * 0.54f) : width, dateH = date.getLineHeight();
+            int room;
+            if (!both) { // two cells wide: the time, and a city if it fits
+                boolean had = hasEvent;
+                hasEvent = false;
+                digits(width, U.dp(38) * k);
+                room = fit(high - dateH, time.getLineHeight() * 0.8f, width, 1);
+                hasEvent = had;
+                if (room < time.getLineHeight()) digits(width, time.getTextSize() * room / time.getLineHeight());
+                left.addView(date, lp(WRAP, WRAP, 0, 0));
+                left.addView(time, lp(WRAP, WRAP, 0, 0));
+                if (fitCities > 0) left.addView(cities, lp(FILL, WRAP, 0, 0));
+                outer.addView(left, lp(0, WRAP, 1, 0));
+            } else if (design == DIGITS) {
+                fit(high, 0, col, Cities.MAX);
+                boolean beside = fitEvent || fitCities > 0;
+                int mine = beside ? width - col - side : width;
+                digits(mine, Math.min(U.dp(72) * k, (high - dateH) * 0.8f));
+                left.addView(date, lp(WRAP, WRAP, 0, 0));
+                left.addView(time, lp(WRAP, WRAP, 0, 0));
+                if (tall) { left.setGravity(Gravity.START | Gravity.TOP); }
+                outer.addView(left, lp(beside ? mine : FILL, tall ? FILL : WRAP, 0, 0));
+                if (beside) besides(right, side, tall);
+            } else {
+                fit(high - dateH - U.dp(5), 0, col, Cities.MAX);
+                outer.addView(dial, lp(d, d, 0, 0));
+                right.addView(date, lp(FILL, WRAP, 0, 0));
+                besides(right, side, tall);
+            }
+        }
+        evTitle.setSingleLine(fitLines < 2);
+        evTitle.setMaxLines(fitLines);
+        evTitle.setEllipsize(TextUtils.TruncateAt.END);
+        rows(small);
     }
 
-    private String line(Cities c, boolean brief) {
-        String t = c.time(l);
-        return c.name + "  " + (brief ? t.replace("  Tomorrow", " +1").replace("  Yesterday", " \u22121") : t);
+    /** The event over the cities, at the end of a wide card. */
+    private void besides(LinearLayout right, int side, boolean tall) {
+        final int WRAP = LinearLayout.LayoutParams.WRAP_CONTENT, FILL = LinearLayout.LayoutParams.MATCH_PARENT;
+        if (fitEvent) right.addView(event, lp(FILL, WRAP, 0, right.getChildCount() > 0 ? U.dp(5) : 0));
+        if (tall && fitCities > 0) right.addView(new View(l), lp(1, 0, 1, 0));
+        if (fitCities > 0) right.addView(cities, lp(FILL, WRAP, 0, 0));
+        LinearLayout.LayoutParams p = lp(0, tall && fitCities > 0 ? FILL : WRAP, 1, 0);
+        p.setMarginStart(side);
+        outer.addView(right, p);
+    }
+
+    /** The time as large as this width and size allow, measured with the widest hour, so that it stays the same all day. */
+    private float digits(int width, float most) {
+        px(time, 100);
+        float size = Math.min(most, 100f * width / time.getPaint().measureText("00:00"));
+        px(time, size);
+        time.setTranslationX(-size * 0.045f);
+        return size;
+    }
+
+    /** "Wednesday" in red over a large light 30, as on Apple's Calendar. */
+    private LinearLayout day(int width, int high) {
+        weekday.setText(DateFormat.format("EEEE", new Date()));
+        float name = Math.min(U.dp(20), high * 0.2f);
+        px(weekday, name);
+        px(weekday, name * Math.min(1f, width / Math.max(1f, width(weekday))));
+        px(dayNumber, high * 0.68f);
+        dayNumber.setTranslationX(-high * 0.03f);
+        LinearLayout g = group(LinearLayout.VERTICAL, Gravity.START);
+        g.addView(weekday, lp(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, 0, 0));
+        g.addView(dayNumber, lp(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, 0, 0));
+        return g;
+    }
+
+    /** The other cities: the name, and the time there at the end of the line. */
+    private void rows(float size) {
+        cities.removeAllViews();
+        List<Cities> list = Cities.chosen(l.prefs.sp);
+        for (int i = 0; i < Math.min(fitCities, list.size()); i++) {
+            LinearLayout g = group(LinearLayout.HORIZONTAL, Gravity.CENTER_VERTICAL);
+            TextView name = label(INK2), at = label(INK);
+            px(name, size);
+            px(at, size * 14 / 13);
+            at.setFontFeatureSettings("tnum");
+            name.setText(list.get(i).name);
+            String t = list.get(i).time(l);
+            at.setText(t.replace("  Tomorrow", " +1").replace("  Yesterday", " \u22121"));
+            LinearLayout.LayoutParams end = lp(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, 0, 0);
+            end.setMarginStart(U.dp(6));
+            g.addView(name, lp(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1, 0));
+            g.addView(at, end);
+            g.setPadding(U.dp(2), 0, U.dp(2), 0);
+            g.setContentDescription(list.get(i).name + ", " + t);
+            cities.addView(g, lp(LinearLayout.LayoutParams.MATCH_PARENT, rowH, 0, 0));
+        }
     }
 
     static String cityOf(String id) {
@@ -454,10 +641,17 @@ final class GlanceView extends HoldFrame {
     private String nextEvent() {
         Object[] r = next(l);
         eventId = (Long) r[1];
+        int c = r.length > 2 ? (Integer) r[2] | 0xff000000 : INK2;
+        // a dark calendar color would be lost on the dark card
+        eventColor = r.length > 2 && (l.pal.dark || design == DIGITS) && Color.luminance(c) < 0.2f ? lighter(c) : c;
         return (String) r[0];
     }
 
-    /** {"In 25 min · Title", eventId} for the next timed event in the next 24 hours, or {"", -1}. */
+    private int eventColor;
+
+    private static int lighter(int c) { return Color.rgb((Color.red(c) + 255) / 2, (Color.green(c) + 255) / 2, (Color.blue(c) + 255) / 2); }
+
+    /** {"In 25 min · Title", eventId, calendar color} for the next timed event of the week, or {"", -1}. */
     static Object[] next(android.content.Context l) {
         if (l.checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) return new Object[]{"", -1L};
         long now = System.currentTimeMillis();
@@ -465,7 +659,7 @@ final class GlanceView extends HoldFrame {
         ContentUris.appendId(b, now - 6 * 3600_000L);
         ContentUris.appendId(b, now + 7 * 24 * 3600_000L);
         String[] proj = {CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.TITLE,
-                CalendarContract.Instances.BEGIN, CalendarContract.Instances.END, CalendarContract.Instances.SELF_ATTENDEE_STATUS};
+                CalendarContract.Instances.BEGIN, CalendarContract.Instances.END, CalendarContract.Instances.SELF_ATTENDEE_STATUS, CalendarContract.Instances.DISPLAY_COLOR};
         String sel = CalendarContract.Instances.VISIBLE + "=1 AND " + CalendarContract.Instances.ALL_DAY + "=0 AND "
                 + CalendarContract.Instances.END + ">" + now;
         try (Cursor c = l.getContentResolver().query(b.build(), proj, sel, null, CalendarContract.Instances.BEGIN + " ASC")) {
@@ -479,7 +673,7 @@ final class GlanceView extends HoldFrame {
                 long begin = c.getLong(2);
                 long mins = (begin - now) / 60_000L;
                 if (begin <= now) { // under way: it gives way to a meeting that starts within the hour
-                    running = new Object[]{"Now · " + title, id}; // the one that began last
+                    running = new Object[]{"Now · " + title, id, c.getInt(5)}; // the one that began last
                     settled = now - begin > 15 * 60_000L;
                     continue;
                 }
@@ -491,7 +685,7 @@ final class GlanceView extends HoldFrame {
                 String when = mins < 60 ? "In " + Math.max(1, mins) + " min"
                         : days == 0 ? "Today " + clock : days == 1 ? "Tomorrow " + clock
                         : DateFormat.format("EEE", bc) + " " + clock;
-                return new Object[]{when + " · " + title, id};
+                return new Object[]{when + " · " + title, id, c.getInt(5)};
             }
             if (running != null) return running;
         } catch (Exception ignored) { }

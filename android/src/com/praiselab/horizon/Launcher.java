@@ -725,7 +725,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     /** Settings that never change how Home is drawn: applied without rebuilding every tile and widget. */
     private static final java.util.Set<String> LIGHT = new java.util.HashSet<>(java.util.Arrays.asList(
             "stamp", "swipeAction", "doubleTapAction", "drawerKeyboard", "autoAdd", "locked", "units", "statusBar",
-            "folderStyle", "drawerCols", "hidden", "parallaxAmt", "zone2", "npOutput", "npExtras", "npArt", "wxAnimated", "clockWeight", "dateLong", "clockEvents", "clockZone2", "wxTown", "wxHiLo", "wallAsked", "contactsAsked", "filesAsked", "smsAsked",
+            "folderStyle", "drawerCols", "hidden", "parallaxAmt", "zone2", "npOutput", "npExtras", "npArt", "wxAnimated", "digitWeight", "dateLong", "clockEvents", "clockZone2", "wxTown", "wxHiLo", "wallAsked", "contactsAsked", "filesAsked", "smsAsked",
             "reloadStore", "tidy", "previews", "wxPlace", "wxLast", "wx2Last", "glassG", "motion", "tiltLight"));
 
     /** True when only "light" settings changed since the last apply; those are handled without a full rebuild. */
@@ -1328,6 +1328,8 @@ public class Launcher extends Activity implements Workspace.Listener {
             String section = ed0.type == Item.GLANCE ? "Weather and clock" : "Now Playing card";
             rows.add(new Object[]{Glyph.SETTINGS, "Edit widget", (Runnable) () -> { root.closeResize(); startSafely(new Intent(this, SettingsActivity.class).putExtra("section", section)); }});
         }
+        if (GlanceView.isClock(i) || ed0 != null && GlanceView.isClock(ed0))
+            rows.add(new Object[]{Glyph.WIDGETS, "Clock design", (Runnable) () -> { root.closeResize(); startSafely(new Intent(this, SettingsActivity.class).putExtra("section", "pick:clockCard")); }});
         final Item ed = ed0 != null && ed0.type == Item.WIDGET ? ed0 : null;
         if (ed != null && canEditWidget(ed)) rows.add(new Object[]{Glyph.SETTINGS, "Edit widget", (Runnable) () -> { root.closeResize(); editWidget(ed); }});
         if (i.type == Item.WIDGET) {

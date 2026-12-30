@@ -64,6 +64,8 @@ final class Prefs {
     String units() { return sp.getString("units", "C"); }
     /** The second city has a weather card of its own, instead of a line on the weather card. */
     boolean cityApart() { return "own".equals(sp.getString("wx2Card", "one")); }
+    /** The clock card's design: "digits", "calendar" or "dial". */
+    String clockCard() { return sp.getString("clockCard", "digits"); }
     /** Number of widget pages to the right of Home. */
     int panelPages() { return Math.max(1, sp.getInt("panelPages", 1)); }
     /** Horizon-only text size and content size, in percent, on top of the phone's own font and display size. */

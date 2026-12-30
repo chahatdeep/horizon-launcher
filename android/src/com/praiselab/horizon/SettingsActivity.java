@@ -349,8 +349,10 @@ public class SettingsActivity extends Activity {
         if (prefs.glance() && Town.chosen(prefs.sp) != null)
             choice(c, "Show second city", new String[]{"one", "own"}, new String[]{"On the weather card", "On its own card"}, "wx2Card", prefs.cityApart() ? "own" : "one");
         c = group("Clock");
-        choice(c, "Clock style", new String[]{"bold", "thin"}, new String[]{"Bold", "Thin"}, "clockWeight", prefs.sp.getString("clockWeight", "bold"));
-        toggle(c, "Long date", null, "dateLong", prefs.sp.getBoolean("dateLong", false));
+        String design = prefs.clockCard();
+        choice(c, "Clock design", new String[]{"digits", "calendar", "dial"}, new String[]{"Light digits", "Calendar and dial", "Full dial"}, "clockCard", design);
+        if (design.equals("digits")) choice(c, "Digits", new String[]{"thin", "bold"}, new String[]{"Thin", "Bold"}, "digitWeight", prefs.sp.getString("digitWeight", "thin"));
+        if (design.equals("digits")) toggle(c, "Long date", null, "dateLong", prefs.sp.getBoolean("dateLong", false));
         toggle(c, "Upcoming meetings", null, "clockEvents", prefs.sp.getBoolean("clockEvents", true));
         toggle(c, "World clocks", "The time in other cities, under yours", "clockZone2", prefs.sp.getBoolean("clockZone2", true));
         if (prefs.sp.getBoolean("clockZone2", true)) cities(c);
