@@ -86,11 +86,11 @@ final class WeatherIcon extends Drawable {
         path.op(cut, Path.Op.DIFFERENCE);
         p.setStyle(Paint.Style.FILL);
         p.setColor(0xffffffff);
-        p.setShader(new LinearGradient(cx - r, cy - r, cx + r, cy + r, 0xfffffbe6, 0xffe6d38f, Shader.TileMode.CLAMP));
+        p.setShader(new LinearGradient(cx - r, cy - r, cx + r, cy + r, onLight ? 0xff8d9cc4 : 0xfffffbe6, onLight ? 0xff4f5f8f : 0xffe6d38f, Shader.TileMode.CLAMP));
         c.drawPath(path, p);
         p.setShader(null);
         if (stars) {
-            p.setColor(0xfffff3c4);
+            p.setColor(onLight ? 0xff6f7fae : 0xfffff3c4);
             star(c, cx + r * 0.75f, cy - r * 0.55f, r * 0.16f);
             star(c, cx + r * 0.35f, cy + r * 0.05f, r * 0.1f);
         }

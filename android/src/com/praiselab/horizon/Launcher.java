@@ -1331,6 +1331,11 @@ public class Launcher extends Activity implements Workspace.Listener {
             rows.add(new Object[]{Glyph.WIDGETS, "Clock design", (Runnable) () -> { root.closeResize(); startSafely(new Intent(this, SettingsActivity.class).putExtra("section", "pick:clockCard")); }});
             rows.add(new Object[]{Glyph.SUN, "Clock colors", (Runnable) () -> { root.closeResize(); startSafely(new Intent(this, SettingsActivity.class).putExtra("section", "Clock colors")); }});
         }
+        Item front = ed0 != null ? ed0 : i;
+        if (front.type == Item.MEDIA || front.type == Item.GLANCE && !GlanceView.isClock(front)) {
+            String colors = front.type == Item.MEDIA ? "Now Playing colors" : "Weather colors";
+            rows.add(new Object[]{Glyph.SUN, colors, (Runnable) () -> { root.closeResize(); startSafely(new Intent(this, SettingsActivity.class).putExtra("section", colors)); }});
+        }
         final Item ed = ed0 != null && ed0.type == Item.WIDGET ? ed0 : null;
         if (ed != null && canEditWidget(ed)) rows.add(new Object[]{Glyph.SETTINGS, "Edit widget", (Runnable) () -> { root.closeResize(); editWidget(ed); }});
         if (i.type == Item.WIDGET) {

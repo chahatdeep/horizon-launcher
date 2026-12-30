@@ -41,7 +41,7 @@ final class GlanceView extends HoldFrame {
     /** The clock's design (setting "clockCard"), its dial, and the calendar design's head. */
     private static final int DIGITS = 0, CALENDAR = 1, DIAL = 2;
     private final int design;
-    private final ClockLook colors;
+    private final CardLook colors;
     /** The time in digits as well: in place of the calendar's dial, or on the large one. */
     private final boolean digital;
     private final ClockDial dial;
@@ -76,14 +76,18 @@ final class GlanceView extends HoldFrame {
         String look = l.prefs.clockCard();
         design = !clock ? DIGITS : look.startsWith("calendar") ? CALENDAR : look.startsWith("dial") ? DIAL : DIGITS;
         digital = look.endsWith("Digits");
-        colors = clock ? new ClockLook(l, l.prefs, l.pal.dark) : null;
-        boolean light = clock && colors.light; // the sky is always under white type
+        colors = new CardLook(l, l.prefs, clock ? CardLook.CLOCK : CardLook.WEATHER, l.pal.dark);
+        boolean light = colors.light; // the sky is always under white type
         INK = light ? 0xff000000 : 0xffffffff;
         INK2 = light ? 0x99000000 : 0xb8ffffff;
         Sq.clip(this, U.dp(U.R_CARD));
         sky = new WeatherSky(l);
         sky.onTick = this::tickIcon;
-        if (!clock) addView(sky, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        if (!clock && !colors.auto) setBackground(colors.background());
+        else if (!clock) {
+            sky.setAlpha(colors.solid());
+            addView(sky, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        }
         outer = new LinearLayout(l);
         addView(outer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         date = label(INK);
@@ -109,6 +113,7 @@ final class GlanceView extends HoldFrame {
         icon = new ImageView(l);
         temp = number();
         temp.setTypeface(U.LIGHT);
+        if (!clock) temp.setTextColor(colors.strong());
         temp.setText("--"); // until the first weather arrives
         place = label(INK);
         cond = label(INK);
@@ -272,7 +277,7 @@ final class GlanceView extends HoldFrame {
         final int WRAP = LinearLayout.LayoutParams.WRAP_CONTENT, FILL = LinearLayout.LayoutParams.MATCH_PARENT;
         int s = Math.round(U.dp(foot ? 18 : 20) * text), hair = Math.max(1, U.dp(0.7f));
         View rule = new View(l);
-        rule.setBackgroundColor(0x40ffffff);
+        rule.setBackgroundColor(U.alpha(INK, 0.25f));
         LinearLayout g = group(foot ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL, foot ? Gravity.CENTER_VERTICAL : Gravity.END), figures = group(LinearLayout.HORIZONTAL, Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams at = lp(WRAP, WRAP, 0, 0);
         at.setMarginStart(U.dp(5));
@@ -304,7 +309,7 @@ final class GlanceView extends HoldFrame {
         name2.setText(name == null ? "" : name);
         temp2.setText(w == null ? "--" : w.text);
         temp2.setContentDescription(w == null ? "no weather yet" : w.text + " " + w.detail);
-        icon2.setImageDrawable(w == null ? null : new WeatherIcon(w.glyph));
+        icon2.setImageDrawable(w == null ? null : symbol(w.glyph));
         icon2.setVisibility(w == null ? GONE : VISIBLE);
         if (sizedW > 0) arrange();
     }
@@ -336,9 +341,21 @@ final class GlanceView extends HoldFrame {
         return words > Math.min(besideTemp(), besideTemp() + width(temp) - (place.getVisibility() == VISIBLE ? width(place) : 0));
     }
 
+    private WeatherIcon symbol(int glyph) {
+        WeatherIcon w = new WeatherIcon(glyph);
+        w.onLight = colors.light;
+        return w;
+    }
+
     /** iOS Weather colours: the sky follows the conditions and day / night. */
     void applyColors() {
         if (clock) return;
+        if (!colors.auto) { // on a color of the user's own there is no sky, so nothing moves either
+            icon.setImageDrawable(this.glyph >= 0 ? symbol(this.glyph) : null);
+            icon.setVisibility(this.glyph >= 0 ? VISIBLE : GONE);
+            animateIcon(-1);
+            return;
+        }
         int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
         boolean night = city && this.glyph >= 0 ? dark : hour < 6 || hour >= 19;
         int[] sky;
@@ -352,7 +369,7 @@ final class GlanceView extends HoldFrame {
         else sky = night ? new int[]{0xff0b1130, 0xff38437c} : new int[]{0xff1a58a8, 0xff4186c8};
         boolean anim = l.prefs.sp.getBoolean("wxAnimated", false);
         this.sky.set(glyph, night, sky, anim);
-        WeatherIcon wi = this.glyph >= 0 ? new WeatherIcon(this.glyph) : null;
+        WeatherIcon wi = this.glyph >= 0 ? symbol(this.glyph) : null;
         icon.setImageDrawable(wi);
         icon.setVisibility(this.glyph >= 0 ? VISIBLE : GONE);
         animateIcon(anim ? glyph : -1);
@@ -540,9 +557,7 @@ final class GlanceView extends HoldFrame {
     /** The weather here, small: its symbol and the temperature, side by side or stacked. */
     private LinearLayout weather(boolean stacked) {
         LinearLayout g = group(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL, Gravity.CENTER);
-        WeatherIcon w = new WeatherIcon(glyph);
-        w.onLight = INK == 0xff000000;
-        icon2.setImageDrawable(w);
+        icon2.setImageDrawable(symbol(glyph));
         icon2.setVisibility(VISIBLE);
         temp2.setText(temp.getText());
         int s = Math.round(temp2.getTextSize() * 1.15f);

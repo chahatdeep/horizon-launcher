@@ -40,7 +40,7 @@ import java.util.Set;
  */
 public class SettingsActivity extends Activity {
     private static final List<String> INT_KEYS = java.util.Arrays.asList("cols", "dim", "drawerCols", "dockCount");
-    private static final String MAIN = "main", PICK = "pick:", BY_APP = "Badges by app", COLORS = "Clock colors";
+    private static final String MAIN = "main", PICK = "pick:", BY_APP = "Badges by app", COLORS = "Clock colors", WX_COLORS = "Weather colors", NP_COLORS = "Now Playing colors";
     static final String SECOND_CITY = PICK + "wx2", APPEARANCE = "Appearance";
 
     private List<Apps.App> appList;
@@ -345,6 +345,7 @@ public class SettingsActivity extends Activity {
         toggle(c, "Town name", null, "wxTown", prefs.sp.getBoolean("wxTown", true));
         toggle(c, "Conditions and high / low", null, "wxHiLo", prefs.sp.getBoolean("wxHiLo", true));
         toggle(c, "Animated weather", "Moving sky. Uses some battery", "wxAnimated", prefs.sp.getBoolean("wxAnimated", false));
+        colorsRow(c, WX_COLORS, CardLook.WEATHER);
         secondCity(c);
         if (prefs.glance() && Town.chosen(prefs.sp) != null)
             choice(c, "Show second city", new String[]{"one", "own"}, new String[]{"On the weather card", "On its own card"}, "wx2Card", prefs.cityApart() ? "own" : "one");
@@ -352,20 +353,23 @@ public class SettingsActivity extends Activity {
         String design = prefs.clockCard();
         choice(c, "Clock design", new String[]{"digits", "calendar", "calendarDigits", "dial", "dialDigits"},
                 new String[]{"Light digits", "Calendar and dial", "Calendar and digits", "Full dial", "Full dial and digits"}, "clockCard", design);
-        value(c, "Clock colors", prefs.sp.getString("clockBg", "auto").equals("auto") && prefs.sp.getString("clockAccent", "auto").equals("auto") && prefs.sp.getInt("clockClear", 0) == 0 ? "Automatic" : "Custom", () -> open(COLORS));
+        colorsRow(c, COLORS, CardLook.CLOCK);
         if (design.equals("digits") || design.equals("calendarDigits")) choice(c, "Digits", new String[]{"thin", "bold"}, new String[]{"Thin", "Bold"}, "digitWeight", prefs.sp.getString("digitWeight", "thin"));
         if (design.equals("digits")) toggle(c, "Long date", null, "dateLong", prefs.sp.getBoolean("dateLong", false));
         toggle(c, "Weather on the clock", null, "clockWeather", prefs.sp.getBoolean("clockWeather", true));
         toggle(c, "Upcoming meetings", null, "clockEvents", prefs.sp.getBoolean("clockEvents", true));
         toggle(c, "World clocks", "The time in other cities, under yours", "clockZone2", prefs.sp.getBoolean("clockZone2", true));
         if (prefs.sp.getBoolean("clockZone2", true)) cities(c);
-        if (here().equals(COLORS)) clockColors();
+        if (here().equals(COLORS)) cardColors(COLORS, CardLook.CLOCK);
+        if (here().equals(WX_COLORS)) cardColors(WX_COLORS, CardLook.WEATHER);
 
         building = "Now Playing";
         c = group(null);
         toggle(c, "Album cover", "The cover, and a card in its color", "npArt", prefs.sp.getBoolean("npArt", true));
+        colorsRow(c, NP_COLORS, CardLook.PLAYER);
         toggle(c, "Audio output button", "Switch to headphones or speakers", "npOutput", prefs.sp.getBoolean("npOutput", true));
         toggle(c, "Shuffle and save buttons", "When the music app offers them", "npExtras", prefs.sp.getBoolean("npExtras", true));
+        if (here().equals(NP_COLORS)) cardColors(NP_COLORS, CardLook.PLAYER);
 
         building = "Gestures";
         c = group(null);
@@ -1034,13 +1038,22 @@ public class SettingsActivity extends Activity {
         render();
     }
 
-    /** Background, transparency, accent and dial face of the clock card, under a small sample of it. */
-    private void clockColors() {
-        building = COLORS;
+    /** The way to a card's color page, saying whether anything on it was changed. */
+    private void colorsRow(LinearLayout c, String page, String card) {
         android.content.SharedPreferences sp = prefs.sp;
-        ClockLook look = new ClockLook(this, prefs, U.dark(this));
+        boolean plain = sp.getString(card + "Bg", CardLook.AUTO).equals(CardLook.AUTO) && sp.getString(card + "Accent", CardLook.AUTO).equals(CardLook.AUTO)
+                && sp.getInt(card + "Clear", 0) == 0 && (!card.equals(CardLook.CLOCK) || sp.getString("clockFace", CardLook.AUTO).equals(CardLook.AUTO));
+        value(c, page, plain ? "Automatic" : "Custom", () -> open(page));
+    }
+
+    /** Background, transparency and accent of one card, under a small sample of it; the clock's dial too. */
+    private void cardColors(String page, String card) {
+        building = page;
+        android.content.SharedPreferences sp = prefs.sp;
+        boolean clock = card.equals(CardLook.CLOCK), weather = card.equals(CardLook.WEATHER);
+        CardLook look = new CardLook(this, prefs, card, U.dark(this));
         Card c = group(null);
-        LinearLayout stage = new LinearLayout(this), sample = new LinearLayout(this), words = new LinearLayout(this);
+        LinearLayout stage = new LinearLayout(this), sample = new LinearLayout(this);
         stage.setGravity(Gravity.CENTER);
         stage.setPadding(0, U.dp(18), 0, U.dp(18));
         // what a see-through card would lie on
@@ -1049,42 +1062,96 @@ public class SettingsActivity extends Activity {
         sample.setPadding(U.dp(18), U.dp(14), U.dp(16), U.dp(14));
         sample.setBackground(look.background());
         Sq.clip(sample, U.dp(U.R_CARD));
-        words.setOrientation(LinearLayout.VERTICAL);
-        java.util.Date now = new java.util.Date();
-        TextView day = U.text(this, 15, look.accent != 0 || !prefs.clockCard().equals("digits") ? look.day(false) : look.ink(), U.MEDIUM), time = U.text(this, 44, look.ink(), U.LIGHT);
-        day.setText(android.text.format.DateFormat.format("EEE, MMM d", now));
-        time.setText(android.text.format.DateFormat.format(android.text.format.DateFormat.is24HourFormat(this) ? "H:mm" : "h:mm", now));
-        words.addView(day);
-        words.addView(time);
-        sample.addView(words, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        sample.addView(new ClockDial(this, look, false), new LinearLayout.LayoutParams(U.dp(72), U.dp(72)));
+        if (clock) clockSample(sample, look); else if (weather) weatherSample(sample, look); else playerSample(sample, look);
         stage.addView(sample, new LinearLayout.LayoutParams(U.dp(260), LinearLayout.LayoutParams.WRAP_CONTENT));
         c.addView(stage);
 
         c = group("Background");
-        String paper = sp.getString("clockBg", ClockLook.AUTO);
-        swatches(c, "clockBg", ClockLook.PAPERS, ClockLook.PAPER_NAMES, paper);
-        if (paper.equals(ClockLook.CUSTOM)) {
-            slider(c, "Color", "Red", "Pink", sp.getInt("clockHue", 58), v -> { prefs.put("clockHue", v); render(); });
-            slider(c, "Brightness", "Dark", "Light", sp.getInt("clockTone", 35), v -> { prefs.put("clockTone", v); render(); });
+        String paper = sp.getString(card + "Bg", CardLook.AUTO);
+        swatches(c, card, card + "Bg", CardLook.PAPERS, CardLook.PAPER_NAMES, paper);
+        if (paper.equals(CardLook.CUSTOM)) {
+            slider(c, "Color", "Red", "Pink", sp.getInt(card + "Hue", 58), v -> { prefs.put(card + "Hue", v); render(); });
+            slider(c, "Brightness", "Dark", "Light", sp.getInt(card + "Tone", 35), v -> { prefs.put(card + "Tone", v); render(); });
         }
-        slider(c, "Transparency", "Solid", "Clear", sp.getInt("clockClear", 0), v -> { prefs.put("clockClear", Math.min(v, 90)); render(); });
-        note("Text turns black or white by itself to stay readable.");
+        slider(c, "Transparency", "Solid", "Clear", sp.getInt(card + "Clear", 0), v -> { prefs.put(card + "Clear", Math.min(v, 90)); render(); });
+        String own = clock ? "" : weather ? "Automatic is the sky, by the weather and the hour. " : "Automatic takes its color from the album cover. ";
+        note(own + "Text turns black or white by itself to stay readable.");
         c = group("Accent");
-        swatches(c, "clockAccent", ClockLook.ACCENTS, ClockLook.ACCENT_NAMES, sp.getString("clockAccent", ClockLook.AUTO));
-        note("Colors the date and the second hand.");
-        c = group("Dial");
-        choice(c, "Clock face", new String[]{"auto", "white", "black"}, new String[]{"Automatic", "White", "Black"}, "clockFace", sp.getString("clockFace", "auto"));
+        swatches(c, card, card + "Accent", CardLook.ACCENTS, CardLook.ACCENT_NAMES, sp.getString(card + "Accent", CardLook.AUTO));
+        note(clock ? "Colors the date and the second hand." : weather ? "Colors the temperature." : "Colors the play button and the progress bar.");
+        if (clock) {
+            c = group("Dial");
+            choice(c, "Clock face", new String[]{"auto", "white", "black"}, new String[]{"Automatic", "White", "Black"}, "clockFace", sp.getString("clockFace", "auto"));
+        }
         c = group(null);
-        action(c, "Reset clock colors", blue, () -> {
-            sp.edit().remove("clockBg").remove("clockHue").remove("clockTone").remove("clockClear").remove("clockAccent").remove("clockFace").putLong("stamp", System.nanoTime()).apply(); // the stamp tells Home
+        action(c, "Reset " + (clock ? "clock" : weather ? "weather" : "Now Playing") + " colors", blue, () -> {
+            android.content.SharedPreferences.Editor e = sp.edit();
+            for (String k : new String[]{"Bg", "Hue", "Tone", "Clear", "Accent"}) e.remove(card + k);
+            if (clock) e.remove("clockFace");
+            e.putLong("stamp", System.nanoTime()).apply(); // the stamp tells Home
             render();
         });
     }
 
+    private static final int WRAP = LinearLayout.LayoutParams.WRAP_CONTENT;
+
+    /** Two lines of text for a sample. */
+    private LinearLayout lines(TextView first, String a, TextView second, String b) {
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        first.setText(a);
+        second.setText(b);
+        for (TextView t : new TextView[]{first, second}) { t.setSingleLine(true); words.addView(t); }
+        return words;
+    }
+
+    private void clockSample(LinearLayout sample, CardLook look) {
+        java.util.Date now = new java.util.Date();
+        int day = look.accent != 0 || !prefs.clockCard().equals("digits") ? look.day(false) : look.ink();
+        sample.addView(lines(U.text(this, 15, day, U.MEDIUM), android.text.format.DateFormat.format("EEE, MMM d", now).toString(),
+                U.text(this, 44, look.ink(), U.LIGHT), android.text.format.DateFormat.format(android.text.format.DateFormat.is24HourFormat(this) ? "H:mm" : "h:mm", now).toString()), new LinearLayout.LayoutParams(0, WRAP, 1));
+        sample.addView(new ClockDial(this, look, false), new LinearLayout.LayoutParams(U.dp(72), U.dp(72)));
+    }
+
+    private void weatherSample(LinearLayout sample, CardLook look) {
+        String town = prefs.sp.getString("wxPlace", "");
+        sample.addView(lines(U.text(this, 15, look.ink(), U.MEDIUM), town.isEmpty() ? "Your town" : town,
+                U.text(this, 44, look.strong(), U.LIGHT), prefs.units().equals("F") ? "72\u00b0" : "22\u00b0"), new LinearLayout.LayoutParams(0, WRAP, 1));
+        ImageView sun = new ImageView(this);
+        WeatherIcon w = new WeatherIcon(Glyph.SUN);
+        w.onLight = look.light;
+        sun.setImageDrawable(w);
+        sample.addView(sun, new LinearLayout.LayoutParams(U.dp(40), U.dp(40)));
+    }
+
+    private void playerSample(LinearLayout sample, CardLook look) {
+        sample.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout top = new LinearLayout(this), bar = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView cover = new ImageView(this), play = new ImageView(this);
+        cover.setImageDrawable(new Glyph(Glyph.MUSIC, U.alpha(look.ink(), 0.7f)));
+        cover.setBackground(U.round(U.alpha(look.ink(), 0.12f), 10));
+        cover.setPadding(U.dp(14), U.dp(14), U.dp(14), U.dp(14));
+        top.addView(cover, new LinearLayout.LayoutParams(U.dp(52), U.dp(52)));
+        LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(0, WRAP, 1);
+        wide.setMarginStart(U.dp(12));
+        top.addView(lines(U.text(this, 16, look.ink(), U.MEDIUM), "Song", U.text(this, 13, U.alpha(look.ink(), 0.7f), U.REGULAR), "Artist"), wide);
+        play.setImageDrawable(new Glyph(Glyph.PLAY, look.strong()));
+        top.addView(play, new LinearLayout.LayoutParams(U.dp(32), U.dp(32)));
+        sample.addView(top, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, WRAP));
+        View done = new View(this), left = new View(this);
+        done.setBackground(U.round(look.strong(), 2.5f));
+        left.setBackground(U.round(U.alpha(look.ink(), 0.24f), 2.5f));
+        bar.addView(done, new LinearLayout.LayoutParams(0, U.dp(5), 2));
+        bar.addView(left, new LinearLayout.LayoutParams(0, U.dp(5), 3));
+        LinearLayout.LayoutParams under = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, WRAP);
+        under.topMargin = U.dp(12);
+        sample.addView(bar, under);
+    }
+
     /** Round color samples, the chosen one with a ring around it and its name on top. */
-    private void swatches(LinearLayout card, String pref, String[] keys, String[] names, String current) {
-        LinearLayout all = rowBase(card, name(keys, names, current), null);
+    private void swatches(LinearLayout into, String card, String pref, String[] keys, String[] names, String current) {
+        LinearLayout all = rowBase(into, name(keys, names, current), null);
         View head = all.getChildAt(0);
         all.removeAllViews();
         all.setOrientation(LinearLayout.VERTICAL);
@@ -1102,11 +1169,11 @@ public class SettingsActivity extends Activity {
             GradientDrawable dot = new GradientDrawable(), ring = new GradientDrawable();
             dot.setShape(GradientDrawable.OVAL);
             ring.setShape(GradientDrawable.OVAL);
-            if (k.equals(ClockLook.AUTO)) { dot.setOrientation(GradientDrawable.Orientation.TL_BR); dot.setColors(new int[]{0xff3a3f78, 0xff7a5a86, 0xffa86a62}); }
-            else if (k.equals(ClockLook.CUSTOM) && !on) {
+            if (k.equals(CardLook.AUTO)) { dot.setOrientation(GradientDrawable.Orientation.TL_BR); dot.setColors(new int[]{0xff3a3f78, 0xff7a5a86, 0xffa86a62}); }
+            else if (k.equals(CardLook.CUSTOM) && !on) {
                 dot.setGradientType(GradientDrawable.SWEEP_GRADIENT);
                 dot.setColors(new int[]{0xffff453a, 0xffffd60a, 0xff30d158, 0xff40c8e0, 0xff0a84ff, 0xffbf5af2, 0xffff453a});
-            } else dot.setColor(pref.equals("clockAccent") && k.equals(ClockLook.WALLPAPER) ? getColor(android.R.color.system_accent1_400) : ClockLook.paper(this, prefs.sp, k));
+            } else dot.setColor(pref.endsWith("Accent") && k.equals(CardLook.WALLPAPER) ? getColor(android.R.color.system_accent1_400) : CardLook.paper(this, prefs.sp, card, k));
             dot.setStroke(Math.max(1, U.dp(0.7f)), dark ? 0x40ffffff : 0x26000000);
             ring.setColor(0);
             if (on) ring.setStroke(U.dp(2.5f), blue);

@@ -48,7 +48,8 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
     float corner; // the Control Center's module corner: the artwork keeps clear of it
     private static final int FULL = 0, LINE = 1, SQUARE = 2, POSTER = 3; // poster: big and tall, the cover fills what the words and buttons leave
     private int mode = -1;
-    private final int ink, ink2;
+    private final int ink, ink2, strong; // strong: the play button and the progress, in the accent if one is chosen
+    private final CardLook look;
     private PlaybackState.CustomAction shuffleAction, saveAction;
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
@@ -65,10 +66,14 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         this.l = l;
         U.Pal p = l.pal;
         this.menu = menu;
-        ink = 0xffffffff;
-        ink2 = 0xb8ffffff;
+        look = menu ? null : new CardLook(l, l.prefs, CardLook.PLAYER, true);
+        ink = menu ? 0xffffffff : look.ink();
+        ink2 = U.alpha(ink, ink == 0xffffffff ? 0.72f : 0.62f);
+        strong = menu ? ink : look.strong();
         Sq.clip(this, U.dp(U.R_CARD));
-        setBackground(menu ? U.round(U.alpha(p.fg, p.dark ? 0.06f : 0.05f), U.R_CARD) : plain());
+        if (menu) setBackground(U.round(U.alpha(p.fg, p.dark ? 0.06f : 0.05f), U.R_CARD));
+        else if (look.auto) paint(plain());
+        else setBackground(look.background());
 
         row = new LinearLayout(l);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -142,7 +147,7 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         controls.setGravity(Gravity.CENTER_VERTICAL);
         shuffle = button(new Icon(Icon.SHUFFLE, ink), "Shuffle", 0.27f);
         prev = button(new Icon(Icon.PREV, ink), "Previous track", 0.2f);
-        play = button(new Glyph(Glyph.PLAY, ink), "Play", 0.13f);
+        play = button(new Glyph(Glyph.PLAY, strong), "Play", 0.13f);
         next = button(new Icon(Icon.NEXT, ink), "Next track", 0.2f);
         save = button(new Icon(Icon.ADD, ink), "Save to your library", 0.27f);
         col.addView(controls, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -156,7 +161,7 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
             if (playingNow) m.getTransportControls().pause(); else m.getTransportControls().play();
             lastWantPlaying = !playingNow;
             lastToggle = android.os.SystemClock.uptimeMillis();
-            play.setImageDrawable(new Glyph(lastWantPlaying ? Glyph.PAUSE : Glyph.PLAY, ink));
+            play.setImageDrawable(new Glyph(lastWantPlaying ? Glyph.PAUSE : Glyph.PLAY, strong));
         });
         prev.setOnClickListener(v -> Media.skip(l, v, false));
         next.setOnClickListener(v -> Media.skip(l, v, true));
@@ -393,15 +398,21 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
 
     private static Drawable shade(int from, int to) { return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{from, to}); }
 
+    /** As see-through as Settings says. */
+    private void paint(Drawable d) {
+        d.setAlpha(Math.round(255 * look.solid()));
+        setBackground(d);
+    }
+
     private int tintOf = -1;
 
     /** The card takes its color from the cover: its strongest one, as a single deep tone. */
     private void tint(Bitmap a) {
-        if (menu) return;
+        if (menu || !look.auto) return;
         int id = a == null ? 0 : a.getGenerationId();
         if (id == tintOf) return;
         tintOf = id;
-        if (a == null) { setBackground(plain()); return; }
+        if (a == null) { paint(plain()); return; }
         try {
             Bitmap soft = a.getConfig() == Bitmap.Config.HARDWARE ? a.copy(Bitmap.Config.ARGB_8888, false) : a;
             final int N = 24, BINS = 12;
@@ -425,8 +436,8 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
             while (Color.luminance(Color.HSVToColor(hsv)) > (olive ? 0.06f : 0.11f)) hsv[2] *= 0.95f;
             int light = Color.HSVToColor(hsv);
             hsv[2] *= 0.62f;
-            setBackground(shade(light, Color.HSVToColor(hsv)));
-        } catch (RuntimeException e) { setBackground(plain()); }
+            paint(shade(light, Color.HSVToColor(hsv)));
+        } catch (RuntimeException e) { paint(plain()); }
     }
 
     private boolean blank;
@@ -476,8 +487,8 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         Apps.App app = l.apps.first(m.getPackageName());
         appIcon.setImageBitmap(app != null ? l.apps.icon(app) : null);
         appIcon.setVisibility(app != null ? VISIBLE : GONE);
-        seek.setColor(ink);
-        play.setImageDrawable(new Glyph(Media.playing() ? Glyph.PAUSE : Glyph.PLAY, ink));
+        seek.setColor(strong);
+        play.setImageDrawable(new Glyph(Media.playing() ? Glyph.PAUSE : Glyph.PLAY, strong));
         play.setContentDescription(Media.playing() ? "Pause" : "Play");
         // extras the player offers (Spotify: shuffle and add/remove from library)
         shuffleAction = action(m, "shuffle");
@@ -532,7 +543,7 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         if (menu) { prev.setVisibility(VISIBLE); next.setVisibility(VISIBLE); }
         idleNow = true;
         applySize();
-        play.setImageDrawable(new Glyph(Glyph.PLAY, ink));
+        play.setImageDrawable(new Glyph(Glyph.PLAY, strong));
         output.setText("This phone");
     }
 
@@ -635,7 +646,7 @@ final class NowPlayingCard extends HoldFrame implements Media.Listener {
         Seek() {
             super(l);
             track.setColor(U.alpha(ink, 0.24f));
-            fill.setColor(ink);
+            fill.setColor(strong);
             setContentDescription("Song position");
         }
 

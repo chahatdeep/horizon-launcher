@@ -7,9 +7,11 @@ import android.graphics.drawable.GradientDrawable;
 
 import java.util.Calendar;
 
-/** The colors of the clock card: its background, accent and dial, as chosen in Settings, and the text color that reads on them. */
-final class ClockLook {
+/** The colors of one of Horizon's cards (clock, weather or Now Playing), as chosen in Settings, and the text color that reads on them. */
+final class CardLook {
     static final String AUTO = "auto", WALLPAPER = "wallpaper", CUSTOM = "custom";
+    /** The cards; each one's settings start with its name. */
+    static final String CLOCK = "clock", WEATHER = "wx", PLAYER = "np";
     /** Background and accent choices, as hex; the names are what Settings shows and says. */
     static final String[] PAPERS = {AUTO, WALLPAPER, "000000", "1c1c1e", "48484a", "ffffff", "f3ead7", "14213d", "1f5fbf", "0f766e", "2f6b3c", "5b3a8c", "8c2f4b", "b8501f", "cfb87c", CUSTOM};
     static final String[] PAPER_NAMES = {"Automatic", "Match the wallpaper", "Black", "Graphite", "Gray", "White", "Cream", "Navy", "Blue", "Teal", "Green", "Purple", "Berry", "Rust", "Gold", "Custom"};
@@ -24,16 +26,21 @@ final class ClockLook {
     final boolean whiteFace;
     /** The chosen accent, or 0. */
     final int accent;
+    /** No background was chosen: the hour, the weather or the album cover decides. */
+    final boolean auto;
     private final boolean sky;
+    private final String card;
     private final int base, clear;
 
-    ClockLook(Context c, Prefs prefs, boolean dark) {
+    CardLook(Context c, Prefs prefs, String card, boolean dark) {
         android.content.SharedPreferences sp = prefs.sp;
-        String paper = sp.getString("clockBg", AUTO), tint = sp.getString("clockAccent", AUTO), face = sp.getString("clockFace", AUTO);
-        boolean auto = paper.equals(AUTO);
-        sky = auto && prefs.clockCard().equals("digits");
-        base = auto ? dark ? 0xff1c1c1e : 0xffffffff : paper(c, sp, paper);
-        clear = U.clampInt(sp.getInt("clockClear", 0), 0, 90);
+        String paper = sp.getString(card + "Bg", AUTO), tint = sp.getString(card + "Accent", AUTO), face = sp.getString("clockFace", AUTO);
+        boolean clock = card.equals(CLOCK);
+        this.card = card;
+        auto = paper.equals(AUTO);
+        sky = auto && (!clock || prefs.clockCard().equals("digits"));
+        base = auto ? dark || !clock ? 0xff1c1c1e : 0xffffffff : paper(c, sp, card, paper);
+        clear = U.clampInt(sp.getInt(card + "Clear", 0), 0, 90);
         light = !sky && Color.luminance(base) > 0.36f;
         float[] hsv = new float[3];
         Color.colorToHSV(base, hsv);
@@ -46,9 +53,9 @@ final class ClockLook {
         try { return 0xff000000 | Integer.parseInt(s, 16); } catch (NumberFormatException e) { return otherwise; }
     }
 
-    static int paper(Context c, android.content.SharedPreferences sp, String key) {
+    static int paper(Context c, android.content.SharedPreferences sp, String card, String key) {
         if (key.equals(WALLPAPER)) return c.getColor(android.R.color.system_accent1_700);
-        if (key.equals(CUSTOM)) return custom(sp.getInt("clockHue", 58), sp.getInt("clockTone", 35));
+        if (key.equals(CUSTOM)) return custom(sp.getInt(card + "Hue", 58), sp.getInt(card + "Tone", 35));
         return hex(key, 0xff1c1c1e);
     }
 
@@ -65,6 +72,12 @@ final class ClockLook {
         return frosted ? ink() : light ? 0xffff3b30 : 0xffff6961;
     }
 
+    /** The one thing on the card that carries the accent: the temperature, or the play button and the progress bar. */
+    int strong() { return accent == 0 ? ink() : readable(accent, light); }
+
+    /** 0 to 1: how solid the card is. */
+    float solid() { return (100 - clear) / 100f; }
+
     /** The accent as type: a pale one gets deeper on white, a dark one lighter on black. */
     private static int readable(int c, boolean onLight) {
         for (int i = 0; i < 8 && (onLight ? Color.luminance(c) > 0.3f : Color.luminance(c) < 0.18f); i++) c = U.over(c, onLight ? 0x26000000 : 0x26ffffff);
@@ -74,9 +87,10 @@ final class ClockLook {
     int ink() { return light ? 0xff000000 : 0xffffffff; }
 
     Drawable background() {
-        int[] at = sky ? hourSky() : frosted ? new int[]{U.over(base, light ? 0x1fffffff : 0x14ffffff), U.over(base, light ? 0x0f000000 : 0x33000000)} : new int[]{base, base};
+        int[] at = sky ? card.equals(CLOCK) ? hourSky() : card.equals(WEATHER) ? new int[]{0xff1a58a8, 0xff4186c8} : new int[]{0xff5f2c40, 0xff3b1b28} // the last two only stand in, on the sample in Settings
+                : frosted ? new int[]{U.over(base, light ? 0x1fffffff : 0x14ffffff), U.over(base, light ? 0x0f000000 : 0x33000000)} : new int[]{base, base};
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, at);
-        g.setAlpha(Math.round(255 * (100 - clear) / 100f));
+        g.setAlpha(Math.round(255 * solid()));
         return g;
     }
 

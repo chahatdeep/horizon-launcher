@@ -23,7 +23,7 @@ final class ClockDial extends View {
     private boolean running;
 
     /** figures: 1 to 12 and the day on it (the large one). */
-    ClockDial(Context c, ClockLook look, boolean figures) {
+    ClockDial(Context c, CardLook look, boolean figures) {
         super(c);
         boolean white = look.whiteFace;
         light = look.light;
