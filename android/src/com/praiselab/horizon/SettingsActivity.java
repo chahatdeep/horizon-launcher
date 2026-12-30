@@ -346,6 +346,8 @@ public class SettingsActivity extends Activity {
         toggle(c, "Conditions and high / low", null, "wxHiLo", prefs.sp.getBoolean("wxHiLo", true));
         toggle(c, "Animated weather", "Moving sky. Uses some battery", "wxAnimated", prefs.sp.getBoolean("wxAnimated", false));
         secondCity(c);
+        if (prefs.glance() && Town.chosen(prefs.sp) != null)
+            choice(c, "Show second city", new String[]{"one", "own"}, new String[]{"On the weather card", "On its own card"}, "wx2Card", prefs.cityApart() ? "own" : "one");
         c = group("Clock");
         choice(c, "Clock style", new String[]{"bold", "thin"}, new String[]{"Bold", "Thin"}, "clockWeight", prefs.sp.getString("clockWeight", "bold"));
         toggle(c, "Long date", null, "dateLong", prefs.sp.getBoolean("dateLong", false));
@@ -921,7 +923,7 @@ public class SettingsActivity extends Activity {
         r.setOnClickListener(x -> {
             prefs.put("wx2", chosen ? "" : t.toString());
             hideKeyboard();
-            U.toast(this, chosen ? t.name + " removed from Home" : t.name + " is on Home" + (prefs.glance() ? ". Swipe the weather card to switch." : ""));
+            U.toast(this, chosen ? t.name + " removed from Home" : t.name + (!prefs.glance() ? " is on Home" : prefs.cityApart() ? " is on Home. Swipe the weather card to switch." : " is on your weather card"));
             if (chosen) render(); else back();
         });
     }

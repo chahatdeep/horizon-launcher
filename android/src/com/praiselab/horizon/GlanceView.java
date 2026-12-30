@@ -37,6 +37,12 @@ final class GlanceView extends HoldFrame {
     private final LinearLayout zone;
     private final TextView[] zones = new TextView[Cities.MAX];
     private final ImageView icon;
+    /** The second city, small on this card: its name (null: none), figures and symbol, and what a tap opens. */
+    private String town2;
+    private final TextView name2, temp2;
+    private final ImageView icon2;
+    /** Width the second city takes beside the weather here, on a low wide card. */
+    private float reserve;
     private final WeatherSky sky;
     private final LinearLayout outer;
     private int animatedGlyph = -2;
@@ -80,6 +86,9 @@ final class GlanceView extends HoldFrame {
         place = label(INK);
         cond = label(INK);
         range = label(INK);
+        name2 = label(INK);
+        temp2 = label(INK);
+        icon2 = new ImageView(l);
 
         // the clock opens Alarms, the date and the event the calendar, the weather the weather app
         for (View v : new View[]{time, zone}) v.setOnClickListener(x -> l.startSafely(l.direct(new Intent(AlarmClock.ACTION_SHOW_ALARMS))));
@@ -133,12 +142,18 @@ final class GlanceView extends HoldFrame {
     /** Puts the pieces where this shape of card wants them; type follows the card's size. */
     private void arrange() {
         final int WRAP = LinearLayout.LayoutParams.WRAP_CONTENT, FILL = LinearLayout.LayoutParams.MATCH_PARENT;
-        for (View v : new View[]{date, time, zone, nextLine, icon, temp, place, cond, range})
+        for (View v : new View[]{date, time, zone, nextLine, icon, temp, place, cond, range, name2, temp2, icon2})
             if (v.getParent() != null) ((android.view.ViewGroup) v.getParent()).removeView(v);
         outer.removeAllViews();
         boolean square = sizedW < sizedH * 1.35f;
+        // the second city: a line across the foot, or a column at the end of a low wide card with room for it
+        boolean two = town2 != null && !clock && !city, foot = two && (square || sizedH > U.dp(130)), aside = two && !foot && sizedW >= U.dp(330);
+        int footH = foot ? U.dp(square ? 40 : 44) : 0, high = sizedH - (square ? 0 : footH);
         float k = square ? U.clamp(Math.min(sizedH / (float) U.dp(186), sizedW / (float) U.dp(172)), 0.7f, 1.7f)
-                : U.clamp(sizedH / (float) U.dp(88), 0.8f, 1.7f), text = Math.min(k, 1.25f);
+                : U.clamp(high / (float) U.dp(88), 0.8f, 1.7f), text = Math.min(k, 1.25f);
+        reserve = 0;
+        px(name2, U.dp(13) * text);
+        px(temp2, U.dp(foot ? 16 : 19) * text);
         for (TextView t : new TextView[]{nextLine, cond, range, zones[0], zones[1], zones[2]}) px(t, U.dp(13) * text);
         zone.setGravity(square ? Gravity.START : Gravity.END);
         for (TextView t : new TextView[]{place, date}) px(t, U.dp(square ? 16 : 15) * text);
@@ -150,36 +165,57 @@ final class GlanceView extends HoldFrame {
         temp.setPadding(0, 0, 0, 0);
         temp.setTranslationX(-U.dp(2) * k); // large figures carry space at their left: bring them to the edge of the words
         time.setTranslationX(-U.dp(2) * k);
-        icon.setTranslationX(square ? -U.dp(2) : 0);
+        icon.setTranslationX(square && !foot ? -U.dp(2) : 0);
         outer.setPadding(side, square ? side : 0, side, square ? side : 0);
         outer.setBaselineAligned(false);
+        if (square && foot) { // what does not fit is taken from the large figures
+            int need = 2 * side + footH + 2 * line + place.getLineHeight() + temp.getLineHeight() + cond.getLineHeight() + range.getLineHeight() + U.dp(8);
+            if (need > sizedH) px(temp, tempPx *= U.clamp(1f - (need - sizedH) / (float) temp.getLineHeight(), 0.6f, 1f));
+        }
+        LinearLayout outer = this.outer; // the weather here; with a line under it, a part of the card
+        if (foot && !square) {
+            outer = group(LinearLayout.HORIZONTAL, Gravity.CENTER_VERTICAL);
+            this.outer.setOrientation(LinearLayout.VERTICAL);
+            this.outer.setPadding(side, high > U.dp(130) ? side : U.dp(8), side, U.dp(10));
+            this.outer.addView(outer, lp(FILL, 0, 1, 0));
+        }
+        if (aside) {
+            reserve = Math.min(sizedW * 0.3f, Math.max(width(name2), width(temp2) + U.dp(24) * text)) + 2 * side;
+            tight = false;
+            if (crowded()) { aside = false; reserve = 0; }
+        }
         if (square) {
             outer.setOrientation(LinearLayout.VERTICAL);
             outer.setGravity(Gravity.START);
-            outer.addView(clock ? date : place, lp(FILL, WRAP, 0, 0));
+            if (foot) { // the symbol moves up beside the town and leaves its line to the second city
+                LinearLayout top = group(LinearLayout.HORIZONTAL, Gravity.CENTER_VERTICAL);
+                top.addView(place, lp(0, WRAP, 1, 0));
+                top.addView(icon, lp(s, s, 0, 0));
+                outer.addView(top, lp(FILL, WRAP, 0, 0));
+            } else outer.addView(clock ? date : place, lp(FILL, WRAP, 0, 0));
             outer.addView(clock ? time : temp, lp(WRAP, WRAP, 0, clock ? line : 0));
             outer.addView(new View(l), lp(1, 0, 1, 0));
-            if (!clock) outer.addView(icon, lp(s, s, 0, 0));
+            if (!clock && !foot) outer.addView(icon, lp(s, s, 0, 0));
             outer.addView(clock ? nextLine : cond, lp(FILL, WRAP, 0, line));
             outer.addView(clock ? zone : range, lp(FILL, WRAP, 0, line));
         } else if (!clock && (tight = crowded())) {
-            boolean tall = sizedH > U.dp(130);
-            if (tall) outer.setPadding(side, side, side, side);
+            boolean tall = high > U.dp(130);
+            if (tall && !foot) outer.setPadding(side, side, side, side);
             outer.setOrientation(LinearLayout.VERTICAL);
             outer.setGravity(Gravity.CENTER_VERTICAL);
-            LinearLayout top = group(LinearLayout.HORIZONTAL, Gravity.CENTER_VERTICAL), foot = group(LinearLayout.HORIZONTAL, Gravity.CENTER_VERTICAL),
+            LinearLayout top = group(LinearLayout.HORIZONTAL, Gravity.CENTER_VERTICAL), low = group(LinearLayout.HORIZONTAL, Gravity.CENTER_VERTICAL),
                     words = group(LinearLayout.VERTICAL, Gravity.END);
             top.addView(place, lp(0, WRAP, 1, 0));
             top.addView(icon, lp(s, s, 0, 0));
-            foot.addView(temp, lp(WRAP, WRAP, 0, 0));
+            low.addView(temp, lp(WRAP, WRAP, 0, 0));
             words.addView(cond, lp(WRAP, WRAP, 0, 0));
             words.addView(range, lp(WRAP, WRAP, 0, line));
             LinearLayout.LayoutParams beside = lp(0, WRAP, 1, 0);
             beside.setMarginStart(U.dp(GAP));
-            foot.addView(words, beside);
+            low.addView(words, beside);
             outer.addView(top, lp(FILL, WRAP, 0, 0));
             if (tall) outer.addView(new View(l), lp(1, 0, 1, 0));
-            outer.addView(foot, lp(FILL, WRAP, 0, 0));
+            outer.addView(low, lp(FILL, WRAP, 0, 0));
         } else {
             outer.setOrientation(LinearLayout.HORIZONTAL);
             outer.setGravity(Gravity.CENTER_VERTICAL);
@@ -189,9 +225,9 @@ final class GlanceView extends HoldFrame {
             if (!clock) right.addView(icon, lp(s, s, 0, 0));
             right.addView(clock ? nextLine : cond, lp(WRAP, WRAP, 0, line));
             right.addView(clock ? zone : range, lp(WRAP, WRAP, 0, line));
-            boolean tall = sizedH > U.dp(130); // two rows: the halves sit in opposite corners instead of floating midway
+            boolean tall = high > U.dp(130); // two rows: the halves sit in opposite corners instead of floating midway
             if (tall) {
-                outer.setPadding(side, side, side, side);
+                if (!foot) outer.setPadding(side, side, side, side);
                 left.setGravity(Gravity.START | Gravity.TOP);
                 right.setGravity(Gravity.END | Gravity.BOTTOM);
             }
@@ -199,11 +235,54 @@ final class GlanceView extends HoldFrame {
             outer.addView(right, lp(WRAP, tall ? FILL : WRAP, 0, 0));
             nextLine.setMaxWidth(Math.round(sizedW * 0.5f));
         }
+        if (foot || aside) second(foot, side, text);
         wide = !square;
         if (square) tight = false;
         if (!clock) { cond.setSingleLine(!tight); if (tight) cond.setMaxLines(2); cond.setGravity(tight ? Gravity.END : Gravity.START); }
         if (clock) showZones();
         showWeather();
+    }
+
+    /** The second city: "Delhi  (symbol) 18" under a hairline, or its name over them beside an upright one. */
+    private void second(boolean foot, int side, float text) {
+        final int WRAP = LinearLayout.LayoutParams.WRAP_CONTENT, FILL = LinearLayout.LayoutParams.MATCH_PARENT;
+        int s = Math.round(U.dp(foot ? 18 : 20) * text), hair = Math.max(1, U.dp(0.7f));
+        View rule = new View(l);
+        rule.setBackgroundColor(0x40ffffff);
+        LinearLayout g = group(foot ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL, foot ? Gravity.CENTER_VERTICAL : Gravity.END), figures = group(LinearLayout.HORIZONTAL, Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams at = lp(WRAP, WRAP, 0, 0);
+        at.setMarginStart(U.dp(5));
+        figures.addView(icon2, lp(s, s, 0, 0));
+        figures.addView(temp2, at);
+        g.addView(name2, foot ? lp(0, WRAP, 1, 0) : lp(WRAP, WRAP, 0, 0));
+        g.addView(figures, lp(WRAP, WRAP, 0, foot ? 0 : U.dp(4)));
+        g.setContentDescription(name2.getText() + ", " + temp2.getContentDescription());
+        g.setOnClickListener(x -> l.onCityTap());
+        if (foot) {
+            g.setMinimumHeight(U.dp(28)); // easy to hit
+            outer.addView(rule, lp(FILL, hair, 0, U.dp(7)));
+            outer.addView(g, lp(FILL, WRAP, 0, U.dp(2)));
+        } else {
+            LinearLayout.LayoutParams r = lp(hair, Math.round(sizedH * 0.5f), 0, 0);
+            r.setMarginStart(side);
+            r.setMarginEnd(side);
+            outer.addView(rule, r);
+            name2.setMaxWidth(Math.round(sizedW * 0.3f));
+            outer.addView(g, lp(WRAP, WRAP, 0, 0));
+        }
+        if (foot) name2.setMaxWidth(Integer.MAX_VALUE);
+    }
+
+    /** The weather in the second city, small on this card; name null: none. */
+    void setCity(String name, Wx w) {
+        if (name == null && town2 == null) return;
+        town2 = name;
+        name2.setText(name == null ? "" : name);
+        temp2.setText(w == null ? "--" : w.text);
+        temp2.setContentDescription(w == null ? "no weather yet" : w.text + " " + w.detail);
+        icon2.setImageDrawable(w == null ? null : new WeatherIcon(w.glyph));
+        icon2.setVisibility(w == null ? GONE : VISIBLE);
+        if (sizedW > 0) arrange();
     }
 
     private static final int GAP = 8;
@@ -224,7 +303,7 @@ final class GlanceView extends HoldFrame {
     private static float width(TextView t) { return t.getPaint().measureText(t.getText().toString()); }
 
     /** What the temperature leaves beside it, inside the card. */
-    private float besideTemp() { return sizedW - outer.getPaddingLeft() - outer.getPaddingRight() - U.dp(GAP) - width(temp); }
+    private float besideTemp() { return sizedW - outer.getPaddingLeft() - outer.getPaddingRight() - U.dp(GAP) - width(temp) - reserve; }
 
     /** A wide weather card whose words would push into the town or the temperature. */
     private boolean crowded() {

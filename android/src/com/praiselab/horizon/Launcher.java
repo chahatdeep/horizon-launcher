@@ -1053,6 +1053,7 @@ public class Launcher extends Activity implements Workspace.Listener {
             onFocus = !onFeed && cur < homeIndex();
             if (cur > lastHomeIndex()) panelAt = cur - firstPanelIndex(); else homeAt = Math.max(0, cur - homeIndex());
         }
+        ensureCity();
         reconcileHome();
         final int panelY = panelAt >= 0 && panelAt < panels.size() ? panels.get(panelAt).getScrollY() : 0, panelWas = panelAt;
         views.clear();
@@ -2393,6 +2394,10 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (i.type == Item.STACK) for (Item c : store.children(i.id)) if (c.type == Item.GLANCE) glanceGone = true;
         boolean cityGone = GlanceView.isCity(i);
         if (i.type == Item.STACK) for (Item c : store.children(i.id)) if (GlanceView.isCity(c)) cityGone = true;
+        if (!prefs.cityApart()) { // it was on the weather card that goes
+            List<Item> going = i.type == Item.STACK ? store.children(i.id) : java.util.Collections.singletonList(i);
+            for (Item c : going) if (c.type == Item.GLANCE && !GlanceView.isClock(c)) cityGone = true;
+        }
         if (cityGone) prefs.sp.edit().remove("wx2").remove("wx2Last").apply(); // the setting follows the card
         store.remove(i);
         // the Horizon Now card removed in any way (dragged to Remove, inside a stack) stays removed: the setting follows
@@ -3193,9 +3198,10 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     /** The weather in the city picked in Settings. It needs no location: the town's place on the map is kept with its name. */
     private void refreshCity(boolean force) {
-        if (cityCard == null) return;
         final Town t = Town.chosen(prefs.sp);
-        cityCard.setPlace(t == null ? "" : t.name);
+        if (glance != null && (t == null || cityCard != null)) glance.setCity(null, null);
+        if (cityCard == null && (glance == null || t == null)) return;
+        if (cityCard != null) cityCard.setPlace(t == null ? "" : t.name);
         if (t == null) { cityCard.setWeather(null, true); return; }
         final String key = t.toString(), units = prefs.units();
         if (!key.equals(cityOf) || cityWx != null && !units.equals(cityWx.units)) { cityWx = null; cityAt = 0; }
@@ -3204,7 +3210,7 @@ public class Launcher extends Activity implements Workspace.Listener {
             String[] s = prefs.sp.getString("wx2Last", "").split("\n", 2);
             if (s.length == 2 && s[0].equals(key)) cityWx = Wx.saved(s[1], units);
         }
-        cityCard.setWeather(cityWx, false);
+        showCity(t);
         if (!force && System.currentTimeMillis() - cityAt < 30 * 60_000L) return;
         cityAt = System.currentTimeMillis();
         if (cloud == null) cloud = new Cloud(this);
@@ -3219,8 +3225,14 @@ public class Launcher extends Activity implements Workspace.Listener {
                 cityAt = System.currentTimeMillis() - 29 * 60_000L;
                 retryWeather();
             }
-            if (cityCard != null) cityCard.setWeather(cityWx, false);
+            showCity(t);
         }));
+    }
+
+    /** On its own card if there is one, else small on the weather card. */
+    private void showCity(Town t) {
+        if (cityCard != null) cityCard.setWeather(cityWx, false);
+        else if (glance != null) glance.setCity(t.name, cityWx);
     }
 
     /** The second city's forecast; before one is picked, the list to pick it from. */
@@ -3805,14 +3817,14 @@ public class Launcher extends Activity implements Workspace.Listener {
     /** The clock card shares the weather's place: it is the next one when you swipe. */
     private void addClockBehind(Item weather) { addBehind(weather, "clock"); }
 
-    /** The second city's card follows its setting: a new one goes behind the weather, or into the first gap when there is none. Returns a card it added. */
+    /** The second city's own card (when it is not on the weather card) follows its setting: a new one goes behind the weather, or into the first gap when there is none. Returns a card it added. */
     private Item ensureCity() {
         Item have = null, weather = null;
         for (Item i : store.items) {
             if (GlanceView.isCity(i)) have = i;
             else if (i.type == Item.GLANCE && !GlanceView.isClock(i)) weather = i;
         }
-        boolean want = Town.chosen(prefs.sp) != null;
+        boolean want = Town.chosen(prefs.sp) != null && (weather == null || prefs.cityApart()); // else it is small on the weather card
         if (want == (have != null)) return null;
         if (!want) {
             store.items.remove(have);
