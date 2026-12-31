@@ -17,7 +17,7 @@ public class BadgeService extends NotificationListenerService {
     @Override public void onNotificationPosted(StatusBarNotification sbn, RankingMap rankingMap) { soon(); }
     @Override public void onNotificationRemoved(StatusBarNotification sbn, RankingMap rankingMap) { soon(); }
     @Override public void onNotificationRankingUpdate(RankingMap rankingMap) { soon(); }
-    @Override public void onListenerDisconnected() { self = null; main.removeCallbacks(count); Badges.publish(new HashMap<>(), new HashMap<>()); }
+    @Override public void onListenerDisconnected() { self = null; main.removeCallbacks(count); Badges.publish(new HashMap<>(), new HashMap<>()); Live.none(); }
 
     private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable count = this::recount;
@@ -53,6 +53,7 @@ public class BadgeService extends NotificationListenerService {
         Map<String, Long> when = new HashMap<>();
         android.content.SharedPreferences sp = new Prefs(this).sp;
         boolean people = Badges.people(sp);
+        Live.read(this, sp, active, rm);
         for (StatusBarNotification sbn : active) {
             Notification n = sbn.getNotification();
             if (sbn.isOngoing() || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) continue;

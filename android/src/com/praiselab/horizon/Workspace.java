@@ -64,6 +64,11 @@ final class Workspace extends ViewGroup {
         return super.dispatchTouchEvent(e);
     }
 
+    private EditMode edit() { return getContext() instanceof Launcher ? ((Launcher) getContext()).edit : null; }
+    /** While Home is edited only the Home pages can be reached. */
+    private int lo() { return edit() != null ? firstHomePage() : 0; }
+    private int hi() { return edit() != null ? Math.min(getChildCount() - 1, ((Launcher) getContext()).lastHomeIndex()) : getChildCount() - 1; }
+
     @Override
     protected void onMeasure(int ws, int hs) {
         int w = MeasureSpec.getSize(ws), h = MeasureSpec.getSize(hs);
@@ -103,7 +108,7 @@ final class Workspace extends ViewGroup {
                 if (!scrolling && covered()) return false;
                 float dx = e.getX() - downX, dy = e.getY() - downY;
                 if (!scrolling && !inStack && feed == null && current == 0 && dx > slop && Math.abs(dx) > Math.abs(dy) * 1.3f
-                        && overlay != null && overlay.ready()) {
+                        && overlay != null && overlay.ready() && edit() == null) {
                     overlayDrag = true;
                     getParent().requestDisallowInterceptTouchEvent(true);
                     overlay.start();
@@ -181,7 +186,7 @@ final class Workspace extends ViewGroup {
     /** The pages move with the finger. */
     private void follow(float x) {
         float d = lastX - x, nx = getScrollX() + d;
-        if (nx < 0 || nx > (getChildCount() - 1) * getWidth()) d *= 0.35f; // rubber band at the ends
+        if (nx < lo() * getWidth() || nx > hi() * getWidth()) d *= 0.35f; // rubber band at the ends
         scrollBy(Math.round(d), 0);
         lastX = x;
     }
@@ -190,7 +195,7 @@ final class Workspace extends ViewGroup {
     private float flingV;
 
     void snapTo(int page) {
-        page = Math.max(0, Math.min(getChildCount() - 1, page));
+        page = Math.max(lo(), Math.min(hi(), page));
         scroller.abortAnimation();
         boolean changed = page != current;
         current = page;
@@ -213,8 +218,8 @@ final class Workspace extends ViewGroup {
     void scrub(float pagePos) {
         spring.cancel();
         scroller.abortAnimation();
-        float max = getChildCount() - 1, p = pagePos;
-        if (p < 0) p = -(1f - 1f / (1f - p * 0.9f)) * 0.32f;
+        float min = lo(), max = hi(), p = pagePos;
+        if (p < min) p = min - (1f - 1f / (1f + (min - p) * 0.9f)) * 0.32f;
         else if (p > max) p = max + (1f - 1f / (1f + (p - max) * 0.9f)) * 0.32f;
         scrollTo(Math.round(p * getWidth()), 0);
     }

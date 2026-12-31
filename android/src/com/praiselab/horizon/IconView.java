@@ -72,6 +72,9 @@ final class IconView extends View {
         if (folderHover != on) { folderHover = on; invalidate(); }
     }
 
+    /** Where the icon was drawn. */
+    RectF box() { return dst; }
+
     int contentHeight() {
         return iconPx + (showLabel ? U.dp(6) + Math.round(tp.descent() - tp.ascent()) : 0);
     }

@@ -227,6 +227,9 @@ final class TileView extends View {
         c.drawPath(shape, edge);
     }
 
+    /** Where a small tile's icon was drawn. */
+    RectF box() { return r; }
+
     boolean small() { return item == null || (item.spanX == 1 && item.spanY == 1); }
     private boolean wide() { return item != null && item.spanX >= 3 && item.spanY <= 2; }
 

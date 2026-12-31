@@ -735,7 +735,7 @@ final class GlanceView extends HoldFrame {
                 long begin = c.getLong(2);
                 long mins = (begin - now) / 60_000L;
                 if (begin <= now) { // under way: it gives way to a meeting that starts within the hour
-                    running = new Object[]{"Now · " + title, id, c.getInt(5)}; // the one that began last
+                    running = new Object[]{"Now · " + title, id, c.getInt(5), begin}; // the one that began last
                     settled = now - begin > 15 * 60_000L;
                     continue;
                 }
@@ -747,7 +747,7 @@ final class GlanceView extends HoldFrame {
                 String when = mins < 60 ? "In " + Math.max(1, mins) + " min"
                         : days == 0 ? "Today " + clock : days == 1 ? "Tomorrow " + clock
                         : DateFormat.format("EEE", bc) + " " + clock;
-                return new Object[]{when + " · " + title, id, c.getInt(5)};
+                return new Object[]{when + " · " + title, id, c.getInt(5), begin};
             }
             if (running != null) return running;
         } catch (Exception ignored) { }

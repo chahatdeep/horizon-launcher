@@ -320,6 +320,10 @@ public class SettingsActivity extends Activity {
         toggle(c, "Weather and clock", "Swipe the weather card to see the clock", "glance", prefs.glance());
         toggle(c, "Live tile previews", "The latest notification on larger tiles", "previews", prefs.previews());
         toggle(c, "Add new apps to Home", null, "autoAdd", prefs.autoAdd());
+        Set<String> never = new HashSet<>(prefs.sp.getStringSet("suggestOff", new HashSet<>()));
+        value(c, "Never suggested", never.isEmpty() ? "None" : String.valueOf(never.size()), () -> Ask.apps(this, dark, "Never suggested", appList(), never,
+                s -> { prefs.sp.edit().putStringSet("suggestOff", new HashSet<>(s)).putLong("stamp", System.nanoTime()).apply(); render(); }));
+        note("Suggested apps is a card: hold an empty spot on Home, then My widgets. It learns from the time of day, on this phone only. A widget stack shows what fits the moment; hold it to turn that off.");
         c = group("Editing");
         toggle(c, "Lock Home layout", null, "locked", prefs.locked());
         row(c, "Tidy up Home", null, () -> { prefs.put("tidy", true); U.toast(this, "Home tidied up"); });
@@ -384,10 +388,21 @@ public class SettingsActivity extends Activity {
             choice(c, "Badges for", new String[]{"people", "all"}, new String[]{"People and calendar", "Every notification"}, "badgeWho", prefs.sp.getString("badgeWho", "people"));
             value(c, "Badges by app", null, () -> open(BY_APP));
         }
+        toggle(c, "Live card", "Timers, rides, deliveries and downloads while they run", "liveCard", Live.on(prefs.sp));
+        if (Live.on(prefs.sp)) {
+            Set<String> off = Live.off(prefs.sp), keys = new HashSet<>();
+            for (Apps.App a : appList()) if (off.contains(a.pkg)) keys.add(a.key);
+            value(c, "No live card from", off.isEmpty() ? "None" : String.valueOf(off.size()), () -> Ask.apps(this, dark, "No live card from", appList(), keys, s -> {
+                Set<String> pk = new HashSet<>();
+                for (Apps.App a : appList()) if (s.contains(a.key)) pk.add(a.pkg);
+                prefs.sp.edit().putStringSet("liveOff", pk).putLong("stamp", System.nanoTime()).apply();
+                render();
+            }));
+        }
         value(c, "Notification access", Badges.allowed(this) ? "Allowed" : "Off",
                 () -> { if (!go(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
                         .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, new ComponentName(this, BadgeService.class).flattenToString()))) go(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); });
-        note("People and calendar means messages, calls, events and reminders. Badges, live tile previews and Now Playing need notification access.");
+        note("People and calendar means messages, calls, events and reminders. Badges, live tile previews, the live card and Now Playing need notification access. The live card comes to the front of the first widget stack on Home; without a stack, a small one sits beside the page dots.");
         if (here().equals(BY_APP)) {
             building = BY_APP;
             c = group(null);

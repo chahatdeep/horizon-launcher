@@ -5,7 +5,7 @@ import org.json.JSONObject;
 
 /** One thing placed by the user: an app, folder, widget, pinned shortcut or the at-a-glance header. */
 final class Item {
-    static final int APP = 0, FOLDER = 1, WIDGET = 2, SHORTCUT = 3, GLANCE = 4, MEDIA = 5, STACK = 6;
+    static final int APP = 0, FOLDER = 1, WIDGET = 2, SHORTCUT = 3, GLANCE = 4, MEDIA = 5, STACK = 6, SUGGEST = 7;
     /** Containers: the home tiles, the dock, the app drawer (transient), the Widgets page, or a folder's id. */
     static final long DESKTOP = -100, HOTSEAT = -101, DRAWER = -102, PANEL = -103;
 

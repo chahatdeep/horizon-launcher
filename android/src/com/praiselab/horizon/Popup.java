@@ -60,6 +60,7 @@ final class Popup extends LinearLayout {
             sizes(item);
             action(Glyph.RESIZE, "Resize", p.fg, () -> l.showResize(anchor), false);
         }
+        if (!locked && from == DragLayer.FROM_HOME) action(Glyph.APPS, "Edit Home", p.fg, () -> l.startEdit(item), false);
         if (!locked && from == DragLayer.FROM_DRAWER) action(Glyph.PLUS, "Add to Home", p.fg, () -> l.addToHome(item), false);
         if (app != null && from != DragLayer.FROM_FOLDER) {
             boolean paused = Pause.apps(l.prefs.sp).contains(app.key);

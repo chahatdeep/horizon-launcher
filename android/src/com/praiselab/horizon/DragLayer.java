@@ -197,6 +197,8 @@ final class DragLayer extends FrameLayout {
         dragView.setY(r.top);
         offX = lastX - r.left;
         offY = lastY - r.top;
+        int more = l.edit != null && from == FROM_HOME ? l.edit.with(item).size() : 0;
+        if (more > 0) dragView.setForeground(new EditMode.Count(more + 1));
         dragView.animate().scaleX(1.08f).scaleY(1.08f).setDuration(150).start();
         src.setVisibility(INVISIBLE);
         src.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
@@ -216,7 +218,9 @@ final class DragLayer extends FrameLayout {
                     l.showAway(true);
                     l.onDragStart(dragItem, dragFrom);
                     boolean app = dragItem.type == Item.APP;
-                    bar.show(l.pal, dragFrom != FROM_DRAWER, app || dragItem.type == Item.SHORTCUT, app && l.canUninstall(dragItem));
+                    boolean many = l.edit != null && dragFrom == FROM_HOME && !l.edit.with(dragItem).isEmpty();
+                    if (many) l.edit.carry(dragItem);
+                    bar.show(l.pal, dragFrom != FROM_DRAWER, !many && (app || dragItem.type == Item.SHORTCUT), !many && app && l.canUninstall(dragItem));
                     bar.bringToFront();
                     dragView.bringToFront();
                 }
@@ -236,7 +240,7 @@ final class DragLayer extends FrameLayout {
     /** A widget held and let go: its outline and its menu. */
     void widgetMenu(View src, Item it) {
         l.showResize(src);
-        if (it.type == Item.STACK || it.type == Item.WIDGET || it.type == Item.GLANCE || it.type == Item.MEDIA || it.container == Item.PANEL) l.showStackMenu(src);
+        if (it.type == Item.STACK || it.type == Item.WIDGET || it.type == Item.GLANCE || it.type == Item.MEDIA || it.type == Item.SUGGEST || it.container == Item.PANEL) l.showStackMenu(src);
     }
 
     private void cancelPending() {

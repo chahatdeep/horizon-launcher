@@ -12,6 +12,20 @@ class HoldFrame extends FrameLayout {
     private boolean fired;
     private final Runnable hold = () -> { fired = true; performLongClick(); };
 
+    /** Where the finger came down, for a card whose menu depends on what was held. */
+    float heldX() { return dx; }
+    float heldY() { return dy; }
+
+    /** While Home is edited a card is picked or dragged as a whole; its own buttons and swipes rest. */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent e) {
+        EditMode edit = getContext() instanceof Launcher ? ((Launcher) getContext()).edit : null;
+        if (edit == null || !edit.covers(this)) return super.dispatchTouchEvent(e);
+        track(e);
+        if (e.getActionMasked() == MotionEvent.ACTION_UP && !fired && Math.hypot(e.getX() - dx, e.getY() - dy) < slop) edit.toggle(this);
+        return true;
+    }
+
     HoldFrame(Context c) {
         super(c);
         slop = ViewConfiguration.get(c).getScaledTouchSlop();

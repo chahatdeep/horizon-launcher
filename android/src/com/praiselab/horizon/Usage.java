@@ -69,7 +69,7 @@ final class Usage {
     private static java.util.Set<String> launchers;
 
     /** Home apps are left out of Recent; looked up once, not once per app. */
-    private static boolean isLauncher(Context c, String pkg) {
+    static synchronized boolean isLauncher(Context c, String pkg) {
         if (launchers == null) {
             launchers = new java.util.HashSet<>();
             for (android.content.pm.ResolveInfo r : c.getPackageManager().queryIntentActivities(
@@ -89,6 +89,7 @@ final class Usage {
 
     static void count(Context c, String key) {
         cache = null;
+        Habits.note(c, key);
         SharedPreferences d = c.getSharedPreferences("today", Context.MODE_PRIVATE);
         SharedPreferences.Editor e = d.edit();
         if (d.getInt("day", 0) != day()) e.clear().putInt("day", day());

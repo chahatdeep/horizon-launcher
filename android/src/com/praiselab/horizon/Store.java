@@ -94,6 +94,30 @@ final class Store {
                 if (!tmp.renameTo(file)) Files.write(file.toPath(), data);
             } catch (Exception ignored) { }
         });
+        if (onSave != null) onSave.run();
+    }
+
+    /** Runs after every save, on the main thread. */
+    Runnable onSave;
+
+    /** Everything on Home, as text (see History). */
+    String text() {
+        JSONArray a = new JSONArray();
+        try { for (Item i : items) a.put(i.json()); } catch (org.json.JSONException ignored) { }
+        return a.toString();
+    }
+
+    /** Puts such a text back. Numbers already given out are not used again. */
+    boolean set(String text) {
+        long next = nextId;
+        List<Item> was = new ArrayList<>(items);
+        try {
+            if (parse(new JSONObject().put("items", new JSONArray(text)))) { nextId = Math.max(next, nextId); return true; }
+        } catch (org.json.JSONException ignored) { }
+        items.clear();
+        items.addAll(was);
+        nextId = next;
+        return false;
     }
 
     Item add(Item i) {

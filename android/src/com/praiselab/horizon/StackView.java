@@ -22,7 +22,16 @@ final class StackView extends HoldFrame {
     private static final Map<Long, Integer> shown = new HashMap<>();
     final Item item;
     final List<View> cards = new ArrayList<>();
+    /** The card in front. The first ones are the stack's own; what is going on right now (Live) comes after them. */
     private int cur;
+    /** The card you left in front, where the stack goes back to after it changed by itself. */
+    private int own;
+    private final List<LiveCard> live = new ArrayList<>();
+    /** When you last swiped a stack: it then stays as it is for a while. */
+    private static final Map<Long, Long> touched = new HashMap<>();
+    private static final long LEAVE = 15 * 60000L;
+    private int incoming = -1; // the card a slide by itself brings in; -1: the neighbour
+    private boolean byItself;
     private final int slop;
     private float downX, downY, offset;
     private boolean swiping;
@@ -55,11 +64,12 @@ final class StackView extends HoldFrame {
         settleAnim = null;
         int w = Math.max(1, getWidth());
         if (settleDir != 0 && Math.abs(offset) > w / 2f) {
-            cur = wrap(cur + settleDir);
+            cur = incoming >= 0 ? incoming : wrap(cur + settleDir);
             offset += settleDir * w;
-            shown.put(item.id, cur);
-            ((Launcher) getContext()).prefs.sp.edit().putInt("stackShown" + item.id, cur).apply();
+            landed();
         }
+        incoming = -1;
+        byItself = false;
         layoutCards();
     }
 
@@ -74,7 +84,7 @@ final class StackView extends HoldFrame {
         }
         Integer s = shown.get(item.id);
         if (s == null) s = l.prefs.sp.getInt("stackShown" + item.id, 0); // remember the front card across restarts
-        cur = s != null && s < cards.size() ? s : 0;
+        cur = own = s != null && s < cards.size() ? s : 0;
         pill.setColor(0x59000000);
         setWillNotDraw(false);
         Sq.clip(this, U.dp(U.R_CARD)); // cards slide within the stack, never over what is beside it
@@ -86,6 +96,95 @@ final class StackView extends HoldFrame {
     static void remember(Launcher l, long stackId, int index) { show(stackId, index); l.prefs.sp.edit().putInt("stackShown" + stackId, index).apply(); }
 
     Item current() { return cards.isEmpty() ? null : (Item) cards.get(cur).getTag(); }
+
+    /** What is going on, if that is in front (it is no widget of yours: current() is null then). */
+    LiveCard liveFront() { return !cards.isEmpty() && cards.get(cur) instanceof LiveCard ? (LiveCard) cards.get(cur) : null; }
+
+    private int real() { return cards.size() - live.size(); }
+
+    /** A card came to rest in front. Only your own choice is remembered. */
+    private void landed() {
+        if (byItself) return;
+        touched.put(item.id, android.os.SystemClock.elapsedRealtime());
+        if (cur >= real()) return;
+        own = cur;
+        shown.put(item.id, cur);
+        ((Launcher) getContext()).prefs.sp.edit().putInt("stackShown" + item.id, cur).apply();
+    }
+
+    private boolean moving() { return swiping || settleAnim != null && settleAnim.isRunning(); }
+
+    /** The cards for what is going on, after the stack's own. A new one comes to the front (see think). */
+    void setLive(List<Live.Info> now, boolean animate) {
+        if (cards.isEmpty() || now.isEmpty() && live.isEmpty()) return;
+        if (moving()) { postDelayed(() -> { if (isAttachedToWindow()) ((Launcher) getContext()).liveChanged(true); }, 500); return; }
+        View front = cards.get(cur);
+        for (LiveCard c : new ArrayList<>(live)) {
+            boolean there = false;
+            for (Live.Info i : now) if (i.key.equals(c.info.key)) there = true;
+            if (there) continue;
+            live.remove(c);
+            cards.remove(c);
+            removeView(c);
+            if (front == c) front = null;
+        }
+        for (Live.Info i : now) {
+            LiveCard c = null;
+            for (LiveCard k : live) if (k.info.key.equals(i.key)) c = k;
+            if (c != null) { c.set(i); continue; }
+            c = new LiveCard((Launcher) getContext(), i);
+            c.setLongClickable(false);
+            c.setVisibility(INVISIBLE);
+            live.add(c);
+            cards.add(c);
+            addView(c, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+            touched.remove(item.id);
+        }
+        cur = front != null ? cards.indexOf(front) : Math.min(own, real() - 1);
+        layoutCards();
+        if (front == null && animate) { View v = cards.get(cur); v.setAlpha(0f); v.animate().alpha(1f).setDuration(260).start(); }
+    }
+
+    boolean smart() { return !((Launcher) getContext()).prefs.sp.getBoolean("stackStill" + item.id, false); }
+
+    /** True when a card in this stack changes with what you do or with the time of day. */
+    boolean wantsEvents() {
+        for (int k = 0; k < real(); k++) if (Launcher.showsEvents((Item) cards.get(k).getTag())) return true;
+        return false;
+    }
+
+    /**
+     * Brings the card that fits this moment to the front: what is going on, then the player while music plays, then the
+     * next event when it is close, then the weather in the morning; otherwise the one you left there.
+     */
+    void think(boolean playing, boolean eventSoon, int hour, boolean animate) {
+        if (cards.size() < 2 || moving()) return;
+        Long t = touched.get(item.id);
+        if (t != null && android.os.SystemClock.elapsedRealtime() - t < LEAVE) return;
+        int want = own;
+        if (smart()) {
+            int media = -1, event = -1, weather = -1;
+            for (int k = real() - 1; k >= 0; k--) {
+                Item i = (Item) cards.get(k).getTag();
+                if (i.type == Item.MEDIA) media = k;
+                if (Launcher.showsEvents(i) && (event < 0 || i.type == Item.WIDGET)) event = k;
+                if (i.type == Item.GLANCE && !GlanceView.isClock(i) && !GlanceView.isCity(i)) weather = k;
+            }
+            if (!live.isEmpty()) {
+                want = cards.indexOf(live.get(0));
+                for (LiveCard c : live) if (!Live.now.isEmpty() && c.info.key.equals(Live.now.get(0).key)) want = cards.indexOf(c);
+            }
+            else if (playing && media >= 0) want = media;
+            else if (eventSoon && event >= 0) want = event;
+            else if (hour >= 5 && hour < 9 && weather >= 0) want = weather;
+        }
+        want = Math.min(want, cards.size() - 1);
+        if (want == cur) return;
+        if (!animate || !isShown() || getWidth() == 0) { cur = want; offset = 0; layoutCards(); return; }
+        incoming = want;
+        byItself = true;
+        settle(1);
+    }
 
     int count() { return cards.size(); }
 
@@ -102,8 +201,8 @@ final class StackView extends HoldFrame {
             View c = cards.get(k);
             float tx;
             if (k == cur) tx = offset;
-            else if (cards.size() > 1 && k == wrap(cur + 1) && offset < 0) tx = offset + w;
-            else if (cards.size() > 1 && k == wrap(cur - 1) && offset > 0) tx = offset - w;
+            else if (cards.size() > 1 && k == (incoming >= 0 ? incoming : wrap(cur + 1)) && offset < 0) tx = offset + w;
+            else if (cards.size() > 1 && k == (incoming >= 0 ? incoming : wrap(cur - 1)) && offset > 0) tx = offset - w;
             else { c.setVisibility(INVISIBLE); continue; }
             c.setVisibility(VISIBLE);
             c.setTranslationX(tx);
@@ -194,17 +293,18 @@ final class StackView extends HoldFrame {
         settleAnim = a;
         settleDir = dir;
         // the closer the card already is, the shorter the slide
-        a.setDuration(Math.max(120, Math.round(260 * Math.abs(to - from) / Math.max(1f, getWidth()))));
+        a.setDuration(byItself ? 420 : Math.max(120, Math.round(260 * Math.abs(to - from) / Math.max(1f, getWidth()))));
         a.setInterpolator(new DecelerateInterpolator(1.6f));
         a.addUpdateListener(an -> { offset = (float) an.getAnimatedValue(); layoutCards(); });
         a.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(android.animation.Animator an) {
                 if (dir != 0) {
-                    cur = wrap(cur + dir);
-                    shown.put(item.id, cur);
-                    ((Launcher) getContext()).prefs.sp.edit().putInt("stackShown" + item.id, cur).apply();
-                    performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+                    cur = incoming >= 0 ? incoming : wrap(cur + dir);
+                    landed();
+                    if (!byItself) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
                 }
+                incoming = -1;
+                byItself = false;
                 offset = 0;
                 layoutCards();
                 removeCallbacks(hideDots);

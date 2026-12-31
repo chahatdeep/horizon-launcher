@@ -99,6 +99,11 @@ public class Launcher extends Activity implements Workspace.Listener {
     FolderPopup folder;
     View sheet;
     QuickMenu quick;
+    /** Home is being edited (null: it isn't), and earlier layouts to go back to. */
+    EditMode edit;
+    final History history = new History(this);
+    private LiveChip chip;
+    private FrameLayout band;
 
     final Map<Long, View> views = new HashMap<>();
     private final Map<Long, Bitmap> shortcutIcons = new HashMap<>();
@@ -196,6 +201,7 @@ public class Launcher extends Activity implements Workspace.Listener {
 
         prefs = new Prefs(this);
         store = new Store(this);
+        store.onSave = this::saved;
         apps = new Apps(this);
         la = getSystemService(LauncherApps.class);
         awm = AppWidgetManager.getInstance(this);
@@ -292,6 +298,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         mark("migrations");
         bind();
         mark("bind");
+        handler.postDelayed(() -> { if (edit == null && undoPill == null) freeWidgets(null); }, 5000);
         startGoogleFeed();
         mark("feed");
         handler.postDelayed(() -> allApps.prewarm(), 1500); // build the App Library quietly, after Home is up
@@ -336,6 +343,8 @@ public class Launcher extends Activity implements Workspace.Listener {
         };
         la.registerCallback(appsCallback, handler);
         Badges.listener = this::refreshBadges;
+        Live.listener = () -> liveChanged(true);
+        Media.listeners.add(mediaMoved);
         Media.start(this); // also learns that notification access was taken away
 
         wallpaperListener = (colors, which) -> {
@@ -352,6 +361,8 @@ public class Launcher extends Activity implements Workspace.Listener {
                 if (!started) return; // nothing to see while Home is hidden; onStart/onResume bring it up to date
                 updateCards();
                 Media.refresh();
+                thinkStacks(true);
+                updateSuggested(false);
                 refreshLive();
                 refreshWeather(false); // every half hour, also while Home stays open
                 if (feed != null) feed.minute();
@@ -440,6 +451,8 @@ public class Launcher extends Activity implements Workspace.Listener {
     protected void onPause() {
         super.onPause();
         resumedNow = false;
+        hideUndo();
+        finishEdit(true); // the Home button pauses Horizon first: the way back is still there after it
         stopTilt();
         if (gfeed != null) gfeed.onPause();
     }
@@ -509,6 +522,8 @@ public class Launcher extends Activity implements Workspace.Listener {
         loadGlass();
         mark("resume:glass");
         updateCards();
+        liveChanged(false); // while you were away: already in place when you look
+        updateSuggested(false);
         refreshWeather(false);
         if (feed != null && workspace.current == workspace.feedPage()) feed.refresh(); // otherwise it refreshes when you swipe to it
         if (feed != null && !feed.warmed()) warmFeedSoon(); // Android took it down while you were away: ready again before you swipe
@@ -528,6 +543,8 @@ public class Launcher extends Activity implements Workspace.Listener {
         try { unregisterReceiver(tick); } catch (Exception ignored) { }
         try { WallpaperManager.getInstance(this).removeOnColorsChangedListener(wallpaperListener); } catch (Exception ignored) { }
         Badges.listener = null;
+        Live.listener = null;
+        Media.listeners.remove(mediaMoved);
         if (gfeed != null) gfeed.destroy(isChangingConfigurations());
         if (feed != null) { feed.destroy(); feed = null; } // its WebView, and the process-wide timers it may have paused
         if (current == this) current = null;
@@ -551,6 +568,7 @@ public class Launcher extends Activity implements Workspace.Listener {
             dialog = null;
             if (feed != null) feed.closeSheet(); // a sheet left open on the left page doesn't wait there for you
             boolean closed = closeAllOverlays(alreadyHome) || asked;
+            if (edit != null) { closed = true; finishEdit(true); }
             if (inlineFolder != null) { closed = true; if (alreadyHome) closeInlineFolder(); else quietCloseInline(); }
             if (!closed && alreadyHome) {
                 if (workspace.current != homeIndex()) workspace.snapTo(homeIndex());
@@ -577,6 +595,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (sheet == null && quick == null && folder == null && allApps.progress() > 0f && allApps.back()) return;
         if (quick != null && quick.back()) return; // what is open inside the Control Center goes first; Home closes it all
         if (closeOverlays(true)) return;
+        if (edit != null) { finishEdit(true); return; }
         if (inlineFolder != null) { closeInlineFolder(); return; }
         if (feed != null && workspace.current == workspace.feedPage()) {
             feed.back(r -> { if ("0".equals(r)) workspace.snapTo(homeIndex()); });
@@ -726,7 +745,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     private static final java.util.Set<String> LIGHT = new java.util.HashSet<>(java.util.Arrays.asList(
             "stamp", "swipeAction", "doubleTapAction", "drawerKeyboard", "autoAdd", "locked", "units", "statusBar",
             "folderStyle", "drawerCols", "hidden", "parallaxAmt", "zone2", "npOutput", "npExtras", "npArt", "wxAnimated", "digitWeight", "clockWeather", "dateLong", "clockEvents", "clockZone2", "wxTown", "wxHiLo", "wallAsked", "contactsAsked", "filesAsked", "smsAsked",
-            "reloadStore", "tidy", "previews", "wxPlace", "wxLast", "wx2Last", "glassG", "motion", "tiltLight"));
+            "reloadStore", "tidy", "previews", "wxPlace", "wxLast", "wx2Last", "glassG", "motion", "tiltLight", "liveCard", "liveOff", "suggestOff"));
 
     /** True when only "light" settings changed since the last apply; those are handled without a full rebuild. */
     private boolean lightChange() {
@@ -739,7 +758,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         boolean any = false;
         for (String k : keys) {
             if (java.util.Objects.equals(now.get(k), before.get(k))) continue;
-            if (k.startsWith("stackShown") || k.startsWith("panelName")) continue;
+            if (k.startsWith("stackShown") || k.startsWith("panelName") || k.startsWith("stackStill")) continue;
             if (!LIGHT.contains(k)) return false;
             any = true;
         }
@@ -758,6 +777,8 @@ public class Launcher extends Activity implements Workspace.Listener {
             if (feed != null) feed.setLook(pal, darkText, prefs.units());
             allApps.restyle();
             updateSystemBars();
+            BadgeService.refresh(); // the live card may have been switched on or off
+            updateSuggested(true);
             return;
         }
         int oldCols = cols;
@@ -845,7 +866,15 @@ public class Launcher extends Activity implements Workspace.Listener {
             @Override public void release(int page, float v) { workspace.release(page, v); }
         };
         indicator.onNote = done -> { if (done) setNext(""); else editNext(); };
-        bottom.addView(indicator, ilp);
+        band = new FrameLayout(this);
+        band.addView(indicator, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        chip = new LiveChip(this);
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, U.dp(30), Gravity.END | Gravity.TOP);
+        clp.setMargins(0, U.dp(-2), U.dp(20), 0);
+        band.setClipChildren(false);
+        bottom.setClipChildren(false);
+        band.addView(chip, clp);
+        bottom.addView(band, ilp);
         // one glass tray holds the search bar and the dock, its corners concentric with the bar inside it
         tray = new LinearLayout(this);
         tray.setOrientation(LinearLayout.VERTICAL);
@@ -1091,7 +1120,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         extraHomes.clear();
         extraWraps.clear();
         store.compact();
-        for (int s = 1; s < store.screens(); s++) addHomePage();
+        for (int s = 1; s <= pagesWanted(); s++) addHomePage();
         panels.clear();
         int pages = prefs.panelPages();
         for (Item i : store.items) if (i.container == Item.PANEL) pages = Math.max(pages, i.screen);
@@ -1123,7 +1152,7 @@ public class Launcher extends Activity implements Workspace.Listener {
                 p.post(() -> p.scrollTo(0, panelY));
             }
         });
-        searchBar.setVisibility(prefs.searchBar() ? View.VISIBLE : View.GONE);
+        searchBar.setVisibility(prefs.searchBar() && edit == null ? View.VISIBLE : View.GONE);
         styleSearchBar();
         indicator.setColor(darkText ? 0xff1b1d22 : 0xffffffff);
         indicator.set(workspace.getChildCount(), workspace.feed != null);
@@ -1132,6 +1161,7 @@ public class Launcher extends Activity implements Workspace.Listener {
                 : panelAt >= 0 ? firstPanelIndex() + Math.min(panelAt, panels.size() - 1) : homeIndex() + Math.min(homeAt, extraHomes.size());
         workspace.setCurrentImmediate(target);
         refreshBadges();
+        liveChanged(false);
         root.post(this::updateWallpaper);
     }
 
@@ -1191,6 +1221,9 @@ public class Launcher extends Activity implements Workspace.Listener {
                 break;
             case Item.MEDIA:
                 v = new NowPlayingCard(this);
+                break;
+            case Item.SUGGEST:
+                v = new SuggestCard(this, i);
                 break;
             default:
                 return null;
@@ -1259,7 +1292,7 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     boolean touchInStack(float rx, float ry) {
         CellLayout g = curHome() != null ? curHome() : onPanelPage() ? currentPanel().grid : null;
-        if (g == null) return false;
+        if (g == null || edit != null) return false; // while Home is edited a swipe turns the page
         int[] o = new int[2];
         for (int k = 0; k < g.getChildCount(); k++) {
             View v = g.getChildAt(k);
@@ -1322,6 +1355,29 @@ public class Launcher extends Activity implements Workspace.Listener {
             rows.add(new Object[]{Glyph.WIDGETS, "Stack a widget here", (Runnable) () -> { root.closeResize(); openWidgets(null, i.container, i.id); }});
         }
         Item ed0 = i.type == Item.WIDGET ? i : v instanceof StackView ? ((StackView) v).current() : null;
+        final LiveCard going = v instanceof StackView ? ((StackView) v).liveFront() : null;
+        if (going != null) {
+            final Live.Info now = going.info;
+            rows.add(new Object[]{Glyph.NEXT, "Open " + liveName(now.pkg), (Runnable) () -> { root.closeResize(); going.open(); }});
+            rows.add(new Object[]{Glyph.HIDE, "No live cards from " + liveName(now.pkg), (Runnable) () -> {
+                root.closeResize();
+                Set<String> off = Live.off(prefs.sp);
+                off.add(now.pkg);
+                prefs.sp.edit().putStringSet("liveOff", off).apply();
+                Live.close(now.key);
+                U.toast(this, "Turn it back on in Settings, Notifications");
+            }});
+        }
+        if (v instanceof SuggestCard && ((SuggestCard) v).held() != null) {
+            final Item h = ((SuggestCard) v).held();
+            rows.add(new Object[]{Glyph.HIDE, "Never suggest " + h.title, (Runnable) () -> {
+                root.closeResize();
+                Set<String> off = new java.util.HashSet<>(prefs.sp.getStringSet("suggestOff", new java.util.HashSet<>()));
+                off.add(h.key());
+                prefs.sp.edit().putStringSet("suggestOff", off).apply();
+                updateSuggested(true);
+            }});
+        }
         if (ed0 != null && (ed0.type == Item.GLANCE || ed0.type == Item.MEDIA)) {
             // a Horizon card at the front of a stack: edit opens its settings
             String section = ed0.type == Item.GLANCE ? "Weather and clock" : "Now Playing card";
@@ -1347,6 +1403,13 @@ public class Launcher extends Activity implements Workspace.Listener {
             if (c != null) {
                 rows.add(new Object[]{Glyph.UP, "Take this widget out", (Runnable) () -> { root.closeResize(); unstack(i, c, false); }});
             }
+            final boolean smart = sv.smart();
+            rows.add(new Object[]{Glyph.TIMER, "Change by itself", (Runnable) () -> {
+                root.closeResize();
+                if (smart) prefs.sp.edit().putBoolean("stackStill" + i.id, true).apply(); else prefs.sp.edit().remove("stackStill" + i.id).apply();
+                liveChanged(true);
+                U.toast(this, smart ? "This stack only changes when you swipe it" : "This stack shows what fits the moment");
+            }, smart});
         }
         if (i.container == Item.PANEL && panels.size() > 1) {
             for (int p = 0; p < panels.size(); p++) {
@@ -1357,7 +1420,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         }
         // every card can go, also widgets of other apps (they had no entry at all)
         boolean stack = v instanceof StackView;
-        rows.add(new Object[]{Glyph.REMOVE, "Remove widget", (Runnable) () -> removeCard(v, i), false, pal.danger});
+        rows.add(new Object[]{Glyph.REMOVE, going != null ? "Put away for now" : "Remove widget", (Runnable) () -> removeCard(v, i), false, pal.danger});
         if (stack) rows.add(new Object[]{Glyph.TRASH, "Remove whole stack", (Runnable) () -> { root.closeResize(); removeItem(i); }, false, pal.danger});
         Rect r = U.rectIn(v, root);
         Popup menu = new Popup(this, rows.toArray(new Object[0][]));
@@ -1369,13 +1432,18 @@ public class Launcher extends Activity implements Workspace.Listener {
     /** Takes a card away; of a stack, the widget that is in front. */
     void removeCard(View v, Item i) {
         root.closeResize();
+        LiveCard going = v instanceof StackView ? ((StackView) v).liveFront() : null;
+        if (going != null) { Live.close(going.info.key); return; } // no widget of yours: only this one goes
         Item front = v instanceof StackView ? ((StackView) v).current() : null;
-        if (front != null) unstack(i, front, true); else removeItem(i);
+        if (front == null) { removeItem(i); return; }
+        History.Snap was = edit == null ? history.take() : null;
+        unstack(i, front, true);
+        offerUndo("Widget removed", was);
     }
 
     /** Small (half the width), medium (the full width) and large, for a widget or stack on Home; the ones an app's widget can't take are null. */
     private int[][] widgetSizes(View v, Item i) {
-        if (i.container != Item.DESKTOP && i.container != Item.PANEL) return null;
+        if (i.container != Item.DESKTOP && i.container != Item.PANEL || i.type == Item.SUGGEST) return null;
         int cols = i.container == Item.PANEL ? 4 : this.cols;
         boolean right = i.x > 0 && i.x + i.spanX == cols && i.spanX < cols;
         int half = right ? cols / 2 : (cols + 1) / 2;
@@ -1694,7 +1762,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     }
 
     /** The line "Next, I will ..." rests where the page dots are, until it is done or the day is over. */
-    void showNext() { if (indicator != null) indicator.setNote(Next.get(prefs.sp)); }
+    void showNext() { if (indicator != null) { indicator.setNote(Next.get(prefs.sp)); updateChip(); } }
 
     void setNext(String s) { Next.set(prefs.sp, s); showNext(); }
 
@@ -1707,6 +1775,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         }
         putAway();
         refreshLive();
+        if (edit != null) edit.dress(); // also what was just made
         if (allApps != null) allApps.refreshBadges();
     }
 
@@ -1744,6 +1813,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     void onItemClick(View v) {
         Item i = (Item) v.getTag();
         if (i == null) return;
+        if (edit != null) { edit.toggle(v); return; }
         switch (i.type) {
             case Item.APP:
                 if (v instanceof TileView && !((TileView) v).small() && CALENDARS.contains(i.pkg) && calendarOff() && !calAsked) {
@@ -1947,12 +2017,12 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (v instanceof IconView) {
             IconView iv = (IconView) v;
             root.beginDrag(v, i, DragLayer.FROM_HOME, iv.icon, iv.iconRectIn(root));
-            root.showPopup(new Popup(this, i, DragLayer.FROM_HOME, v), iv.iconRectIn(root));
+            if (edit == null) root.showPopup(new Popup(this, i, DragLayer.FROM_HOME, v), iv.iconRectIn(root));
         } else {
             Rect r = U.rectIn(v, root);
             if (!root.finger && !i.isIcon()) { root.widgetMenu(v, i); return true; }
             root.beginDrag(v, i, DragLayer.FROM_HOME, U.snapshot(v), r);
-            if (i.isIcon()) root.showPopup(new Popup(this, i, DragLayer.FROM_HOME, v), r);
+            if (i.isIcon() && edit == null) root.showPopup(new Popup(this, i, DragLayer.FROM_HOME, v), r);
         }
         return true;
     }
@@ -1975,6 +2045,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     }
 
     void onDragStart(Item item, int from) {
+        hideUndo();
         home.expand = true;
         home.requestLayout();
         for (WidgetPanel p : panels) { p.grid.expand = true; p.grid.requestLayout(); }
@@ -2011,7 +2082,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     }
 
     private boolean still() {
-        return root.state == DragLayer.IDLE && folder == null && sheet == null && quick == null && allApps.progress() == 0f && workspace.settled();
+        return root.state == DragLayer.IDLE && edit == null && folder == null && sheet == null && quick == null && allApps.progress() == 0f && workspace.settled();
     }
 
     private boolean idle() { return still() && isHomePage(workspace.current); }
@@ -2186,6 +2257,18 @@ public class Launcher extends Activity implements Workspace.Listener {
     }
 
     Rect onDrop(Item item, int from, View src, DragLayer.Target t) {
+        List<Item> with = edit != null && from == DragLayer.FROM_HOME ? edit.with(item) : new ArrayList<>();
+        boolean off = t != null && t.bar == DropBar.REMOVE && from != DragLayer.FROM_DRAWER, lands = t != null && t.bar < 0 && t.valid && t.layout != null;
+        History.Snap was = off && edit == null ? history.take() : null;
+        Rect r = dropOne(item, from, src, t);
+        if (was != null) offerUndo(removed(item), was);
+        if (edit != null) edit.putDown();
+        if (off && !with.isEmpty()) takeAway(with);
+        else if (lands && !with.isEmpty()) follow(with, item);
+        return r;
+    }
+
+    private Rect dropOne(Item item, int from, View src, DragLayer.Target t) {
         Item parent = from == DragLayer.FROM_FOLDER ? store.byId(item.container) : null;
         if (folderDrag != null) {
             FolderView fd = folderDrag;
@@ -2300,12 +2383,401 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (home.expand) { home.expand = false; home.requestLayout(); }
         for (CellLayout g : extraHomes) if (g.expand) { g.expand = false; g.requestLayout(); }
         boolean moved = store.compact();
-        if (moved || extraHomes.size() != store.screens() - 1) { store.save(); handler.post(this::bind); } // empty pages disappear
+        if (moved || extraHomes.size() != pagesWanted()) { store.save(); handler.post(this::bind); } // empty pages disappear
         for (WidgetPanel p : panels) if (p.grid.expand) { p.grid.expand = false; p.grid.requestLayout(); }
         for (WidgetPanel p : panels) p.refreshIfEmptied();
         View v = views.get(item.id);
         if (v != null) v.setVisibility(View.VISIBLE);
         runAfterDrag();
+    }
+
+    // ====================================================================== editing Home (see EditMode)
+
+    /** Pages of apps after the first; while Home is edited there is an empty one at the end to move things to. */
+    private int pagesWanted() { return store.screens() - 1 + (edit != null ? 1 : 0); }
+
+    /** first: what was held to get here; it is picked already. */
+    void startEdit(Item first) {
+        if (edit != null || root.state != DragLayer.IDLE) return;
+        if (prefs.locked()) { U.toast(this, "Home layout is locked. Unlock it in Horizon settings."); return; }
+        hideUndo();
+        root.closeResize();
+        if (folder != null) closeFolder();
+        quietCloseInline();
+        if (!isHomePage(workspace.current)) workspace.snapTo(homeIndex());
+        boolean slim = !prefs.searchBar();
+        history.begin();
+        edit = new EditMode(this, first, slim);
+        history.changed = () -> { if (edit != null) edit.dress(); };
+        if (slim) {
+            indicator.setVisibility(View.INVISIBLE);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, U.dp(40), Gravity.CENTER_VERTICAL);
+            lp.setMargins(U.dp(8), 0, U.dp(8), 0);
+            band.addView(edit.bar, lp);
+            edit.bar.setBackground(U.round(pal.solid, 20).floating(pal.fg)); // no tray behind it here
+        } else {
+            searchBar.setVisibility(View.GONE);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, U.dp(56));
+            lp.setMargins(U.dp(8), 0, U.dp(8), 0);
+            tray.addView(edit.bar, tray.indexOfChild(searchBar), lp);
+        }
+        edit.bar.setAlpha(0f);
+        edit.bar.animate().alpha(1f).setDuration(200).start();
+        addHomePage();
+        edit.dress();
+        updateChip();
+        if (motionAllowed() && !"calm".equals(prefs.motion())) edit.sway(true);
+    }
+
+    /** offer: with a way back to how Home was before all of it. */
+    void finishEdit(boolean offer) {
+        if (edit == null) return;
+        EditMode e = edit;
+        History.Snap was = history.start();
+        edit = null;
+        history.end();
+        e.undress();
+        detach(e.bar);
+        indicator.setVisibility(View.VISIBLE);
+        searchBar.setVisibility(prefs.searchBar() ? View.VISIBLE : View.GONE);
+        if (extraHomes.size() > pagesWanted()) { // the empty page at the end
+            int page = lastHomeIndex(), cur = workspace.current;
+            extraHomes.remove(extraHomes.size() - 1);
+            workspace.removeView(extraWraps.remove(extraWraps.size() - 1));
+            indicator.set(workspace.getChildCount(), workspace.feed != null);
+            if (cur >= page) workspace.setCurrentImmediate(cur - 1);
+        }
+        if (offer && was != null) offerUndo("Home changed", was); else freeWidgets(null);
+        thinkStacks(true);
+        updateChip();
+    }
+
+    private void moveItem(Item k, long container, int screen, int x, int y) {
+        View v = views.remove(k.id);
+        boolean same = v != null && k.container == container;
+        detach(v);
+        if (k.container == Item.HOTSEAT || container == Item.HOTSEAT) k.spanX = k.spanY = 1;
+        k.container = container; k.screen = screen; k.x = x; k.y = y;
+        if (!same) { addItemView(layoutOf(k), k); return; }
+        layoutOf(k).addView(v, new CellLayout.LP(k.x, k.y, k.spanX, k.spanY));
+        views.put(k.id, v);
+    }
+
+    /** The first gap from this cell on in reading order, then from the top. */
+    private int[] gapFrom(Item k, int screen, int fx, int fy) {
+        int rows = pageRows(screen), sx = Math.min(k.container == Item.HOTSEAT ? 1 : k.spanX, cols), sy = k.container == Item.HOTSEAT ? 1 : k.spanY;
+        boolean[][] g = store.grid(Item.DESKTOP, screen, cols, rows, k);
+        for (int n = 0, from = fy * cols + fx, all = cols * rows; n < all; n++) {
+            int at = (from + n) % all;
+            if (Store.fits(g, at % cols, at / cols, sx, sy)) return new int[]{at % cols, at / cols};
+        }
+        return null;
+    }
+
+    /** Puts these on a Home page, in order, from a cell on; what doesn't fit stays where it was. Returns how many that were. */
+    private int gather(List<Item> all, int screen, int fx, int fy) {
+        CellLayout g = homeAt(screen);
+        glide(g);
+        java.util.Map<Item, int[]> was = new java.util.LinkedHashMap<>();
+        for (Item k : all) { was.put(k, new int[]{k.x, k.y}); if (k.container == Item.DESKTOP) k.x = -100; } // their own places are free too
+        int left = 0;
+        for (Item k : all) {
+            int[] at = gapFrom(k, screen, fx, fy);
+            if (at != null) { moveItem(k, Item.DESKTOP, screen, at[0], at[1]); continue; }
+            left++;
+            int[] w = was.get(k);
+            k.x = w[0]; k.y = w[1];
+            if (k.container != Item.DESKTOP || Store.fits(store.grid(Item.DESKTOP, k.screen, cols, pageRows(k.screen), k), k.x, k.y, k.spanX, k.spanY)) continue;
+            int[] s = findSpot(k, k.screen); // one that did fit has its place now
+            k.spanX = s[3]; k.spanY = s[4];
+            moveItem(k, Item.DESKTOP, s[0], s[1], s[2]);
+        }
+        return left;
+    }
+
+    private void intoFolder(Item k, Item f) {
+        detach(views.remove(k.id));
+        k.container = -1;
+        k.x = store.children(f.id).size();
+        k.y = 0;
+        k.spanX = k.spanY = 1;
+        k.container = f.id;
+        k.away = false;
+    }
+
+    private static boolean foldable(Item i) { return i.type == Item.APP || i.type == Item.SHORTCUT; }
+
+    /** The other picked ones go where the dragged one went: into its folder, beside it in the dock, or after it on its page. */
+    private void follow(List<Item> with, Item lead) {
+        Item into = store.byId(lead.container);
+        int left = 0;
+        if (into != null && into.type == Item.FOLDER) {
+            for (Item k : with) if (foldable(k)) intoFolder(k, into); else left++;
+            refreshFolderIcon(into);
+        } else if (lead.container == Item.HOTSEAT) {
+            for (Item k : with) {
+                if (k.container == Item.HOTSEAT) continue;
+                int[] at = k.isIcon() ? store.nearestFree(Item.HOTSEAT, 0, prefs.dockCount(), 1, 1, 1, k, lead.x, 0) : null;
+                if (at == null) left++; else moveItem(k, Item.HOTSEAT, 0, at[0], at[1]);
+            }
+        } else if (lead.container == Item.DESKTOP) left = gather(with, lead.screen, lead.x, lead.y);
+        store.save();
+        refreshBadges();
+        if (left > 0) U.toast(this, left == 1 ? "One didn't fit and stayed where it was" : left + " didn't fit and stayed where they were");
+    }
+
+    /** After the bar moved or removed things: emptied pages go. */
+    private void afterEdit() {
+        boolean moved = store.compact();
+        store.save();
+        refreshBadges();
+        if (moved || extraHomes.size() != pagesWanted()) handler.postDelayed(() -> whenIdle(this::bind), 240);
+    }
+
+    void folderOf(List<Item> all) {
+        Item into = null;
+        List<Item> in = new ArrayList<>();
+        for (Item i : all) if (i.type == Item.FOLDER) into = i; else if (foldable(i)) in.add(i);
+        if (in.isEmpty() || into == null && in.size() < 2) return;
+        if (into == null) {
+            CellLayout cur = curHome();
+            Item a = in.get(0);
+            for (Item i : in) if (cur != null && i.container == Item.DESKTOP && i.screen == cur.screen) { a = i; break; } // it appears where you look
+            in.remove(a);
+            into = new Item();
+            into.type = Item.FOLDER;
+            into.container = a.container; into.screen = a.screen;
+            into.x = a.x; into.y = a.y; into.spanX = a.spanX; into.spanY = a.spanY;
+            into.title = folderName(a, in.get(0));
+            store.add(into);
+            intoFolder(a, into);
+            for (Item k : in) intoFolder(k, into);
+            glide(layoutOf(into));
+            addItemView(layoutOf(into), into);
+        } else for (Item k : in) intoFolder(k, into);
+        refreshFolderIcon(into);
+        if (edit != null) edit.clear();
+        afterEdit();
+    }
+
+    void bringHere(List<Item> all) {
+        CellLayout cur = curHome();
+        if (cur == null) return;
+        List<Item> go = new ArrayList<>();
+        for (Item i : all) if (i.container != Item.DESKTOP || i.screen != cur.screen) go.add(i);
+        int last = -1; // after the last one there
+        for (Item i : store.items) if (i.container == Item.DESKTOP && i.screen == cur.screen) last = Math.max(last, (i.y + i.spanY - 1) * cols + i.x + i.spanX - 1);
+        last = (last + 1) % Math.max(1, cols * pageRows(cur.screen));
+        int left = gather(go, cur.screen, last % cols, last / cols);
+        if (edit != null) edit.clear();
+        afterEdit();
+        if (left > 0) U.toast(this, left == go.size() ? "No room on this page" : "No room for " + left + " of them");
+    }
+
+    void removeAll(List<Item> all) {
+        for (Item i : all) if (i.container == Item.DESKTOP) glide(homeAt(i.screen)); else glide(hotseat);
+        takeAway(all);
+        if (edit != null) edit.clear();
+        afterEdit();
+    }
+
+    private void takeAway(List<Item> all) {
+        for (Item i : all) { detach(views.remove(i.id)); deleteItem(i); }
+        store.save();
+    }
+
+    // ---------- undo after something is removed ----------
+
+    private View undoPill;
+    private long undoAt;
+    private final Runnable undoGone = this::hideUndo;
+
+    /** The layout was saved. */
+    private void saved() {
+        history.saved();
+        // something else changed since: going back would take that away too
+        if (undoPill != null && android.os.SystemClock.uptimeMillis() - undoAt > 900) hideUndo();
+    }
+
+    private String removed(Item i) {
+        return (i.type == Item.FOLDER ? "Folder" : i.type == Item.STACK ? "Stack" : i.isIcon() ? labelFor(i) : "Widget") + " removed";
+    }
+
+    /** "Clock removed. Undo", above the dock for a few seconds. */
+    void offerUndo(String text, History.Snap was) {
+        if (was == null || edit != null) return;
+        dropPill();
+        freeWidgets(was.items); // of the time before this one
+        LinearLayout p = new LinearLayout(this);
+        p.setGravity(Gravity.CENTER_VERTICAL);
+        p.setPadding(U.dp(20), 0, U.dp(8), 0);
+        p.setBackground(U.round(pal.solid, 24).floating(pal.fg));
+        p.setElevation(U.dp(8));
+        p.setClickable(true);
+        TextView t = U.text(this, 15, pal.fg, U.REGULAR), u = U.text(this, 15, pal.dark || Glass.look ? 0xff64b5ff : 0xff007aff, U.MEDIUM);
+        t.setText(text);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        t.setMaxWidth(U.dp(230));
+        u.setText("Undo");
+        u.setGravity(Gravity.CENTER);
+        u.setPadding(U.dp(16), 0, U.dp(14), 0);
+        u.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            dropPill();
+            history.put(was);
+            freeWidgets(null);
+        });
+        p.addView(t);
+        p.addView(u, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, U.dp(48), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        lp.bottomMargin = isHomePage(workspace.current) ? bottom.getHeight() - U.dp(4) : insetBottom + U.dp(24);
+        root.addView(p, lp);
+        p.setAlpha(0f);
+        p.setTranslationY(U.dp(16));
+        p.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
+        p.announceForAccessibility(text + ". Undo is above the dock.");
+        undoPill = p;
+        undoAt = android.os.SystemClock.uptimeMillis();
+        android.view.accessibility.AccessibilityManager am = getSystemService(android.view.accessibility.AccessibilityManager.class);
+        handler.postDelayed(undoGone, am == null ? 7000 : am.getRecommendedTimeoutMillis(7000, android.view.accessibility.AccessibilityManager.FLAG_CONTENT_CONTROLS));
+    }
+
+    private void dropPill() {
+        handler.removeCallbacks(undoGone);
+        if (undoPill == null) return;
+        View p = undoPill;
+        undoPill = null;
+        p.setEnabled(false);
+        p.animate().alpha(0f).translationY(U.dp(12)).setDuration(160).withEndAction(() -> detach(p)).start();
+    }
+
+    void hideUndo() {
+        if (undoPill == null) return;
+        dropPill();
+        if (edit == null) freeWidgets(null);
+    }
+
+    /** A removed widget keeps its number until it can't be asked back anymore: with a new one it would have lost its settings. */
+    private void letGo(int id) {
+        android.content.SharedPreferences sp = getSharedPreferences("history", MODE_PRIVATE);
+        Set<String> gone = new java.util.HashSet<>(sp.getStringSet("gone", new java.util.HashSet<>()));
+        gone.add(String.valueOf(id));
+        sp.edit().putStringSet("gone", gone).apply();
+    }
+
+    /** Gives back the numbers of removed widgets; keep: a layout that may still return. */
+    private void freeWidgets(String keep) {
+        android.content.SharedPreferences sp = getSharedPreferences("history", MODE_PRIVATE);
+        Set<String> gone = sp.getStringSet("gone", new java.util.HashSet<>()), rest = new java.util.HashSet<>();
+        if (gone.isEmpty()) return;
+        for (String s : gone) {
+            int id = Integer.parseInt(s);
+            boolean used = false;
+            for (Item i : store.items) if (i.widgetId == id) used = true;
+            if (used) continue;
+            if (keep != null && keep.contains("\"widgetId\":" + id + ",")) { rest.add(s); continue; }
+            try { host.deleteAppWidgetId(id); } catch (Exception ignored) { }
+        }
+        sp.edit().putStringSet("gone", rest).apply();
+    }
+
+    // ====================================================================== what fits the moment (see Live, StackView, SuggestCard)
+
+    private final Runnable thinkSoon = () -> thinkStacks(true);
+    /** Between two songs a player stops for a moment: the stack waits before it turns away. */
+    private final Media.Listener mediaMoved = () -> {
+        handler.removeCallbacks(thinkSoon);
+        handler.postDelayed(thinkSoon, Media.playing() ? 600 : 4000);
+    };
+
+    /** The stack that shows what is going on: the first one on Home that may change by itself. */
+    private StackView liveHost() {
+        StackView best = null;
+        int at = Integer.MAX_VALUE;
+        for (View v : views.values()) {
+            if (!(v instanceof StackView) || !((StackView) v).smart()) continue;
+            Item i = (Item) v.getTag();
+            int k = i.screen * 1000 + i.y * 10 + i.x;
+            if (i.container == Item.DESKTOP && k < at) { at = k; best = (StackView) v; }
+        }
+        return best;
+    }
+
+    void liveChanged(boolean animate) {
+        if (workspace == null) return;
+        StackView on = liveHost();
+        for (View v : views.values()) if (v instanceof StackView) ((StackView) v).setLive(v == on ? Live.now : new ArrayList<>(), animate && resumedNow);
+        thinkStacks(animate);
+        updateChip();
+    }
+
+    /** Beside the page dots, on pages where no live card is in sight. */
+    private void updateChip() {
+        if (chip == null || workspace.getChildCount() == 0) return;
+        StackView on = liveHost();
+        CellLayout cur = curHome();
+        boolean seen = on != null && cur != null && ((Item) on.getTag()).screen == cur.screen;
+        chip.show(Live.now.isEmpty() || seen || cur == null || edit != null ? null : Live.now.get(0), !Next.get(prefs.sp).isEmpty());
+    }
+
+    static boolean showsEvents(Item i) {
+        if (i.type == Item.WIDGET) return CALENDARS.contains(i.provider.split("/")[0]);
+        return GlanceView.isClock(i) && current != null && current.prefs.sp.getBoolean("clockEvents", true);
+    }
+
+    void thinkStacks(boolean animate) {
+        if (edit != null || dragBusy()) return;
+        boolean soon = false, asked = false;
+        int hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+        for (View v : views.values()) {
+            if (!(v instanceof StackView)) continue;
+            StackView s = (StackView) v;
+            if (!asked && s.smart() && s.wantsEvents()) {
+                asked = true;
+                Object[] e = GlanceView.next(this);
+                long in = e.length > 3 ? (Long) e[3] - System.currentTimeMillis() : Long.MAX_VALUE;
+                soon = in < 30 * 60000L && in > -10 * 60000L; // from half an hour before until it is under way
+            }
+            s.think(Media.playing(), soon, hour, animate && resumedNow);
+        }
+    }
+
+    private final Map<String, Bitmap> liveIcons = new HashMap<>();
+
+    Bitmap liveIcon(String pkg) {
+        Apps.App a = apps.first(pkg);
+        if (a != null) return apps.icon(a);
+        Bitmap b = liveIcons.get(pkg);
+        if (b != null) return b;
+        android.graphics.drawable.Drawable d;
+        try { d = getPackageManager().getApplicationIcon(pkg); } catch (Exception e) { d = new Glyph(Glyph.DOWN, 0xffffffff); }
+        liveIcons.put(pkg, b = U.bitmap(d, U.dp(40), U.dp(40)));
+        return b;
+    }
+
+    String liveName(String pkg) {
+        Apps.App a = apps.first(pkg);
+        if (a != null) return a.label;
+        try { return String.valueOf(getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg, 0))); }
+        catch (Exception e) { return pkg.contains("download") ? "Downloads" : "this app"; }
+    }
+
+    void openLive(Live.Info i, View v) {
+        if (Live.send(this, i.open)) return;
+        Apps.App a = apps.first(i.pkg);
+        if (a != null) launchNow(a, v);
+    }
+
+    void updateSuggested(boolean now) { for (View v : views.values()) if (v instanceof SuggestCard) ((SuggestCard) v).update(now); }
+
+    private void addSuggested() {
+        for (Item i : store.items) if (i.type == Item.SUGGEST) { workspace.snapTo(homeIndex() + i.screen); U.toast(this, "Suggested apps are already on Home"); return; }
+        Item s = new Item();
+        s.type = Item.SUGGEST;
+        s.spanX = cols;
+        s.spanY = 1;
+        place(s, true);
     }
 
     // ---------- app installs, updates and removals wait while a tile is being dragged ----------
@@ -2322,7 +2794,7 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     /** As whenIdle, and not while you swipe, or have a folder, a menu or a resize outline open: a rebuild would end it. */
     private void whenCalm(Runnable r) {
-        if (resumedNow && (folder != null || inlineFolder != null || root.popup != null || root.resize != null
+        if (edit != null || resumedNow && (folder != null || inlineFolder != null || root.popup != null || root.resize != null
                 || workspace.touching() || !workspace.settled())) handler.postDelayed(() -> whenCalm(r), 1000);
         else whenIdle(r);
     }
@@ -2396,8 +2868,8 @@ public class Launcher extends Activity implements Workspace.Listener {
     }
 
     private void deleteItem(Item i) {
-        if (i.type == Item.WIDGET && i.widgetId >= 0) { try { host.deleteAppWidgetId(i.widgetId); } catch (Exception ignored) { } }
-        if (i.type == Item.STACK) for (Item c : store.children(i.id)) if (c.widgetId >= 0) { try { host.deleteAppWidgetId(c.widgetId); } catch (Exception ignored) { } }
+        if (i.type == Item.WIDGET && i.widgetId >= 0) letGo(i.widgetId);
+        if (i.type == Item.STACK) for (Item c : store.children(i.id)) if (c.widgetId >= 0) letGo(c.widgetId);
         boolean glanceGone = i.type == Item.GLANCE;
         if (i.type == Item.STACK) for (Item c : store.children(i.id)) if (c.type == Item.GLANCE) glanceGone = true;
         boolean cityGone = GlanceView.isCity(i);
@@ -2572,17 +3044,19 @@ public class Launcher extends Activity implements Workspace.Listener {
     void uninstall(Item i) { startSafely(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + i.pkg))); }
 
     void removeItem(Item i) {
+        final History.Snap was = edit == null ? history.take() : null;
         if (inlineFolder != null && inlineFolder.id == i.id) quietCloseInline();
         View v = views.remove(i.id);
         if (v != null && v.getParent() instanceof ViewGroup) glide((ViewGroup) v.getParent()); // fades away
         detach(v);
         deleteItem(i);
-        boolean pageGone = store.compact() || extraHomes.size() != store.screens() - 1;
+        boolean pageGone = store.compact() || extraHomes.size() != pagesWanted();
         store.save();
         handler.postDelayed(() -> { // once it has faded
             if (pageGone) whenIdle(this::bind); // an empty page disappears
             else for (WidgetPanel p : panels) p.refreshIfEmptied();
         }, 240);
+        offerUndo(removed(i), was);
     }
 
     void removeFromFolder(Item i) {
@@ -2749,6 +3223,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     }
 
     void onEmptyTap() {
+        if (edit != null) { edit.emptyTap(); return; }
         if (inlineFolder != null) closeInlineFolder();
         else if (folder != null) closeFolder();
     }
@@ -2898,7 +3373,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     }
 
     void onEmptyLongPress() {
-        if (root.state != DragLayer.IDLE) return;
+        if (root.state != DragLayer.IDLE || edit != null) return;
         if (prefs.locked()) { U.toast(this, "Home layout is locked. Unlock it in Horizon settings."); return; }
         root.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
         showSheet(lookSheet());
@@ -2967,6 +3442,8 @@ public class Launcher extends Activity implements Workspace.Listener {
                 g.addView(n);
             }
         }
+        LinearLayout ed = group(card);
+        ed.addView(plainRow("Edit Home", () -> { closeSheet(); startEdit(null); }));
         LinearLayout nx = group(card);
         LinearLayout nr = new LinearLayout(this);
         nr.setGravity(Gravity.CENTER_VERTICAL);
@@ -3011,6 +3488,21 @@ public class Launcher extends Activity implements Workspace.Listener {
         lp.setMargins(U.dp(10), 0, U.dp(10), insetBottom + U.dp(10));
         scrim.addView(card, lp);
         return scrim;
+    }
+
+    /** A line of text that leads somewhere. */
+    private View plainRow(String label, Runnable r) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(U.dp(54));
+        TextView t = U.text(this, 16, pal.fg, U.REGULAR);
+        t.setText(label);
+        row.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        ImageView c = new ImageView(this);
+        c.setImageDrawable(new Glyph(Glyph.CHEVRON, pal.fg2));
+        row.addView(c, new LinearLayout.LayoutParams(U.dp(18), U.dp(18)));
+        row.setOnClickListener(v -> r.run());
+        return row;
     }
 
     /** Clear to frosted: the glass follows the thumb live; the value is saved when you let go. */
@@ -3294,6 +3786,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     }
 
     void onDoubleTap() {
+        if (edit != null) return;
         switch (prefs.doubleTapAction()) {
             case "lock":
                 if (!LockService.lock()) {
@@ -3334,6 +3827,7 @@ public class Launcher extends Activity implements Workspace.Listener {
                 {Glyph.SUN, "Weather and clock", (Runnable) this::addClockCard},
                 {Glyph.CLOUD, "Weather in a second city", (Runnable) this::pickCity},
                 {Glyph.MUSIC, "Now Playing", (Runnable) this::addMediaTile},
+                {Glyph.APPS, "Suggested apps", (Runnable) this::addSuggested},
         };
     }
 
@@ -3550,6 +4044,8 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (feed != null && page == workspace.feedPage()) { if (feed.warmed()) feed.refresh(); else warmFeedSoon(); } // reached before the warm-up
         if (feed != null && page != workspace.feedPage()) feed.pageLeft(); // no pull-to-refresh gap left on a page you can't see
         if (page != homeIndex()) quietCloseInline();
+        if (edit != null) edit.dress(); // "Move here" depends on the page
+        updateChip();
         updateSystemBars();
     }
 
