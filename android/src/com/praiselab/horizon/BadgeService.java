@@ -54,6 +54,7 @@ public class BadgeService extends NotificationListenerService {
         android.content.SharedPreferences sp = new Prefs(this).sp;
         boolean people = Badges.people(sp);
         Live.read(this, sp, active, rm);
+        InfoCard.read(active);
         for (StatusBarNotification sbn : active) {
             Notification n = sbn.getNotification();
             if (sbn.isOngoing() || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) continue;

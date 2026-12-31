@@ -1,6 +1,6 @@
 # Horizon
 
-An Android home-screen launcher (`com.praiselab.horizon`): clock and agenda, live tiles, folders, widget stacks that show what fits the moment, live cards for rides, timers and downloads, app suggestions, an edit mode with undo, an app drawer with search, and optional Microsoft To Do / calendar sign-in (you enter your own client ID; no secret ships in the app).
+An Android home-screen launcher (`com.praiselab.horizon`): clock and agenda, live tiles, folders, widget stacks that show what fits the moment, live cards for rides, timers and downloads, app suggestions, small cards (day ring, deadlines, drone weather, sky, battery, screen time, waiting messages), an edit mode with undo, an app drawer with search, and optional Microsoft To Do / calendar sign-in (you enter your own client ID; no secret ships in the app).
 
 <p>
   <img src="docs/home.jpg" alt="Home screen with weather, music controls and app folders" width="200">
@@ -12,7 +12,7 @@ Home screen, app library, and the Customize sheet. Some apps, the city and the s
 
 ## Download
 
-Get **Horizon 3.0** from the [my-apps releases](https://github.com/chahatdeep/my-apps/releases/tag/horizon-v3.0) ([Horizon-3.0.apk](https://github.com/chahatdeep/my-apps/releases/download/horizon-v3.0/Horizon-3.0.apk)). Open it on the phone, allow installs from your browser if Android asks, then press Home and pick Horizon as the default home app. More of my apps: [chahatdeep.github.io/my-apps](https://chahatdeep.github.io/my-apps).
+Get **Horizon 3.1** from the [my-apps releases](https://github.com/chahatdeep/my-apps/releases/tag/horizon-v3.1) ([Horizon-3.1.apk](https://github.com/chahatdeep/my-apps/releases/download/horizon-v3.1/Horizon-3.1.apk)). Open it on the phone, allow installs from your browser if Android asks, then press Home and pick Horizon as the default home app. More of my apps: [chahatdeep.github.io/my-apps](https://chahatdeep.github.io/my-apps).
 
 ## Build
 

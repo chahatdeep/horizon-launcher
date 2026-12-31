@@ -32,7 +32,7 @@ final class EditMode {
     private final LinkedHashSet<Long> picked = new LinkedHashSet<>();
     final LinearLayout bar;
     private final ImageView undo, redo;
-    private final TextView say, folder, here, remove;
+    private final TextView say, folder, here, remove, add;
     private final List<View> shaking = new ArrayList<>();
     private ValueAnimator shake;
     private List<Item> carried = new ArrayList<>();
@@ -51,7 +51,10 @@ final class EditMode {
         say = U.text(l, 14, l.pal.fg2, U.REGULAR);
         say.setSingleLine(true);
         say.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        say.setPadding(0, 0, U.dp(8), 0);
         mid.addView(say);
+        add = chip(mid, h, l.pal.fg, () -> l.openWidgets(null, Item.DESKTOP));
+        add.setText("Add widget");
         folder = chip(mid, h, l.pal.fg, () -> l.folderOf(items()));
         here = chip(mid, h, l.pal.fg, () -> l.bringHere(items()));
         remove = chip(mid, h, l.pal.danger, () -> l.removeAll(items()));
@@ -165,7 +168,8 @@ final class EditMode {
             if (i.type == Item.APP || i.type == Item.SHORTCUT) apps++; else if (i.type == Item.FOLDER) folders++;
             if (cur != null && !(i.container == Item.DESKTOP && i.screen == cur.screen)) away = true;
         }
-        say.setText("Tap apps to select them");
+        say.setText("Tap to select");
+        add.setVisibility(n <= 1 && !away ? View.VISIBLE : View.GONE);
         say.setVisibility(n == 0 ? View.VISIBLE : View.GONE);
         folder.setVisibility(apps >= 2 && folders == 0 || apps >= 1 && folders == 1 ? View.VISIBLE : View.GONE);
         here.setVisibility(n > 0 && away ? View.VISIBLE : View.GONE);

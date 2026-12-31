@@ -363,6 +363,7 @@ public class Launcher extends Activity implements Workspace.Listener {
                 Media.refresh();
                 thinkStacks(true);
                 updateSuggested(false);
+                updateInfo(null);
                 refreshLive();
                 refreshWeather(false); // every half hour, also while Home stays open
                 if (feed != null) feed.minute();
@@ -524,6 +525,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         updateCards();
         liveChanged(false); // while you were away: already in place when you look
         updateSuggested(false);
+        updateInfo(null);
         refreshWeather(false);
         if (feed != null && workspace.current == workspace.feedPage()) feed.refresh(); // otherwise it refreshes when you swipe to it
         if (feed != null && !feed.warmed()) warmFeedSoon(); // Android took it down while you were away: ready again before you swipe
@@ -633,6 +635,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (feed != null) feed.onPermission(code, ok);
         updateCards();
         if (code == REQ_LOC) refreshWeather(true);
+        updateInfo(null);
         refreshLive();
     }
 
@@ -745,7 +748,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     private static final java.util.Set<String> LIGHT = new java.util.HashSet<>(java.util.Arrays.asList(
             "stamp", "swipeAction", "doubleTapAction", "drawerKeyboard", "autoAdd", "locked", "units", "statusBar",
             "folderStyle", "drawerCols", "hidden", "parallaxAmt", "zone2", "npOutput", "npExtras", "npArt", "wxAnimated", "digitWeight", "clockWeather", "dateLong", "clockEvents", "clockZone2", "wxTown", "wxHiLo", "wallAsked", "contactsAsked", "filesAsked", "smsAsked",
-            "reloadStore", "tidy", "previews", "wxPlace", "wxLast", "wx2Last", "glassG", "motion", "tiltLight", "liveCard", "liveOff", "suggestOff"));
+            "reloadStore", "tidy", "previews", "wxPlace", "wxLast", "wx2Last", "glassG", "motion", "tiltLight", "liveCard", "liveOff", "suggestOff", "due"));
 
     /** True when only "light" settings changed since the last apply; those are handled without a full rebuild. */
     private boolean lightChange() {
@@ -1225,6 +1228,9 @@ public class Launcher extends Activity implements Workspace.Listener {
             case Item.SUGGEST:
                 v = new SuggestCard(this, i);
                 break;
+            case Item.CARD:
+                v = new InfoCard(this, i.provider, false);
+                break;
             default:
                 return null;
         }
@@ -1283,6 +1289,8 @@ public class Launcher extends Activity implements Workspace.Listener {
                 w = glanceView(c);
             } else if (c.type == Item.MEDIA) {
                 w = new NowPlayingCard(this);
+            } else if (c.type == Item.CARD) {
+                w = new InfoCard(this, c.provider, false);
             } else w = widgetView(c);
             w.setTag(c);
             kids.add(w);
@@ -1394,7 +1402,8 @@ public class Launcher extends Activity implements Workspace.Listener {
         }
         final Item ed = ed0 != null && ed0.type == Item.WIDGET ? ed0 : null;
         if (ed != null && canEditWidget(ed)) rows.add(new Object[]{Glyph.SETTINGS, "Edit widget", (Runnable) () -> { root.closeResize(); editWidget(ed); }});
-        if (i.type == Item.WIDGET) {
+        if (front.type == Item.CARD && "due".equals(front.provider)) rows.add(new Object[]{Glyph.PLUS, "Add a deadline", (Runnable) () -> { root.closeResize(); addDue(); }});
+        if (i.type == Item.WIDGET || i.type == Item.CARD) {
             rows.add(new Object[]{Glyph.WIDGETS, "Stack a widget here", (Runnable) () -> { root.closeResize(); openWidgets(null, i.container, i.id); }});
         } else if (v instanceof StackView) {
             StackView sv = (StackView) v;
@@ -1488,7 +1497,7 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     /** Widgets, stacks and Horizon's own cards can all be dropped onto each other to make a stack. */
     private static boolean stackable(Item i) {
-        return i.type == Item.WIDGET || i.type == Item.STACK || i.type == Item.GLANCE || i.type == Item.MEDIA;
+        return i.type == Item.WIDGET || i.type == Item.STACK || i.type == Item.GLANCE || i.type == Item.MEDIA || i.type == Item.CARD;
     }
 
     /** Put a widget (or every widget of a dragged stack) into a target widget or stack. */
@@ -1553,6 +1562,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     View createPanelView(Item i) {
         View v;
         if (i.type == Item.MEDIA) v = new NowPlayingCard(this);
+        else if (i.type == Item.CARD) v = new InfoCard(this, i.provider, false);
         else if (i.type == Item.WIDGET) {
             v = widgetView(i);
         } else if (i.type == Item.STACK) {
@@ -2065,7 +2075,7 @@ public class Launcher extends Activity implements Workspace.Listener {
     static void hover(View v, boolean on) {
         if (v instanceof IconView) ((IconView) v).setFolderHover(on);
         else if (v instanceof TileView) ((TileView) v).setFolderHover(on);
-        else if (v instanceof WidgetFrame || v instanceof StackView || v instanceof GlanceView || v instanceof NowPlayingCard) {
+        else if (v instanceof WidgetFrame || v instanceof StackView || v instanceof GlanceView || v instanceof NowPlayingCard || v instanceof InfoCard) {
             v.animate().scaleX(on ? 0.95f : 1f).scaleY(on ? 0.95f : 1f).alpha(on ? 0.75f : 1f).setDuration(120).start();
         }
     }
@@ -2231,7 +2241,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (stackable(item) && cl != hotseat) {
             for (int k = 0; k < cl.getChildCount(); k++) {
                 View v = cl.getChildAt(k);
-                if (v == src || !(v instanceof WidgetFrame || v instanceof StackView || v instanceof GlanceView || v instanceof NowPlayingCard)) continue;
+                if (v == src || !(v instanceof WidgetFrame || v instanceof StackView || v instanceof GlanceView || v instanceof NowPlayingCard || v instanceof InfoCard)) continue;
                 Item ti = (Item) v.getTag();
                 if (ti == null || ti.id == item.id) continue;
                 Rect vr = U.rectIn(v, root);
@@ -2723,6 +2733,7 @@ public class Launcher extends Activity implements Workspace.Listener {
 
     static boolean showsEvents(Item i) {
         if (i.type == Item.WIDGET) return CALENDARS.contains(i.provider.split("/")[0]);
+        if (i.type == Item.CARD) return "day".equals(i.provider);
         return GlanceView.isClock(i) && current != null && current.prefs.sp.getBoolean("clockEvents", true);
     }
 
@@ -3822,19 +3833,122 @@ public class Launcher extends Activity implements Workspace.Listener {
     /**
      * Horizon's own widgets. Each entry: {glyph, name, what it adds}. New custom widgets are added to this list.
      */
-    private Object[][] customWidgets() {
+    /** Horizon's own cards, in the widget list by themselves. */
+    void showCustomWidgets() { openWidgets(getPackageName(), Item.DESKTOP); }
+
+    /** The ones that have a place of their own: {symbol, name, what it does}. */
+    Object[][] customWidgets() {
         return new Object[][]{
+                {Glyph.APPS, "Suggested apps", (Runnable) this::addSuggested},
                 {Glyph.SUN, "Weather and clock", (Runnable) this::addClockCard},
                 {Glyph.CLOUD, "Weather in a second city", (Runnable) this::pickCity},
                 {Glyph.MUSIC, "Now Playing", (Runnable) this::addMediaTile},
-                {Glyph.APPS, "Suggested apps", (Runnable) this::addSuggested},
         };
     }
 
-    void showCustomWidgets() {
+    /** One of Horizon's small cards (see InfoCard) goes where a picked widget would go. */
+    void addCard(String kind, long target, long stack) {
         closeSheet();
-        Rect r = new Rect(0, root.getHeight() / 2, root.getWidth(), root.getHeight() / 2);
-        root.showPopup(new Popup(this, customWidgets()), r);
+        cancelWidget();
+        Item it = new Item();
+        it.type = Item.CARD;
+        it.provider = kind;
+        it.container = target;
+        it.spanX = target == Item.PANEL ? 2 : (cols + 1) / 2;
+        it.spanY = 2;
+        pendingStack = stack;
+        pendingWidget = it;
+        finishWidget();
+        if (edit != null) afterEdit();
+    }
+
+    /** The ones on Home, in stacks and on the Widgets page. */
+    final java.util.Set<InfoCard> infoCards = new java.util.HashSet<>();
+
+    /** kind null: all of them. */
+    void updateInfo(String kind) {
+        for (InfoCard c : new ArrayList<>(infoCards)) if (kind == null || kind.equals(c.kind)) c.update(kind != null);
+    }
+
+    private double[] lastFix;
+    private long fixAt;
+
+    /** Where the phone is, roughly; two cards that ask together share one answer. */
+    void whereabouts(java.util.function.Consumer<double[]> to) {
+        if (lastFix != null && android.os.SystemClock.elapsedRealtime() - fixAt < 15 * 60_000L) { to.accept(lastFix); return; }
+        if (cloud == null) cloud = new Cloud(this);
+        cloud.locate(fix -> { if (fix != null) { lastFix = fix; fixAt = android.os.SystemClock.elapsedRealtime(); } to.accept(fix != null ? fix : lastFix); }, place -> { });
+    }
+
+    void fetch(String url, Cloud.Reply r) {
+        if (cloud == null) cloud = new Cloud(this);
+        cloud.fetchText(url, r);
+    }
+
+    /** A card can't show anything yet: asks for what it needs. */
+    void allowFor(String kind) {
+        switch (kind) {
+            case "day": askOr(android.Manifest.permission.READ_CALENDAR, REQ_CAL); break;
+            case "fly": case "sky":
+                if (checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) updateInfo(kind);
+                else askOr(android.Manifest.permission.ACCESS_COARSE_LOCATION, REQ_LOC);
+                break;
+            case "screen": startSafely(new Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)); break;
+            case "waiting": startSafely(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); break;
+        }
+    }
+
+    /** Android stops showing its question after two times no: then the app's settings page has the switch. */
+    private void askOr(String permission, int code) {
+        String key = "asked:" + permission;
+        android.content.SharedPreferences sp = getSharedPreferences("history", MODE_PRIVATE);
+        if (sp.getBoolean(key, false) && !shouldShowRequestPermissionRationale(permission))
+            startSafely(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+        else requestPermissions(new String[]{permission}, code);
+        sp.edit().putBoolean(key, true).apply();
+    }
+
+    void openCalendar(View v) {
+        for (String c : CALENDARS) { Apps.App a = apps.first(c); if (a != null) { launchNow(a, v); return; } }
+        startSafely(new Intent(Intent.ACTION_VIEW, Uri.parse("content://com.android.calendar/time/" + System.currentTimeMillis())));
+    }
+
+    private List<String> dues() {
+        List<String> out = new ArrayList<>();
+        long today = java.time.LocalDate.now().toEpochDay();
+        for (String s : prefs.sp.getString("due", "").split("\n"))
+            try { if (s.indexOf('|') > 0 && Long.parseLong(s.substring(0, s.indexOf('|'))) >= today) out.add(s); } catch (NumberFormatException ignored) { }
+        return out; // past ones go when the list is saved next
+    }
+
+    private void saveDues(List<String> all) {
+        prefs.sp.edit().putString("due", String.join("\n", all)).apply();
+        updateInfo("due");
+    }
+
+    void dueMenu(View v) {
+        List<Object[]> rows = new ArrayList<>();
+        rows.add(new Object[]{Glyph.PLUS, "Add a deadline", (Runnable) this::addDue});
+        List<String> all = dues();
+        java.util.Collections.sort(all, (a, b) -> Long.compare(Long.parseLong(a.substring(0, a.indexOf('|'))), Long.parseLong(b.substring(0, b.indexOf('|')))));
+        for (String s : all.subList(0, Math.min(8, all.size())))
+            rows.add(new Object[]{Glyph.CHECK, "Done: " + s.substring(s.indexOf('|') + 1), (Runnable) () -> { List<String> now = dues(); now.remove(s); saveDues(now); }});
+        root.showPopup(new Popup(this, rows.toArray(new Object[0][])), U.rectIn(v, root));
+    }
+
+    void addDue() {
+        Ask.line(this, pal.dark, "What is due?", "NSF proposal", "", name -> {
+            if (name.isEmpty()) return;
+            java.time.LocalDate t = java.time.LocalDate.now();
+            android.app.DatePickerDialog p = new android.app.DatePickerDialog(this, pal.dark ? android.R.style.Theme_DeviceDefault_Dialog_Alert : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert, (x, y, m, d) -> {
+                List<String> all = dues();
+                all.add(java.time.LocalDate.of(y, m + 1, d).toEpochDay() + "|" + name.replace('\n', ' '));
+                saveDues(all);
+            }, t.getYear(), t.getMonthValue() - 1, t.getDayOfMonth());
+            p.getDatePicker().setMinDate(System.currentTimeMillis() - 1000);
+            p.show();
+            dialog = p;
+        });
     }
 
     /** Puts the clock & weather card back at the top of Home (or says where it already is). */
@@ -3957,6 +4071,7 @@ public class Launcher extends Activity implements Workspace.Listener {
         if (st != null && stackable(st)) {
             store.add(it);
             stackInto(st, it);
+            StackView.remember(this, it.container, it.x); // in front, so you see it arrive
             reloadLayouts();
             return;
         }

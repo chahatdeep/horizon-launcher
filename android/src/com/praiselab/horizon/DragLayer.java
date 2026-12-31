@@ -240,7 +240,7 @@ final class DragLayer extends FrameLayout {
     /** A widget held and let go: its outline and its menu. */
     void widgetMenu(View src, Item it) {
         l.showResize(src);
-        if (it.type == Item.STACK || it.type == Item.WIDGET || it.type == Item.GLANCE || it.type == Item.MEDIA || it.type == Item.SUGGEST || it.container == Item.PANEL) l.showStackMenu(src);
+        if (it.type == Item.STACK || it.type == Item.WIDGET || it.type == Item.GLANCE || it.type == Item.MEDIA || it.type == Item.SUGGEST || it.type == Item.CARD || it.container == Item.PANEL) l.showStackMenu(src);
     }
 
     private void cancelPending() {

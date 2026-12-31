@@ -47,6 +47,7 @@ final class WidgetPicker extends FrameLayout {
         this.l = l;
         this.target = target;
         this.stack = stack;
+        only = onlyPkg;
         U.Pal p = l.pal;
         setBackgroundColor(0x66000000);
         setClickable(true);
@@ -71,7 +72,7 @@ final class WidgetPicker extends FrameLayout {
         card.addView(grab, glp);
 
         TextView h = U.text(l, 22, p.fg, U.MEDIUM);
-        h.setText("Widgets");
+        h.setText(l.getPackageName().equals(onlyPkg) ? "My widgets" : "Widgets");
         h.setPadding(U.dp(22), 0, U.dp(22), 0);
         card.addView(h);
         TextView sub = U.text(l, 13.5f, p.fg3, U.REGULAR);
@@ -145,11 +146,77 @@ final class WidgetPicker extends FrameLayout {
     private int round;
     private final Map<AppWidgetProviderInfo, Drawable> seen = new java.util.HashMap<>(); // previews already read
 
+    private final String only;
+    private final Map<String, android.graphics.Bitmap> pictures = new java.util.HashMap<>();
+
+    /** Horizon's own cards come first. In a stack or on the Widgets page only the small ones can go. */
+    private boolean own(String q, U.Pal p) {
+        if (only != null && !only.equals(l.getPackageName())) return false;
+        LinearLayout row = null;
+        int n = 0;
+        boolean all = q.isEmpty() || "horizon".contains(q);
+        java.util.function.BiFunction<LinearLayout, View, LinearLayout> put = (into, v) -> {
+            if (into == null || only != null && into.getChildCount() == 2) { // by themselves: two in a row, all in sight
+                into = new LinearLayout(l);
+                into.setPadding(U.dp(16), 0, U.dp(16), 0);
+                if (only != null) { into.setGravity(Gravity.CENTER_HORIZONTAL); list.addView(into); }
+                else {
+                    HorizontalScrollView hs = new HorizontalScrollView(l);
+                    hs.setHorizontalScrollBarEnabled(false);
+                    hs.addView(into);
+                    list.addView(hs);
+                }
+            }
+            into.addView(v);
+            return into;
+        };
+        List<View> tiles = new ArrayList<>();
+        if (stack == 0 && target != Item.PANEL) for (Object[] c : l.customWidgets())
+            if (all || ((String) c[1]).toLowerCase(Locale.ROOT).contains(q)) tiles.add(ownTile((String) c[1], null, new Glyph((int) c[0], p.fg), () -> { l.closeSheet(); ((Runnable) c[2]).run(); }, p));
+        int at = Math.min(1, tiles.size());
+        for (String k : InfoCard.KINDS) {
+            if (!all && !InfoCard.name(k).toLowerCase(Locale.ROOT).contains(q)) continue;
+            tiles.add(at++, ownTile(InfoCard.name(k), pictures.computeIfAbsent(k, x -> InfoCard.picture(l, x)), null, () -> l.addCard(k, target, stack), p));
+        }
+        if (tiles.isEmpty()) return false;
+        if (only == null) {
+            TextView t = U.text(l, 16, p.fg, U.MEDIUM);
+            t.setText("Horizon");
+            t.setPadding(U.dp(22), U.dp(14), U.dp(22), U.dp(8));
+            list.addView(t);
+        }
+        for (View v : tiles) row = put.apply(row, v);
+        return true;
+    }
+
+    private View ownTile(String label, android.graphics.Bitmap picture, Drawable symbol, Runnable add, U.Pal p) {
+        LinearLayout t = new LinearLayout(l);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.setPadding(U.dp(6), U.dp(4), U.dp(6), U.dp(10));
+        ImageView prev = new ImageView(l);
+        prev.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        prev.setBackground(U.round(p.sunk, 18));
+        int in = U.dp(picture != null ? 4 : only != null ? 54 : 38);
+        prev.setPadding(in, in, in, in);
+        if (picture != null) prev.setImageBitmap(picture); else prev.setImageDrawable(symbol);
+        t.addView(prev, new LinearLayout.LayoutParams(U.dp(only != null ? 164 : 140), U.dp(only != null ? 164 : 140)));
+        TextView name = U.text(l, 14, p.fg, U.MEDIUM);
+        name.setText(label);
+        name.setSingleLine(true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        name.setMaxWidth(U.dp(only != null ? 164 : 140));
+        name.setPadding(U.dp(2), U.dp(8), 0, 0);
+        t.addView(name);
+        t.setContentDescription("Add " + label);
+        t.setOnClickListener(v -> add.run());
+        return t;
+    }
+
     private void render(String q) {
         round++;
         list.removeAllViews();
         U.Pal p = l.pal;
-        int shown = 0;
+        int shown = own(q, p) ? 1 : 0;
         for (Map.Entry<String, List<AppWidgetProviderInfo>> e : groups.entrySet()) {
             String app = groupLabel.get(e.getKey());
             List<AppWidgetProviderInfo> items = new ArrayList<>();

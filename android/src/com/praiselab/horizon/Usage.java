@@ -74,7 +74,7 @@ final class Usage {
             launchers = new java.util.HashSet<>();
             for (android.content.pm.ResolveInfo r : c.getPackageManager().queryIntentActivities(
                     new android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME), 0))
-                launchers.add(r.activityInfo.packageName);
+                if (r.priority >= 0) launchers.add(r.activityInfo.packageName); // below 0: the stand-in Home inside Settings
         }
         return launchers.contains(pkg);
     }
