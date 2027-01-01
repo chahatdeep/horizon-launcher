@@ -3782,6 +3782,12 @@ public class Launcher extends Activity implements Workspace.Listener {
         startSafely(new Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, "weather"));
     }
 
+    /** Google Clock if it is installed, else the phone's own clock app. */
+    void openClock() {
+        if (tryStart(getPackageManager().getLaunchIntentForPackage("com.google.android.deskclock"))) return;
+        startSafely(direct(new Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS)));
+    }
+
     /** The calendar in Outlook (where the meetings live), else whatever calendar app is set. */
     void openOutlookCalendar() {
         android.net.Uri today = android.provider.CalendarContract.CONTENT_URI.buildUpon().appendPath("time").appendPath(String.valueOf(System.currentTimeMillis())).build();

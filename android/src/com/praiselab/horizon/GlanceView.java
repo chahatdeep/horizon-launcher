@@ -8,7 +8,6 @@ import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
-import android.provider.AlarmClock;
 import android.provider.CalendarContract;
 import android.text.TextUtils;
 import android.text.format.DateFormat;
@@ -122,12 +121,11 @@ final class GlanceView extends HoldFrame {
         temp2 = label(INK);
         icon2 = new ImageView(l);
 
-        // the clock opens Alarms, the date and the event the calendar, the weather the weather app
-        for (View v : new View[]{time, cities}) v.setOnClickListener(x -> l.startSafely(l.direct(new Intent(AlarmClock.ACTION_SHOW_ALARMS))));
-        if (dial != null) dial.setOnClickListener(x -> l.startSafely(l.direct(new Intent(AlarmClock.ACTION_SHOW_ALARMS))));
+        // the clock card opens the clock app, except for its date and event (the calendar) and its weather (the weather app)
+        for (View v : new View[]{time, cities}) v.setOnClickListener(x -> l.openClock());
+        if (dial != null) dial.setOnClickListener(x -> l.openClock());
         for (View v : new View[]{date, event, weekday, dayNumber}) v.setOnClickListener(x -> l.openOutlookCalendar());
-        View side = clock ? null : outer;
-        if (side != null) side.setOnClickListener(x -> { if (city) l.onCityTap(); else l.onWeatherTap(); });
+        outer.setOnClickListener(x -> { if (clock) l.openClock(); else if (city) l.onCityTap(); else l.onWeatherTap(); });
         update();
     }
 
