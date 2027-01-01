@@ -25,7 +25,11 @@ import java.util.Set;
  */
 final class Live {
     static final class Info {
-        String key, pkg, title = "", text = "";
+        /** lead: the one short thing to see first ("0.2 mi"), already taken out of the title. */
+        String key, pkg, title = "", text = "", lead = "";
+        /** The app's own picture of it, such as the arrow for the next turn. */
+        android.graphics.Bitmap pic;
+        boolean way;
         int progress, max, color;
         boolean endless, clock, down;
         long when, since;
@@ -36,7 +40,7 @@ final class Live {
         int percent() { return max > 0 && !endless ? Math.round(100f * Math.min(progress, max) / max) : -1; }
 
         private String sign() {
-            StringBuilder b = new StringBuilder(key).append('|').append(title).append('|').append(text).append('|').append(progress).append('/').append(max)
+            StringBuilder b = new StringBuilder(key).append('|').append(lead).append('|').append(title).append('|').append(text).append('|').append(progress).append('/').append(max)
                     .append(endless).append(clock).append(down).append(clock ? when : 0);
             for (Notification.Action a : actions) b.append('|').append(a.title);
             return b.toString();
@@ -69,7 +73,7 @@ final class Live {
             for (StatusBarNotification s : all) {
                 if (s.getPackageName().equals(c.getPackageName()) || off.contains(s.getPackageName())) continue;
                 boolean quiet = rm != null && rm.getRanking(s.getKey(), r) && r.getImportance() <= android.app.NotificationManager.IMPORTANCE_MIN;
-                try { Info i = quiet ? null : info(s); if (i != null) out.add(i); } catch (RuntimeException ignored) { } // an app's odd extras
+                try { Info i = quiet ? null : info(c, s); if (i != null) out.add(i); } catch (RuntimeException ignored) { } // an app's odd extras
             }
         }
         final Set<String> keys = new HashSet<>();
@@ -103,7 +107,45 @@ final class Live {
         publish(l);
     }
 
-    private static Info info(StatusBarNotification s) {
+    private static final java.util.regex.Pattern PARTS = java.util.regex.Pattern.compile("^(\\d.{0,10}?)\\s+[\u00b7\u2022|\u2013\u2014-]\\s+(.+)$");
+
+    /** "0.2 mi \u00b7 Turn right" is a number and what to do there; so is a title that is only a number. */
+    private static void split(Info i, boolean bar) {
+        java.util.regex.Matcher m = PARTS.matcher(i.title);
+        if (i.clock) return;
+        if (m.matches()) { i.lead = m.group(1).trim(); i.title = m.group(2).trim(); }
+        else if (i.title.length() <= 10 && !i.title.isEmpty() && Character.isDigit(i.title.charAt(0)) && !i.text.isEmpty()) { i.lead = i.title; i.title = i.text; i.text = ""; }
+        else if (bar && i.percent() >= 0 && !i.title.matches(".*\\d.*")) i.lead = i.percent() + "%";
+    }
+
+    /** One that is nearly black would be lost on the dark card: it is drawn white. */
+    private static android.graphics.Bitmap picture(Context c, Notification n) {
+        try {
+            android.graphics.drawable.Drawable d = n.getLargeIcon() == null ? null : n.getLargeIcon().loadDrawable(c);
+            if (d == null) return null;
+            int s = U.dp(52), w = Math.max(1, d.getIntrinsicWidth()), h = Math.max(1, d.getIntrinsicHeight());
+            float k = Math.min((float) s / w, (float) s / h);
+            android.graphics.Bitmap b = U.bitmap(d, Math.round(w * k), Math.round(h * k));
+            int seen = 0, clear = 0, dark = 0;
+            for (int y = 0; y < b.getHeight(); y += 3) for (int x = 0; x < b.getWidth(); x += 3) {
+                int p = b.getPixel(x, y);
+                if (p >>> 24 < 40) { clear++; continue; }
+                seen++;
+                if (Math.max(p >> 16 & 255, Math.max(p >> 8 & 255, p & 255)) < 110) dark++;
+            }
+            if (seen == 0) return null;
+            if (clear > seen / 4 && dark > seen * 0.9f) {
+                android.graphics.Bitmap o = android.graphics.Bitmap.createBitmap(b.getWidth(), b.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+                android.graphics.Paint p = new android.graphics.Paint();
+                p.setColorFilter(new android.graphics.PorterDuffColorFilter(0xffffffff, android.graphics.PorterDuff.Mode.SRC_IN));
+                new android.graphics.Canvas(o).drawBitmap(b, 0, 0, p);
+                return o;
+            }
+            return b;
+        } catch (RuntimeException e) { return null; }
+    }
+
+    private static Info info(Context c, StatusBarNotification s) {
         Notification n = s.getNotification();
         Bundle x = n.extras;
         boolean promoted = (n.flags & PROMOTED) != 0;
@@ -129,6 +171,10 @@ final class Live {
         if (i.title.isEmpty() && i.max <= 0 && !i.clock) return null; // nothing to say
         i.color = n.color;
         i.when = n.when;
+        i.way = Notification.CATEGORY_NAVIGATION.equals(n.category);
+        split(i, !i.way);
+        if (!i.clock) i.pic = picture(c, n);
+        if (i.text.isEmpty()) { i.text = text(x, Notification.EXTRA_SUB_TEXT); if (i.text.equals(i.title)) i.text = ""; }
         i.open = n.contentIntent;
         if (n.actions != null) for (Notification.Action a : n.actions)
             if (i.actions.size() < 2 && a.actionIntent != null && a.getRemoteInputs() == null && a.title != null && a.title.length() > 0) i.actions.add(a);

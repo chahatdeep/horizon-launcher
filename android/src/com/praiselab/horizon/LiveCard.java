@@ -21,9 +21,9 @@ import android.widget.TextView;
 final class LiveCard extends HoldFrame {
     private final Launcher l;
     Live.Info info;
-    private final LinearLayout head, acts;
-    private final ImageView icon;
-    private final TextView app, pct, title, text;
+    private final LinearLayout head, acts, big;
+    private final ImageView icon, pic;
+    private final TextView app, pct, lead, title, text;
     private final Chronometer clock;
     private final Bar bar;
     private float downX, downY;
@@ -58,11 +58,26 @@ final class LiveCard extends HoldFrame {
         clock.setFontFeatureSettings("tnum");
         clock.setIncludeFontPadding(false);
         col.addView(clock);
+        big = new LinearLayout(l);
+        big.setGravity(Gravity.CENTER_VERTICAL);
+        pic = new ImageView(l);
+        Sq.clip(pic, U.dp(10));
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(U.dp(44), U.dp(44));
+        pl.rightMargin = U.dp(10);
+        big.addView(pic, pl);
+        lead = line(38, 0xffffffff, U.MEDIUM);
+        lead.setGravity(Gravity.CENTER_VERTICAL);
+        lead.setFontFeatureSettings("tnum");
+        big.addView(lead, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1));
+        LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, U.dp(48));
+        gl.bottomMargin = U.dp(6);
+        col.addView(big, gl);
         title = line(17, 0xffffffff, U.MEDIUM);
         col.addView(title);
         text = line(13, 0xb8ffffff, U.REGULAR);
         text.setPadding(0, U.dp(3), 0, 0);
         col.addView(text);
+        col.addView(new View(l), new LinearLayout.LayoutParams(1, 0, 1));
         bar = new Bar();
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, U.dp(6));
         bl.topMargin = U.dp(10);
@@ -86,8 +101,9 @@ final class LiveCard extends HoldFrame {
         icon.setImageBitmap(l.liveIcon(i.pkg));
         app.setText(l.liveName(i.pkg));
         int p = i.percent();
-        pct.setText(p >= 0 ? p + "%" : "");
-        title.setText(i.title);
+        pic.setImageBitmap(i.pic);
+        pic.setVisibility(i.pic == null ? GONE : VISIBLE);
+        lead.setText(i.lead);
         text.setText(i.text);
         clock.setCountDown(i.down);
         clock.setBase(SystemClock.elapsedRealtime() - (System.currentTimeMillis() - i.when));
@@ -99,15 +115,25 @@ final class LiveCard extends HoldFrame {
             TextView b = line(14, 0xffffffff, U.MEDIUM);
             b.setText(a.title);
             b.setGravity(Gravity.CENTER);
-            b.setPadding(U.dp(8), 0, U.dp(8), 0);
+            b.setPadding(U.dp(6), 0, U.dp(6), 0);
             b.setBackground(U.round(0x2effffff, 18).flat());
             b.setOnClickListener(v -> { v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); Live.send(l, a.actionIntent); });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1);
             if (acts.getChildCount() > 0) lp.leftMargin = U.dp(8);
             acts.addView(b, lp);
         }
-        setContentDescription(l.liveName(i.pkg) + ", " + i.title + (p >= 0 ? ", " + p + " percent" : ""));
+        setContentDescription(l.liveName(i.pkg) + ", " + (i.lead.isEmpty() ? "" : i.lead + ", ") + i.title + (p >= 0 && !i.way ? ", " + p + " percent" : ""));
         fit(getHeight());
+    }
+
+    /** The largest size up to max at which the longest word of s is not wider than w pixels. */
+    private float fits(TextView t, String s, float w, float max, float min) {
+        t.setTextSize(max);
+        float most = 0;
+        for (String k : t == lead ? new String[]{s} : s.split(" ")) most = Math.max(most, t.getPaint().measureText(k));
+        float z = most <= w || most == 0 ? max : Math.max(min, (float) Math.floor(max * w / most));
+        t.setTextSize(z);
+        return z;
     }
 
     /** What fits decides what shows. */
@@ -116,6 +142,39 @@ final class LiveCard extends HoldFrame {
         boolean one = h > 0 && h < U.dp(124), room = h == 0 || h >= U.dp(info.clock ? 190 : 168);
         head.setVisibility(one ? GONE : VISIBLE);
         clock.setVisibility(info.clock ? VISIBLE : GONE);
+        // what is left under the name, the line, the bar and the buttons goes to the big row first, then to more lines of the title
+        float font = Math.max(0.8f, getResources().getConfiguration().fontScale), left = h / U.density - 24 - 30 - (info.text.isEmpty() ? 0 : 19 * font)
+                - (info.max > 0 || info.endless ? 16 : 0) - (room && !info.actions.isEmpty() ? 46 : 0) - (info.clock ? 42 * font : 0);
+        boolean wide = h > 0 && !one && !info.clock && (info.pic != null || !info.lead.isEmpty()) && left >= 54 + 21 * font;
+        if (wide) left -= 54;
+        if (info.clock) { // the time itself takes the space there is
+            float s = one || left < 60 * font ? 34 : 52;
+            clock.setTextSize(s);
+            if (s > 34) left -= 22 * font;
+        }
+        float size = one ? 17 : !wide && !info.clock && left >= 84 * font ? 28 : left >= 50 * font ? 20 : 17;
+        int in = getWidth() - U.dp(32);
+        if (in > 0) {
+            size = fits(title, info.title, in, size, 15);
+            fits(lead, info.lead, in - (info.pic == null ? 0 : U.dp(54)) - U.dp(2), 38, 18);
+            // two buttons whose words don't fit side by side: only the first
+            boolean both = true;
+            for (int k = 0; k < acts.getChildCount() && acts.getChildCount() > 1; k++) {
+                TextView b = (TextView) acts.getChildAt(k);
+                fits(b, b.getText().toString().replace(' ', '\u00a0'), (in - U.dp(8)) / 2f - U.dp(13), 14, 12);
+                if (b.getPaint().measureText(b.getText().toString()) > (in - U.dp(8)) / 2f - U.dp(12)) both = false;
+            }
+            for (int k = 1; k < acts.getChildCount(); k++) acts.getChildAt(k).setVisibility(both ? VISIBLE : GONE);
+            if (!both) ((TextView) acts.getChildAt(0)).setTextSize(14);
+        }
+        int lines = one || h == 0 ? 1 : U.clampInt((int) (left / (size * 1.25f * font)), 1, 3);
+        big.setVisibility(wide ? VISIBLE : GONE);
+        title.setSingleLine(lines == 1);
+        title.setMaxLines(lines);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setText(wide || info.lead.isEmpty() || info.lead.endsWith("%") ? info.title : info.lead + " \u00b7 " + info.title);
+        boolean said = wide && info.lead.endsWith("%") || info.way; // how much of the way is done is not worth a number
+        pct.setText(info.percent() >= 0 && !said ? info.percent() + "%" : "");
         title.setVisibility(info.title.isEmpty() || one && info.clock && info.text.isEmpty() ? GONE : VISIBLE);
         text.setVisibility(info.text.isEmpty() || info.clock && (one || !room) ? GONE : VISIBLE);
         bar.setVisibility(info.max > 0 || info.endless ? VISIBLE : GONE);
@@ -217,8 +276,9 @@ final class LiveChip extends LinearLayout {
         clock.setBase(SystemClock.elapsedRealtime() - (System.currentTimeMillis() - i.when));
         if (i.clock) clock.start(); else clock.stop();
         clock.setVisibility(i.clock && !small ? VISIBLE : GONE);
-        say.setText(i.percent() >= 0 ? i.percent() + "%" : "");
-        say.setVisibility(!i.clock && i.percent() >= 0 && !small ? VISIBLE : GONE);
+        String s = !i.lead.isEmpty() ? i.lead : i.percent() >= 0 && !i.way ? i.percent() + "%" : "";
+        say.setText(s);
+        say.setVisibility(!i.clock && !s.isEmpty() && !small ? VISIBLE : GONE);
         setContentDescription(l.liveName(i.pkg) + ", " + i.title);
         if (getVisibility() != VISIBLE) { setAlpha(0f); setVisibility(VISIBLE); animate().alpha(1f).setDuration(220).start(); }
     }
