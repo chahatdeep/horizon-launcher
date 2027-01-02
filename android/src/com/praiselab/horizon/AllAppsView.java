@@ -35,7 +35,7 @@ final class AllAppsView extends FrameLayout {
     private final LinearLayout col, box;
     private final EditText search;
     private final ImageView clear;
-    private final TextView web, empty;
+    private final TextView web;
     final GridView grid;
     private final Adapter adapter = new Adapter();
     private List<Apps.App> shown = new ArrayList<>();
@@ -102,28 +102,31 @@ final class AllAppsView extends FrameLayout {
 
         web = U.text(l, 15, 0, U.MEDIUM);
         web.setGravity(Gravity.CENTER_VERTICAL);
-        web.setPadding(U.dp(18), 0, U.dp(18), 0);
-        web.setCompoundDrawablePadding(U.dp(12));
+        web.setPadding(U.dp(19), 0, U.dp(18), 0); // icon and words in line with the rows below
+        web.setCompoundDrawablePadding(U.dp(17));
         web.setVisibility(GONE);
         LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, U.dp(52));
-        wlp.setMargins(U.dp(16), 0, U.dp(16), U.dp(4));
+        wlp.setMargins(U.dp(16), 0, U.dp(16), U.dp(6));
         col.addView(web, wlp);
         suggest = new LinearLayout(l);
         suggest.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        slp.setMargins(U.dp(16), 0, U.dp(16), U.dp(4));
+        slp.setMargins(U.dp(16), 0, U.dp(16), U.dp(6));
         col.addView(suggest, slp);
+        answers = new LinearLayout(l);
+        answers.setOrientation(LinearLayout.VERTICAL);
+        actions = new LinearLayout(l);
+        actions.setOrientation(LinearLayout.VERTICAL);
+        for (View v : new View[]{answers, actions}) {
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+            p.setMargins(U.dp(16), 0, U.dp(16), 0);
+            col.addView(v, p);
+        }
         results = new LinearLayout(l);
         results.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         rlp.setMargins(U.dp(16), 0, U.dp(16), U.dp(4));
         col.addView(results, rlp);
-
-        empty = U.text(l, 15, 0, U.REGULAR);
-        empty.setGravity(Gravity.CENTER);
-        empty.setPadding(U.dp(24), U.dp(24), U.dp(24), U.dp(8));
-        empty.setVisibility(GONE);
-        col.addView(empty, new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         grid = new GridView(l);
         grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
@@ -144,7 +147,7 @@ final class AllAppsView extends FrameLayout {
         col.addView(grid, col.indexOfChild(web), new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
         LinearLayout found = new LinearLayout(l);
         found.setOrientation(LinearLayout.VERTICAL);
-        for (View v : new View[]{web, suggest, results, empty}) {
+        for (View v : new View[]{answers, web, actions, suggest, results}) {
             ViewGroup.LayoutParams lp = v.getLayoutParams();
             col.removeView(v);
             found.addView(v, lp);
@@ -229,7 +232,7 @@ final class AllAppsView extends FrameLayout {
         Glyph g = new Glyph(Glyph.SEARCH, p.accent);
         g.setBounds(0, 0, U.dp(20), U.dp(20));
         web.setCompoundDrawables(g, null, null, null);
-        empty.setTextColor(p.fg2);
+        suggest.setBackground(U.round(p.sunk, 18));
         grid.setNumColumns(l.prefs.drawerCols());
         library.invalidateContent();
         filter();
@@ -245,7 +248,8 @@ final class AllAppsView extends FrameLayout {
     private String query() { return search.getText().toString().trim(); }
 
     // ---------- universal search: AI, settings, contacts, phone, web ----------
-    private final LinearLayout results, suggest;
+    /** From the top: sums and conversions; the web; asking AI, calling, settings; Google's suggestions; files and messages. */
+    private final LinearLayout answers, actions, suggest, results;
     private android.widget.ScrollView foundScroll;
 
     /** Searching: the app grid shrinks to its matches (up to two rows) and the rest scrolls below. */
@@ -269,49 +273,44 @@ final class AllAppsView extends FrameLayout {
     }
 
     // ---------- Google suggestions + your search history ----------
-    private String suggestFor = "";
+    private volatile String suggestFor = ""; // also read by the thread that asks Google
+    /** Google's answer to the last thing it was asked: it stays up until the next one is here. */
+    private List<String> offered = new ArrayList<>();
     private final Runnable fetchSuggest = this::fetchSuggestions;
 
     /** Your past searches that match, then Google's autocomplete, like the Google search bar. */
     private void showSuggestions(String q) {
         removeCallbacks(fetchSuggest);
+        boolean google = l.prefs.sp.getBoolean("googleSuggest", true);
         suggestFor = q;
+        if (q.isEmpty() || !google) offered = new ArrayList<>();
+        drawSuggestions();
+        if (!q.isEmpty() && google) postDelayed(fetchSuggest, 120);
+    }
+
+    private void drawSuggestions() {
         suggest.removeAllViews();
-        // an empty box shows the App Library, not a list of past searches; they come back as you type (below)
-        if (q.isEmpty()) return;
-        String lq = q.toLowerCase(Locale.ROOT);
-        int n = 0;
-        if (l.prefs.sp.getBoolean("searchHistOn", true)) for (String h : l.searchHistory()) {
-            if (n >= 3) break;
-            if (h.toLowerCase(Locale.ROOT).startsWith(lq)) { suggest.addView(suggestRow(h, true)); n++; }
+        String q = suggestFor;
+        // an empty box shows the App Library, not a list of past searches; they come back as you type
+        Set<String> have = new java.util.HashSet<>();
+        have.add(q.toLowerCase(Locale.ROOT)); // the web row above is that one already
+        if (!q.isEmpty() && l.prefs.sp.getBoolean("searchHistOn", true)) for (String h : l.searchHistory()) {
+            if (suggest.getChildCount() >= 3) break;
+            if (Suggest.matches(h, q) && have.add(h.toLowerCase(Locale.ROOT))) suggest.addView(suggestRow(h, true));
         }
-        if (l.prefs.sp.getBoolean("googleSuggest", true)) postDelayed(fetchSuggest, 150);
+        for (String s : offered) if (suggest.getChildCount() < Suggest.MAX && have.add(s.toLowerCase(Locale.ROOT))) suggest.addView(suggestRow(s, false));
+        suggest.setVisibility(suggest.getChildCount() == 0 ? GONE : VISIBLE);
     }
 
     private void fetchSuggestions() {
         final String q = suggestFor;
         new Thread(() -> {
-            java.util.List<String> out = new java.util.ArrayList<>();
-            try {
-                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL("https://suggestqueries.google.com/complete/search?client=firefox&ie=utf-8&oe=utf-8&hl="
-                        + Locale.getDefault().getLanguage() + "&q=" + java.net.URLEncoder.encode(q, "UTF-8")).openConnection();
-                c.setConnectTimeout(2500);
-                c.setReadTimeout(2500);
-                StringBuilder sb = new StringBuilder();
-                try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream(), "UTF-8"))) {
-                    for (String line; (line = r.readLine()) != null; ) sb.append(line);
-                }
-                org.json.JSONArray a = new org.json.JSONArray(sb.toString()).getJSONArray(1);
-                for (int i = 0; i < a.length() && out.size() < 5; i++) out.add(a.getString(i));
-            } catch (Exception ignored) { }
+            List<String> out = Suggest.of(q, () -> !q.equals(suggestFor));
             post(() -> {
                 if (!q.equals(suggestFor)) return; // you've typed more since
-                java.util.Set<String> have = new java.util.HashSet<>();
-                for (int i = 0; i < suggest.getChildCount(); i++) have.add(String.valueOf(suggest.getChildAt(i).getTag()).toLowerCase(Locale.ROOT));
-                for (String s : out) {
-                    if (s.equalsIgnoreCase(q) || !have.add(s.toLowerCase(Locale.ROOT))) continue;
-                    suggest.addView(suggestRow(s, false));
-                }
+                // nothing new, or no network: those already up stay if they are still about this
+                offered = out == null || out.isEmpty() ? Suggest.near(offered, q) : out;
+                drawSuggestions();
             });
         }).start();
     }
@@ -322,7 +321,7 @@ final class AllAppsView extends FrameLayout {
         LinearLayout row = new LinearLayout(l);
         row.setTag(text);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(U.dp(16), 0, U.dp(4), 0);
+        row.setPadding(U.dp(19), 0, U.dp(4), 0);
         ImageView iv = new ImageView(l);
         iv.setImageDrawable(history ? historyIcon(p.fg2) : new Glyph(Glyph.SEARCH, p.fg2));
         row.addView(iv, new LinearLayout.LayoutParams(U.dp(20), U.dp(20)));
@@ -334,7 +333,7 @@ final class AllAppsView extends FrameLayout {
         t.setText(ss);
         t.setSingleLine(true);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        t.setPadding(U.dp(16), 0, U.dp(8), 0);
+        t.setPadding(U.dp(17), 0, U.dp(8), 0);
         row.addView(t, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
         ImageView fill = new ImageView(l);
         fill.setImageDrawable(fillArrow(p.fg2));
@@ -343,7 +342,7 @@ final class AllAppsView extends FrameLayout {
         fill.setOnClickListener(v -> { search.setText(text + " "); search.setSelection(search.length()); });
         row.addView(fill, new LinearLayout.LayoutParams(U.dp(46), U.dp(46)));
         row.setOnClickListener(v -> { hideKeyboard(); l.webSearch(text); postDelayed(() -> search.setText(""), 600); });
-        if (history) row.setOnLongClickListener(v -> { l.forgetSearch(text); suggest.removeView(row); U.toast(l, "Removed from history"); return true; });
+        if (history) row.setOnLongClickListener(v -> { l.forgetSearch(text); drawSuggestions(); U.toast(l, "Removed from history"); return true; });
         row.setLayoutParams(new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, U.dp(48)));
         return row;
     }
@@ -419,7 +418,7 @@ final class AllAppsView extends FrameLayout {
     };
 
     private void buildResults(String raw) {
-        results.removeAllViews();
+        for (LinearLayout part : new LinearLayout[]{answers, actions, results}) part.removeAllViews();
         String q = raw.toLowerCase(Locale.ROOT);
         if (q.isEmpty()) return;
         U.Pal p = l.pal;
@@ -428,7 +427,7 @@ final class AllAppsView extends FrameLayout {
         if (ans == null) ans = SmartSearch.convert(raw);
         if (ans != null) {
             final String a = ans;
-            results.addView(resultRow(new Glyph(Glyph.CHECK, p.accent), "= " + a, raw + " · tap to copy", () -> {
+            answers.addView(resultRow(new Glyph(Glyph.CHECK, p.accent), "= " + a, raw + " · tap to copy", () -> {
                 android.content.ClipboardManager cm = l.getSystemService(android.content.ClipboardManager.class);
                 if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("Result", a.replaceAll("[^\\d.,\\-]", "")));
                 U.toast(l, "Copied " + a);
@@ -436,12 +435,12 @@ final class AllAppsView extends FrameLayout {
         }
         if (q.startsWith("next ") && raw.trim().length() > 6) {
             String todo = raw.trim().substring(5).trim();
-            results.addView(resultRow(new Glyph(Glyph.UP, p.accent), "Next, I will " + todo, "Keep it on Home until it is done", () -> { l.setNext(todo); closeNow(); }));
+            answers.addView(resultRow(new Glyph(Glyph.UP, p.accent), "Next, I will " + todo, "Keep it on Home until it is done", () -> { l.setNext(todo); closeNow(); }));
         }
-        results.addView(resultRow(new AiSpark(), "Ask AI", "\u201c" + raw + "\u201d with Gemini AI search", () -> l.aiSearch(raw)));
+        actions.addView(resultRow(new AiSpark(), "Ask AI", "\u201c" + raw + "\u201d with Gemini AI search", () -> l.aiSearch(raw)));
         if (raw.replaceAll("[\\s()+\\-]", "").matches("\\d{3,}")) {
             String num = raw.replaceAll("[^\\d+]", "");
-            results.addView(resultRow(new Glyph(Glyph.INFO, p.accent), "Call " + raw, "Opens the phone app with this number",
+            actions.addView(resultRow(new Glyph(Glyph.INFO, p.accent), "Call " + raw, "Opens the phone app with this number",
                     () -> l.startSafely(new Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + num)))));
         }
         int shownSettings = 0;
@@ -449,7 +448,7 @@ final class AllAppsView extends FrameLayout {
             String name = (String) st[0];
             if (!(name.toLowerCase(Locale.ROOT).contains(q) || ((String) st[1]).contains(q))) continue;
             String action = (String) st[2];
-            results.addView(resultRow(new Glyph(Glyph.SETTINGS, p.accent), name, "Settings", () -> {
+            actions.addView(resultRow(new Glyph(Glyph.SETTINGS, p.accent), name, "Settings", () -> {
                 if ("horizon".equals(action)) l.startSafely(new Intent(l, SettingsActivity.class));
                 else l.startSafely(new Intent(action));
             }));
@@ -712,10 +711,7 @@ final class AllAppsView extends FrameLayout {
         layoutForSearch(!q.isEmpty());
         if (!q.isEmpty()) grid.post(() -> layoutForSearch(!query().isEmpty())); // once the icons have their real height
         if (!q.isEmpty()) { resetting = true; foundScroll.scrollTo(0, 0); resetting = false; }
-        empty.setVisibility(!q.isEmpty() && shown.isEmpty() ? VISIBLE : GONE);
-        empty.setText("No apps match “" + query() + "”");
         grid.setFastScrollEnabled(q.isEmpty() && category == null);
-        empty.setVisibility(!q.isEmpty() && shown.isEmpty() ? VISIBLE : GONE);
     }
 
     void refreshBadges() { adapter.notifyDataSetChanged(); library.refreshBadges(); }
