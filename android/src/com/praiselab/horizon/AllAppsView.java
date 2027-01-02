@@ -171,11 +171,9 @@ final class AllAppsView extends FrameLayout {
         search.setOnEditorActionListener((v, id, ev) -> {
             if (id == EditorInfo.IME_ACTION_SEARCH || (ev != null && ev.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
                 removeCallbacks(refilter);
-                filter(); // typed in the last moment: launch from what's in the box, not the list of a moment ago
-                if (!shown.isEmpty() && query().length() > 0) l.launchApp(shown.get(0), grid.getChildCount() > 0 ? grid.getChildAt(0) : this);
-                else if (query().length() > 0) l.webSearch(query());
-                else return true;
-                // a fresh box next time (after the app or results have opened, so nothing jumps on screen)
+                if (query().isEmpty()) return true;
+                l.webSearch(query()); // always the web, never the first app: apps open with a tap
+                // a fresh box next time (after the results have opened, so nothing jumps on screen)
                 hideKeyboard();
                 postDelayed(() -> search.setText(""), 600);
                 return true;
@@ -488,6 +486,14 @@ final class AllAppsView extends FrameLayout {
                 || l.checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES) == android.content.pm.PackageManager.PERMISSION_GRANTED;
     }
 
+    /** Not hidden or temporary files; and a short search must start a word in the name, not sit somewhere inside it. */
+    private static boolean worthShowing(String name, String raw) {
+        if (name == null || name.startsWith(".") || name.matches("(?i).*\\.(tmp|temp|enc|chk|crypt\\d*|cache|part|partial|crdownload|bak|log|nomedia|db|db-.*|lock)")) return false;
+        if (raw.length() > 3) return true;
+        return java.util.regex.Pattern.compile("(?<![\\p{L}])" + java.util.regex.Pattern.quote(raw),
+                java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE).matcher(name).find();
+    }
+
     /** Files and photos whose names match, newest first. out == null: only the row asking for access. */
     private void files(String raw, List<Runnable> out) {
         if (raw.length() < 2) return;
@@ -501,16 +507,20 @@ final class AllAppsView extends FrameLayout {
         }
         android.net.Uri uri = android.provider.MediaStore.Files.getContentUri("external");
         android.os.Bundle args = new android.os.Bundle();
-        args.putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION, android.provider.MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?");
+        args.putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION, android.provider.MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ? AND "
+                + android.provider.MediaStore.MediaColumns.DISPLAY_NAME + " NOT LIKE '%.tmp'");
         args.putStringArray(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, new String[]{"%" + raw + "%"});
         args.putStringArray(android.content.ContentResolver.QUERY_ARG_SORT_COLUMNS, new String[]{android.provider.MediaStore.MediaColumns.DATE_MODIFIED});
         args.putInt(android.content.ContentResolver.QUERY_ARG_SORT_DIRECTION, android.content.ContentResolver.QUERY_SORT_DIRECTION_DESCENDING);
-        args.putInt(android.content.ContentResolver.QUERY_ARG_LIMIT, 2);
+        args.putInt(android.content.ContentResolver.QUERY_ARG_LIMIT, 80); // most of these may be other apps' leftovers
         try (android.database.Cursor c = l.getContentResolver().query(uri, new String[]{android.provider.MediaStore.MediaColumns._ID,
                 android.provider.MediaStore.MediaColumns.DISPLAY_NAME, android.provider.MediaStore.MediaColumns.MIME_TYPE}, args, null)) {
-            while (c != null && c.moveToNext()) {
+            int n = 0;
+            while (c != null && n < 2 && c.moveToNext()) {
                 long id = c.getLong(0);
                 String name = c.getString(1), mime = c.getString(2);
+                if (!worthShowing(name, raw)) continue;
+                n++;
                 android.net.Uri fu = android.content.ContentUris.withAppendedId(uri, id);
                 out.add(() -> results.addView(resultRow(new Glyph(Glyph.APPS, p.accent), name, "File" + (mime != null ? " · " + mime.replaceAll("/.*", "") : ""),
                         () -> l.startSafely(new Intent(Intent.ACTION_VIEW).setDataAndType(fu, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)))));
